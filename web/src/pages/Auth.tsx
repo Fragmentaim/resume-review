@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
-import { BriefcaseBusiness, Check, ClipboardCheck, CodeXml, FileText, GraduationCap, Highlighter, LockKeyhole, Mail, MessageSquareText, PencilLine, Quote, ScanLine } from 'lucide-react'
+import { BriefcaseBusiness, Check, ClipboardCheck, CodeXml, GraduationCap, Highlighter, LockKeyhole, Mail, MessageSquareText, PencilLine, Quote, ScanLine } from 'lucide-react'
 import { api, errorText, json } from '../api'
 import { Brand, Busy, ErrorNote } from '../ui'
 import type { User } from '../types'
@@ -21,14 +21,7 @@ const rewrite = '用 Go 实现库存查询接口，并通过重复提交与并�
 const opinion = '“负责处理”太笼统。写清你实现了哪个接口、怎么验证。'
 
 function DemoResume({step}: {step: number}) {
-  return <div className="demo-art">
-    <div className="demo-file">
-      <FileText size={20} aria-hidden="true" />
-      <div>
-        <strong>陈砚宁的后端实习简历.pdf</strong>
-        <p><span>示例简历</span><span>1 页</span></p>
-      </div>
-    </div>
+  return <div className="demo-art" aria-label="简历示例">
     <div className="demo-doc-frame" aria-hidden="true">
       <div className="demo-paper">
         <div className="demo-paper-content">
@@ -50,7 +43,6 @@ function DemoResume({step}: {step: number}) {
                 {step === 2
                   ? <span className="demo-revised">{rewrite}</span>
                   : <span className="demo-original">{original}</span>}
-                {step === 1 && <span className="demo-marker">1</span>}
               </div>
               {step === 2
                 ? <p>使用 PostgreSQL 保存出入库记录。</p>
@@ -94,7 +86,7 @@ function DemoInspector({step}: {step: number}) {
     <div className="demo-review-note demo-tone-finding">
       <span className="demo-symbol"><MessageSquareText size={18} aria-hidden="true" /></span>
       <div className="demo-review-copy">
-        <div className="demo-note-title"><strong>AI 意见</strong><span className="demo-finding-no" aria-label="标注 1">1</span><span className="demo-note-context">项目经历</span></div>
+        <div className="demo-note-title"><strong>AI 意见</strong><span className="demo-note-context">项目经历</span></div>
         <p>{opinion}</p>
       </div>
     </div>
@@ -139,7 +131,10 @@ function ReviewDemo() {
     <DemoResume step={step} />
     <div className="demo-sidebar">
       <div className={'demo-heading demo-tone-' + tone}><span className="demo-symbol"><Icon size={24} aria-hidden="true" /></span><h2>{title}</h2></div>
-      <DemoInspector step={step} />
+      <div className="demo-inspector-slot">
+        {steps.map(({label}, index) => <div key={label} className="demo-inspector-pane"
+          aria-hidden={index === step ? undefined : true}><DemoInspector step={index} /></div>)}
+      </div>
       <ol className="demo-steps" aria-label="演示进度" onPointerLeave={() => setPointerPreview(false)}
         onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardPreview(false) }}>
         {steps.map(({label, icon: StepIcon, tone: stepTone}, index) =>
