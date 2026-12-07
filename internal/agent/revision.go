@@ -13,7 +13,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-const revisionPrompt = "请根据原始简历页图、用户补充信息和评审意见，生成一份可直接使用的简历。以原页图和用户补充信息为唯一事实依据，评审意见用来决定修改方向。省略缺失信息和占位项。优化文字和排版，版式由你决定。把新版写入工作区的 resume.html 和 resume.css，调用 render_resume() 检查实际效果，最后用 select_render 提交选定版本的 renderId。"
+const revisionPrompt = "请根据原始简历页图、用户补充信息和评审意见，生成一份可直接使用的简历。以原页图和用户补充信息为唯一事实依据，评审意见和 JD 只用于决定修改重点。保留原来描述的职责、技术做法和结果强度，例如把「参与测试」保留为「参与测试」。无法核对的细节省略。优化文字和排版，版式由你决定。把新版写入工作区的 resume.html 和 resume.css，调用 render_resume() 检查实际效果，最后用 select_render 提交选定版本的 renderId。"
 
 type workspace struct {
 	folder   string
@@ -156,7 +156,7 @@ func (e *Engine) revisionTools(w *workspace, onRender func(context.Context, int)
 			}
 			return toolResult{Value: map[string]any{"renderId": asset.ID, "pageCount": len(keys)}, Preview: preview}, nil
 		}),
-		objectTool("select_render", "交付已看过截图的渲染版本", map[string]*schema.ParameterInfo{"renderId": param(schema.String, "先前成功渲染返回的 ID", true)}, func(_ context.Context, raw string) (toolResult, error) {
+		objectTool("select_render", "核对改稿与原页图的事实一致后，交付已看过截图的渲染版本", map[string]*schema.ParameterInfo{"renderId": param(schema.String, "先前成功渲染返回的 ID", true)}, func(_ context.Context, raw string) (toolResult, error) {
 			args, err := decode[struct {
 				RenderID string `json:"renderId"`
 			}](raw)

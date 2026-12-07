@@ -29,7 +29,7 @@ go run ./cmd/server
 - Go 保存 PDF，并用 Poppler 生成复用的页图。排版和内容智能体并行评审；补充信息非空时岗位智能体判定是否包含可核对的要求。每个角色在 Eino 中持有独立的模型对话和工具，绑定仓库里的 [排版](skills/layout/SKILL.md)、[内容](skills/content/SKILL.md) 或 [岗位](skills/job/SKILL.md) Skill。
 - 智能体通过工具提交结构化意见。Go 验证并保存后，通过 AG-UI 事件和 SSE 推到浏览器；浏览器可按事件编号继续接收。排版和内容各 10 分，逐条扣分后最低为 0 分；岗位匹配的硬门槛单列。
 - 改稿智能体使用临时工作区编写 HTML/CSS。Chromium 生成 PDF，实际页图回到智能体用于检查。选定的渲染结果作为新版本保留，可下载或使用相同上下文复评。
-- 默认模型为 `MiniMax-M3.1-Flash`。可用 `MODEL_LAYOUT`、`MODEL_CONTENT`、`MODEL_JOB`、`MODEL_REVISION` 分别覆盖模型；这些角色配置需要支持图像和工具调用。
+- 默认模型为 `MiniMax-M3.1-Flash`，使用低推理强度来缩短页图审阅和工具交互的等待时间。可用 `MODEL_LAYOUT`、`MODEL_CONTENT`、`MODEL_JOB`、`MODEL_REVISION` 分别覆盖模型；这些角色配置需要支持图像和工具调用。
 
 [接口、数据模型与职责](docs/architecture.md) · [UML 用例图、类图和顺序图](docs/uml/)
 
