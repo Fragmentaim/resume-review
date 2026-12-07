@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Columns2, FileSearch, FileUp, GitBranch, Sparkles } from 'lucide-react'
+import { ArrowLeft, Columns2, Download, FileSearch, FileUp, GitBranch, ScanLine, Sparkles } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { api, errorText } from '../api'
+import { api, errorText, fileURL } from '../api'
 import { annotationsFor, Compare, Preview } from '../Preview'
 import { ReviewPanel } from '../ReviewPanel'
 import { Busy, ErrorNote } from '../ui'
@@ -26,6 +26,7 @@ function WorkspaceDocument({id}: {id: string}) {
   const [fault, setFault] = useState('')
   const [message, setMessage] = useState('')
   const [comparing, setComparing] = useState(false)
+  const [showAnnotations, setShowAnnotations] = useState(true)
   const [context, setContext] = useState('')
   const [contextTouched, setContextTouched] = useState(false)
   const newID = useRef('')
@@ -109,6 +110,7 @@ function WorkspaceDocument({id}: {id: string}) {
   function locate(mark: string, pageNo?: number) {
     if (pageNo) setPage(pageNo)
     setComparing(false)
+    setShowAnnotations(true)
     setSelected(mark)
   }
   function onMark(mark: string) {
@@ -123,26 +125,42 @@ function WorkspaceDocument({id}: {id: string}) {
   </main>
   const comparison = !!(parent && comparing)
   return <main className="shell workspace">
-    <Link className="back-link" to="/"><ArrowLeft size={16} />我的简历</Link>
-    <div className="workspace-head"><div><h1>{detail.title}</h1><span className="version-caption">{vlabel(currentVersion)}{parent ? ' · 源自 ' + vlabel(parent) : ' · 原始版本'}</span></div>
-      <div className="workspace-tools">
-        <label className="version-picker"><GitBranch size={16} /><select aria-label="选择简历版本" value={currentVersion.id} onChange={event => setVersion(event.target.value)}>
-          {detail.versions.map(item => <option value={item.id} key={item.id}>{vlabel(item)} · {item.source === 'ai' ? 'AI 改稿' : '上传版本'}</option>)}
-        </select></label>
-        <button className="btn btn-quiet" type="button" onClick={() => setUpload(true)}><FileUp size={17} />上传新版本</button>
-        <a href="#review-context" className="btn btn-quiet mobile-review"><Sparkles size={16} />评审</a>
+    <header className="workspace-head">
+      <div className="workspace-nav">
+        <Link className="back-link" to="/"><ArrowLeft size={16} />我的简历</Link>
+        <a href="#review-controls" className="btn btn-quiet mobile-review"><Sparkles size={16} />评审</a>
       </div>
-    </div>
+      <h1>{detail.title}</h1>
+    </header>
     {fault && <ErrorNote message={fault} />}
     <div className="workspace-grid">
-      <div className="document-pane">
-        {parent && <div className="view-switch" aria-label="预览方式">
-          <button className={!comparison ? 'is-active' : ''} aria-pressed={!comparison} onClick={() => setComparing(false)}><FileSearch size={16} />单版预览</button>
-          <button className={comparison ? 'is-active' : ''} aria-pressed={comparison} onClick={() => setComparing(true)}><Columns2 size={16} />与 {vlabel(parent)} 对比</button>
-        </div>}
+      <section className="panel document-pane" aria-label={comparison ? '版本对比' : '简历预览'}>
+        <div className="preview-toolbar">
+          <div className="version-tools">
+            <label className="version-picker">
+              <GitBranch size={16} aria-hidden="true" />
+              <select aria-label="选择简历版本" value={currentVersion.id} onChange={event => setVersion(event.target.value)}>
+                {detail.versions.map(item => <option value={item.id} key={item.id}>
+                  {vlabel(item)}（{item.source === 'ai' ? 'AI 改稿' : item.parentVersionId ? '上传版本' : '原始版本'}）
+                </option>)}
+              </select>
+            </label>
+            <button className="btn btn-quiet preview-upload" type="button" onClick={() => setUpload(true)}><FileUp size={16} aria-hidden="true" />上传新版本</button>
+          </div>
+          <div className="preview-tools">
+            {parent && <div className="view-switch" role="group" aria-label="预览方式">
+              <button type="button" aria-pressed={!comparison} onClick={() => setComparing(false)}><FileSearch size={15} aria-hidden="true" />预览</button>
+              <button type="button" aria-pressed={comparison} onClick={() => setComparing(true)}><Columns2 size={15} aria-hidden="true" />对比 {vlabel(parent)}</button>
+            </div>}
+            {!comparison && <div className="toolbar-actions">
+              {annotations.length > 0 && <button className="icon-btn mark-switch" type="button" aria-label="显示标注" title="显示或隐藏标注" aria-pressed={showAnnotations} onClick={() => setShowAnnotations(value => !value)}><ScanLine size={17} aria-hidden="true" /></button>}
+              <a className="icon-btn" aria-label="下载当前版本 PDF" title="下载 PDF" href={fileURL(currentVersion.id, undefined, true)}><Download size={17} aria-hidden="true" /></a>
+            </div>}
+          </div>
+        </div>
         {comparison && parent ? <Compare before={parent} after={currentVersion} /> :
-          <Preview version={currentVersion} page={page} selected={selected} annotations={annotations} onPage={setPage} onSelect={onMark} />}
-      </div>
+          <Preview version={currentVersion} page={page} selected={selected} annotations={annotations} showAnnotations={showAnnotations} onPage={setPage} onSelect={onMark} />}
+      </section>
       <ReviewPanel run={run} snapshot={snapshot} stages={progress.stages} renders={progress.renders} connection={progress.connection} fault={progress.fault} message={message}
         runs={runs} selectRun={selectRun} context={chosenContext} setContext={value => {setContextTouched(true); setContext(value)}}
         startReview={() => void start('review')} startDraft={() => void start('revise')} reconnect={progress.reconnect}

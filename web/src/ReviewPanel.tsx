@@ -1,6 +1,6 @@
 import { CircleCheck, Clock3, FilePenLine, LocateFixed, ScanLine, Sparkles, Target, TextSelect } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { Blank, Busy, ErrorNote, StatusChip } from './ui'
+import { Busy, ErrorNote, StatusChip } from './ui'
 import { isRunning, roleLabel, timestamp, type Finding, type Role, type Run, type Scores, type Snapshot } from './types'
 
 const regularRoles = ['layout', 'content', 'job'] as const
@@ -81,15 +81,15 @@ export function ReviewPanel(props: Props) {
   const other = visible.filter(item => item.payload.kind !== 'gate')
   function submit(event: FormEvent) {event.preventDefault(); startReview()}
   return <aside className="review-side">
-    <section className="panel review-controls">
-      <div className="side-head"><h2>评审</h2>{run && <StatusChip status={run.status} />}</div>
+    <section className="panel review-controls" id="review-controls" aria-labelledby="review-title">
+      <div className="side-head"><h2 id="review-title">简历评审</h2>{run && <StatusChip status={run.status} />}</div>
       {runs.length>0 && <label className="history"><Clock3 size={15} /><span>历史任务</span><select aria-label="历史任务" value={run?.id ?? ''} onChange={event => selectRun(event.target.value)}>
         {!run && <option value="">选择任务</option>}
-        {runs.map(item => <option key={item.id} value={item.id}>{item.kind === 'review' ? '评审' : '改稿'} · {timestamp(item.createdAt)}</option>)}
+        {runs.map(item => <option key={item.id} value={item.id}>{item.kind === 'review' ? '评审' : '改稿'}（{timestamp(item.createdAt)}）</option>)}
       </select></label>}
       <form onSubmit={submit}>
-        <label htmlFor="review-context">岗位与补充信息 <small>选填</small></label>
-        <textarea id="review-context" rows={3} maxLength={12000} value={context} onChange={event => setContext(event.target.value)} placeholder="可粘贴岗位 JD，也可写你的背景或想重点检查的地方。" />
+        <label htmlFor="review-context">岗位 JD 或补充信息 <small>选填</small></label>
+        <textarea id="review-context" rows={3} maxLength={12000} value={context} onChange={event => setContext(event.target.value)} placeholder="粘贴岗位 JD，或写下你的背景和想重点检查的地方。" />
         {message && <ErrorNote message={message} />}
         <button type="submit" className="btn btn-primary review-action" disabled={active}><Sparkles size={17} />{run?.kind === 'review' && run.status === 'succeeded' ? '重新评审' : '开始评审'}</button>
       </form>
@@ -123,6 +123,5 @@ export function ReviewPanel(props: Props) {
       </>}
       {canDraft && <button type="button" className="btn btn-subtle draft-action" onClick={startDraft}><FilePenLine size={17} />根据意见生成改版</button>}
     </section>}
-    {!run && <section className="panel"><Blank title="准备评审">评审开始后，意见会随智能体逐条提交，并标在简历上。</Blank></section>}
   </aside>
 }
