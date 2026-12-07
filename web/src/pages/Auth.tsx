@@ -20,8 +20,15 @@ const rewrite = '用 Go 实现库存查询接口，并通过重复提交与并�
 const opinion = '“负责处理”看不出你的个人贡献。把实现的接口和实际做过的验证写进同一句。'
 
 function DemoResume({step}: {step: number}) {
-  return <div className="demo-art" aria-hidden="true">
-    <div className="demo-doc-frame">
+  return <div className="demo-art">
+    <div className="demo-file">
+      <FileText size={20} aria-hidden="true" />
+      <div>
+        <strong>陈砚宁的后端实习简历.pdf</strong>
+        <p><span>示例简历</span><span>1 页</span></p>
+      </div>
+    </div>
+    <div className="demo-doc-frame" aria-hidden="true">
       <div className="demo-paper">
         <div className="demo-paper-content">
           <div className="demo-person">
@@ -110,23 +117,14 @@ function ReviewDemo() {
 
   return <section className={'login-demo demo-stage-' + step} aria-label="简历评审操作示例"
     style={{'--step-duration': duration + 'ms'} as CSSProperties}>
-    <header className="demo-toolbar">
-      <div className="demo-file">
-        <FileText size={20} aria-hidden="true" />
-        <div>
-          <strong>陈砚宁的后端实习简历.pdf</strong>
-          <p><span>示例简历</span><span>1 页</span></p>
-        </div>
-      </div>
-      <ol className="demo-steps" aria-label="演示进度">{steps.map(({label}, index) =>
-        <li key={label} aria-current={step === index ? 'step' : undefined}>
-          <span>{label}</span><i aria-hidden="true" />
-        </li>)}</ol>
-    </header>
     <DemoResume step={step} />
     <div className="demo-sidebar">
       <div className="demo-heading"><Icon aria-hidden="true" /><h2>{title}</h2></div>
       <DemoInspector step={step} />
+      <ol className="demo-steps" aria-label="演示进度">{steps.map(({label}, index) =>
+        <li key={label} aria-current={step === index ? 'step' : undefined}>
+          <span>{label}</span><i aria-hidden="true" />
+        </li>)}</ol>
     </div>
   </section>
 }
