@@ -39,11 +39,11 @@ function App() {
   if (fault && !user) return <main className="boot"><ErrorNote message={fault} /><button className="btn btn-primary" onClick={load}>重试</button></main>
   if (!user) return <Auth onUser={setUser} />
   return <>
-    <header className="topbar">
+    {!documentRoute && <header className="topbar">
       <div className="topbar-inner">
         <Brand />
         {user.role === 'admin' && <nav aria-label="主导航">
-          <NavLink to="/" className={({isActive}) => isActive || documentRoute ? "active" : undefined}><LayoutGrid size={17} />我的简历</NavLink>
+          <NavLink to="/"><LayoutGrid size={17} />我的简历</NavLink>
           <NavLink to="/admin"><ShieldCheck size={17} />管理后台</NavLink>
         </nav>}
         <details className="account-menu">
@@ -51,7 +51,7 @@ function App() {
           <div className="menu-pop"><span>{user.email}</span><button className="btn btn-quiet" type="button" onClick={logout}><LogOut size={16} />退出登录</button></div>
         </details>
       </div>
-    </header>
+    </header>}
     {fault && <div className="shell"><ErrorNote message={fault} /></div>}
     <Routes>
       <Route path="/" element={<Home key={user.id} />} />

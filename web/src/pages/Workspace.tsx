@@ -57,7 +57,9 @@ function WorkspaceDocument({id}: {id: string}) {
   }, [id])
   function scrollToPreviewStart() {
     const pane = documentPane.current
-    if (pane && pane.getBoundingClientRect().top < 0) pane.scrollIntoView({ block: 'start' })
+    if (!pane) return
+    pane.scrollTop = 0
+    if (pane.getBoundingClientRect().top < 0) pane.scrollIntoView({ block: 'start' })
   }
   function setVersion(versionId: string, showCompare = false) {
     setQuery({ v: versionId })
@@ -121,8 +123,8 @@ function WorkspaceDocument({id}: {id: string}) {
       if (target) target.scrollIntoView({ block: 'center' })
       else {
         const page = pageNo === undefined ? null : document.getElementById('resume-page-' + pageNo)
-        const fallback = page ?? documentPane.current
-        fallback?.scrollIntoView({ block: 'start' })
+        if (page) page.scrollIntoView({ block: 'start' })
+        else scrollToPreviewStart()
       }
     })
   }
@@ -140,7 +142,8 @@ function WorkspaceDocument({id}: {id: string}) {
   const comparison = !!(parent && comparing)
   return <main className="shell workspace">
     <div className="workspace-grid">
-      <section className="panel document-pane" ref={documentPane} aria-label={comparison ? '版本对比' : '简历预览'}>
+      <section key={currentVersion.id + '/' + (comparison ? 'compare' : 'preview')} className="panel document-pane"
+        ref={documentPane} tabIndex={0} aria-label={comparison ? '版本对比' : '简历预览'}>
         {comparison && parent ? <Compare before={parent} after={currentVersion} /> :
           <Preview version={currentVersion} selected={selected} annotations={showAnnotations ? annotations : []} onSelect={onMark} />}
       </section>
