@@ -1,23 +1,24 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
-import { Check, FileText, Highlighter, LockKeyhole, Mail, PencilLine, ScanLine } from 'lucide-react'
+import { BriefcaseBusiness, Check, ClipboardCheck, CodeXml, FileText, GraduationCap, Highlighter, LockKeyhole, Mail, MessageSquareText, PencilLine, Quote, ScanLine } from 'lucide-react'
 import { api, errorText, json } from '../api'
 import { Brand, Busy, ErrorNote } from '../ui'
 import type { User } from '../types'
 
 const steps = [
-  {title: '扫描简历', label: '扫描', icon: ScanLine, duration: 3500},
-  {title: '定位问题', label: '标注', icon: Highlighter, duration: 4600},
-  {title: '按意见改写', label: '改写', icon: PencilLine, duration: 5400},
+  {title: '扫描简历', label: '扫描', icon: ScanLine, tone: 'scan', duration: 3900},
+  {title: '定位问题', label: '标注', icon: Highlighter, tone: 'finding', duration: 5700},
+  {title: '按意见改写', label: '改写', icon: PencilLine, tone: 'rewrite', duration: 6500},
 ] as const
 
 const scanAreas = [
-  {name: '教育背景', detail: '南方示例大学，2028 届本科'},
-  {name: '项目经历', detail: '校园物资台账、接口巡检工具'},
-  {name: '专业技能', detail: 'Go、PostgreSQL、Git'},
+  {name: '教育背景', detail: '南方示例大学，2028 届本科', icon: GraduationCap, tone: 'education'},
+  {name: '项目经历', detail: '校园物资台账、接口巡检工具', icon: BriefcaseBusiness, tone: 'project'},
+  {name: '专业技能', detail: 'Go、PostgreSQL、Git', icon: CodeXml, tone: 'skills'},
 ]
+const motionQuery = '(prefers-reduced-motion: reduce)'
 const original = '负责处理库存相关工作。'
 const rewrite = '用 Go 实现库存查询接口，并通过重复提交与并发出库用例验证库存更新。'
-const opinion = '“负责处理”看不出你的个人贡献。把实现的接口和实际做过的验证写进同一句。'
+const opinion = '“负责处理”太笼统。写清你实现了哪个接口、怎么验证。'
 
 function DemoResume({step}: {step: number}) {
   return <div className="demo-art">
@@ -79,51 +80,85 @@ function DemoInspector({step}: {step: number}) {
   if (step === 0) {
     return <div className="demo-inspector demo-inspector-scan" key="scan">
       <div className="demo-scan-label">读取简历章节</div>
-      <ul className="demo-scan-list">{scanAreas.map(({name, detail}) =>
-        <li key={name}><div><strong>{name}</strong><span>{detail}</span></div><Check size={15} aria-label="已读取" /></li>)}</ul>
+      <ul className="demo-scan-list">{scanAreas.map(({name, detail, icon: Icon, tone}) =>
+        <li key={name} className={'demo-tone-' + tone}>
+          <span className="demo-symbol"><Icon size={20} aria-hidden="true" /></span>
+          <div className="demo-scan-copy"><strong>{name}</strong><span>{detail}</span></div>
+          <Check className="demo-scan-complete" size={16} aria-label="已读取" />
+        </li>)}</ul>
     </div>
   }
+  const revised = step === 2
+  const ResultIcon = revised ? Check : ClipboardCheck
   return <div className="demo-inspector demo-inspector-review">
-    <div className="demo-finding">
-      <div className="demo-finding-head"><span className="demo-finding-no" aria-hidden="true">1</span><strong>AI 意见</strong><span>项目经历</span></div>
-      <p>{opinion}</p>
+    <div className="demo-review-note demo-tone-finding">
+      <span className="demo-symbol"><MessageSquareText size={18} aria-hidden="true" /></span>
+      <div className="demo-review-copy">
+        <div className="demo-note-title"><strong>AI 意见</strong><span className="demo-finding-no" aria-label="标注 1">1</span><span className="demo-note-context">项目经历</span></div>
+        <p>{opinion}</p>
+      </div>
     </div>
-    <div className="demo-quote"><span>原句</span><p>{original}</p></div>
-    {step === 2
-      ? <div className="demo-quote demo-quote-new"><span><Check size={13} aria-hidden="true" />改写后</span><p>{rewrite}</p></div>
-      : <div className="demo-quote"><span>简历里的依据</span><p>已记录库存查询接口，以及重复提交和并发出库测试。</p></div>}
+    <div className="demo-review-note demo-tone-original">
+      <span className="demo-symbol"><Quote size={18} aria-hidden="true" /></span>
+      <div className="demo-review-copy"><strong>原句</strong><p>{original}</p></div>
+    </div>
+    <div className={'demo-review-note ' + (revised ? 'demo-tone-rewrite' : 'demo-tone-project')}>
+      <span className="demo-symbol"><ResultIcon size={18} aria-hidden="true" /></span>
+      <div className="demo-review-copy">
+        <strong>{revised ? '改写后' : '简历里的依据'}</strong>
+        <p>{revised ? rewrite : '已记录库存查询接口，以及重复提交和并发出库测试。'}</p>
+      </div>
+    </div>
   </div>
 }
 
 function ReviewDemo() {
-  const motionQuery = '(prefers-reduced-motion: reduce)'
   const [reduced, setReduced] = useState(() => window.matchMedia(motionQuery).matches)
-  const [current, setCurrent] = useState(0)
-  const step = reduced ? 2 : current
-  const {title, icon: Icon, duration} = steps[step]
+  const [current, setCurrent] = useState<number | null>(null)
+  const [pointerPreview, setPointerPreview] = useState(false)
+  const [keyboardPreview, setKeyboardPreview] = useState(false)
+  const step = current ?? (reduced ? steps.length - 1 : 0)
+  const {title, icon: Icon, tone, duration} = steps[step]
+  const paused = reduced || pointerPreview || keyboardPreview
 
   useEffect(() => {
     const query = window.matchMedia(motionQuery)
     const update = () => setReduced(query.matches)
     query.addEventListener('change', update)
     return () => query.removeEventListener('change', update)
-  }, [motionQuery])
+  }, [])
 
   useEffect(() => {
-    if (reduced) return
-    const timer = window.setTimeout(() => setCurrent(value => (value + 1) % steps.length), duration)
+    if (paused) return
+    const timer = window.setTimeout(() => setCurrent((step + 1) % steps.length), duration)
     return () => window.clearTimeout(timer)
-  }, [current, reduced, duration])
+  }, [step, paused, duration])
 
   return <section className={'login-demo demo-stage-' + step} aria-label="简历评审操作示例"
     style={{'--step-duration': duration + 'ms'} as CSSProperties}>
     <DemoResume step={step} />
     <div className="demo-sidebar">
-      <div className="demo-heading"><Icon aria-hidden="true" /><h2>{title}</h2></div>
+      <div className={'demo-heading demo-tone-' + tone}><span className="demo-symbol"><Icon size={24} aria-hidden="true" /></span><h2>{title}</h2></div>
       <DemoInspector step={step} />
-      <ol className="demo-steps" aria-label="演示进度">{steps.map(({label}, index) =>
-        <li key={label} aria-current={step === index ? 'step' : undefined}>
-          <span>{label}</span><i aria-hidden="true" />
+      <ol className="demo-steps" aria-label="演示进度" onPointerLeave={() => setPointerPreview(false)}
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardPreview(false) }}>
+        {steps.map(({label, icon: StepIcon, tone: stepTone}, index) =>
+        <li key={label} className={'demo-tone-' + stepTone} aria-current={step === index ? 'step' : undefined}
+          onPointerEnter={event => {
+            if (event.pointerType === 'mouse') {
+              setPointerPreview(true)
+              setCurrent(index)
+            }
+          }}>
+          <button type="button" aria-pressed={step === index} onClick={() => setCurrent(index)}
+            onFocus={event => {
+              const visible = event.currentTarget.matches(':focus-visible')
+              setKeyboardPreview(visible)
+              if (visible) setCurrent(index)
+            }}>
+            <StepIcon size={16} aria-hidden="true" /><span>{label}</span>
+          </button>
+          <i className={paused ? 'demo-step-held' : undefined} aria-hidden="true" />
         </li>)}</ol>
     </div>
   </section>
