@@ -1,0 +1,51 @@
+# 简评 · 简历多智能体评审系统
+
+上传 PDF 后，用户可以看简历预览、提交可选的岗位 JD 或背景信息、实时接收评审意见，并查看原版、AI 改稿和复评分数。每份简历独立保留版本历史。管理员可以启停用户账号，按模型、角色和状态查看调用记录。
+
+## 运行
+
+需要 Docker 和 Docker Compose。先复制 `.env.example` 为 `.env`，写入长度至少为 32 的随机 `SESSION_SECRET`、自设的管理员密码和 `MODEL_API_KEY`。不配置密钥时，可把 `MODEL_MODE` 改为 `fixture`，用 [合成样例简历](testdata/sample.pdf) 演示交互。该模式运行固定样例结果，改稿只适用于仓库中的合成样例。
+
+```sh
+docker compose up --build
+```
+
+打开 <http://127.0.0.1:8080>。普通用户可以注册。管理员用 `ADMIN_EMAIL`、`ADMIN_PASSWORD` 登录，服务首次启动时创建该账号。PG 数据和简历文件各自保存在 Compose 卷中。远程部署时通过 HTTPS 反向代理提供访问，并将 `COOKIE_SECURE` 设为 `true`。代理需支持长连接，关闭对 SSE 响应的缓冲。
+
+### 本地开发
+
+需要 Go 1.25、Node.js 22、PostgreSQL 16、Poppler 的 `pdfinfo` 和 `pdftoppm`，以及 Chrome、Edge 或 Chromium。将 `DATABASE_URL` 改成当前 PostgreSQL 连接串。Chromium 不在默认位置时，设置 `CHROME_PATH`。
+
+```sh
+npm --prefix web ci
+npm --prefix web run build
+go run ./cmd/server
+```
+
+开发前端时可另开一个终端运行 `npm --prefix web run dev`，使用 Vite 地址访问；它会将 `/api` 转发到 `127.0.0.1:8080`。
+
+## 评审与改稿
+
+- Go 保存 PDF，并用 Poppler 生成复用的页图。排版和内容智能体并行评审；补充信息非空时岗位智能体判定是否包含可核对的要求。每个角色在 Eino 中持有独立的模型对话和工具，绑定仓库里的 [排版](skills/layout/SKILL.md)、[内容](skills/content/SKILL.md) 或 [岗位](skills/job/SKILL.md) Skill。
+- 智能体通过工具提交结构化意见。Go 验证并保存后，通过 AG-UI 事件和 SSE 推到浏览器；浏览器可按事件编号继续接收。排版和内容各 10 分，逐条扣分后最低为 0 分；岗位匹配的硬门槛单列。
+- 改稿智能体使用临时工作区编写 HTML/CSS。Chromium 生成 PDF，实际页图回到智能体用于检查。选定的渲染结果作为新版本保留，可下载或使用相同上下文复评。
+- 默认模型为 `MiniMax-M3.1-Flash`。可用 `MODEL_LAYOUT`、`MODEL_CONTENT`、`MODEL_JOB`、`MODEL_REVISION` 分别覆盖模型；这些角色配置需要支持图像和工具调用。
+
+[接口、数据模型与职责](docs/architecture.md) · [UML 用例图、类图和顺序图](docs/uml/)
+
+## 验证
+
+```sh
+go test ./...
+go vet ./...
+npm --prefix web run build
+```
+
+准备 Python 3.12 和 `requests`、`playwright`，再用已有 Chrome 配置 `CHROME_PATH`（或运行 `python -m playwright install chromium`）。将管理员密码设置到当前终端的 `SMOKE_ADMIN_PASSWORD`，然后对测试实例运行以下两条命令。脚本会创建合成简历和测试账号。
+
+```sh
+python testdata/smoke.py --base http://127.0.0.1:8080
+python testdata/browser_smoke.py --base http://127.0.0.1:8080
+```
+
+用真实模型验收时，为 `smoke.py` 加 `--live`，它会使用仓库里的合成样例，检查真实模型输出、渲染、下载和复评。耗时会随网关和回合数变化。

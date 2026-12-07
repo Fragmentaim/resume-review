@@ -1,0 +1,59 @@
+@startuml
+package HTTP {
+  class Server
+}
+package Domain {
+  class "account.Service" as AccountService {
+    +Register()
+    +Login()
+    +User()
+    +SetEnabled()
+  }
+  class "resume.Service" as ResumeService {
+    +List()
+    +OwnedVersion()
+    +AppendVersion()
+  }
+  class "workflow.Service" as WorkflowService {
+    +Submit()
+    +Snapshot()
+    +Subscribe()
+  }
+  interface "workflow.Engine" as Engine {
+    +Review()
+    +Revise()
+  }
+  class "agent.Engine" as EinoEngine
+  class "render.Service" as Renderer {
+    +Upload()
+    +Draft()
+  }
+}
+package Records {
+  class User
+  class ResumeDocument
+  class ResumeVersion
+  class ResumePage
+  class WorkflowRun
+  class ReviewFinding
+  class RunEvent
+  class ModelCall
+}
+Server --> AccountService
+Server --> ResumeService
+Server --> WorkflowService
+Server --> Renderer
+WorkflowService --> ResumeService
+WorkflowService --> Renderer
+WorkflowService --> Engine
+EinoEngine ..|> Engine
+EinoEngine --> Renderer
+User "1" -- "0..*" ResumeDocument : owns
+ResumeDocument "1" *-- "1..*" ResumeVersion
+ResumeVersion "0..1" <-- "0..*" ResumeVersion : parent
+ResumeVersion "1" *-- "1..*" ResumePage
+ResumeVersion "1" -- "0..*" WorkflowRun : input
+WorkflowRun "1" *-- "0..*" ReviewFinding
+WorkflowRun "1" *-- "1..*" RunEvent
+WorkflowRun "1" *-- "0..*" ModelCall
+@enduml

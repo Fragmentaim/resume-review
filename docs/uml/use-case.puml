@@ -1,0 +1,36 @@
+@startuml
+left to right direction
+actor "求职者" as Applicant
+actor "管理员" as Admin
+actor "模型服务" as Model
+rectangle "简历多智能体评审系统" {
+  usecase "注册 / 登录" as Login
+  usecase "上传简历或新版本" as Upload
+  usecase "查看与下载版本" as Preview
+  usecase "发起简历评审" as Review
+  usecase "填写岗位与补充信息" as Context
+  usecase "实时查看评审意见与标注" as Findings
+  usecase "根据评审生成改版" as Revise
+  usecase "生成并检查 PDF 页图" as Render
+  usecase "对比原版与改版" as Compare
+  usecase "按原条件复评" as Recheck
+  usecase "管理用户账号" as Users
+  usecase "查看模型调用结果" as Calls
+}
+Applicant --> Login
+Applicant --> Upload
+Applicant --> Preview
+Applicant --> Review
+Applicant --> Findings
+Applicant --> Revise
+Applicant --> Compare
+Applicant --> Recheck
+Admin --> Login
+Admin --> Users
+Admin --> Calls
+Context ..> Review : <<extend>>
+Revise ..> Render : <<include>>
+Recheck ..> Review : <<include>>
+Model --> Review
+Model --> Revise
+@enduml

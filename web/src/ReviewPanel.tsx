@@ -1,0 +1,128 @@
+import { CircleCheck, Clock3, FilePenLine, LocateFixed, ScanLine, Sparkles, Target, TextSelect } from 'lucide-react'
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { Blank, Busy, ErrorNote, StatusChip } from './ui'
+import { isRunning, roleLabel, timestamp, type Finding, type Role, type Run, type Scores, type Snapshot } from './types'
+
+const regularRoles = ['layout', 'content', 'job'] as const
+const roleIcon = { layout: ScanLine, content: TextSelect, job: Target, revision: FilePenLine }
+const matchText = { met: '满足', partial: '部分满足', unknown: '证据不足', unmet: '未满足' }
+const requirementText = { gate: '硬门槛', required: '必需', standard: '常规', preferred: '加分项' }
+
+export function ScoreGrid({scores, baseline}: {scores?: Scores; baseline?: Scores}) {
+  if (!scores) return null
+  const rows = [
+    {role: 'layout', value: scores.layout, previous: baseline?.layout, suffix: '/10', title: '排版'},
+    {role: 'content', value: scores.content, previous: baseline?.content, suffix: '/10', title: '内容'},
+    {role: 'job', value: scores.jobMatch, previous: baseline?.jobMatch, suffix: '%', title: '岗位匹配'},
+  ] as const
+  return <div className="scores">{rows.map(({role, title, value, previous, suffix}) => {
+    const Icon = roleIcon[role]
+    const delta = value !== undefined && previous !== undefined ? Math.round((value - previous) * 100) / 100 : undefined
+    return <div className={'score score-' + role} key={role}>
+      <span className="score-label"><Icon size={15} />{title}</span>
+      <div className="score-number">{value ?? '—'}{value !== undefined && <small>{suffix}</small>}</div>
+      {delta !== undefined && <span className={'score-delta ' + (delta < 0 ? 'score-down' : '')}>原版 {previous}{suffix} · {delta > 0 ? '+' : ''}{delta}</span>}
+      {role === 'job' && value === undefined && <span className="score-delta">{scores.hasJD ? '仅有硬门槛' : '未提供明确 JD'}</span>}
+    </div>
+  })}</div>
+}
+
+function StageRows({run, stages}: {run: Run; stages: Partial<Record<Role, 'active' | 'done'>>}) {
+  const roles: Role[] = run.kind === 'revise' ? ['revision'] : run.reviewContext?.trim() ? [...regularRoles] : ['layout', 'content']
+  return <div className="stages" aria-label="智能体进度">{roles.map(role => {
+    const stage = run.status === 'succeeded' ? 'done' : stages[role]
+    const Icon = roleIcon[role]
+    return <div className={'stage ' + (stage ?? '')} key={role}><Icon size={16} /><span>{roleLabel[role]}</span>
+      {stage === 'active' && isRunning(run.status) ? <Busy label="进行中" />
+        : stage === 'done' ? <span className="stage-done"><CircleCheck size={14} />完成</span> : <span className="muted">{isRunning(run.status) ? '等待' : '未完成'}</span>}
+    </div>
+  })}</div>
+}
+
+function FindingCard({finding, selected, locate}: {finding: Finding; selected: string; locate: (id: string, page?: number) => void}) {
+  const data = finding.payload
+  const Icon = roleIcon[finding.agent]
+  const match = finding.agent === 'job'
+  const current = selected === finding.id || selected.startsWith(finding.id + '-e')
+  return <article id={'finding-' + finding.id} className={'finding finding-' + finding.agent + (current ? ' pinned' : '')}>
+    <div className="finding-meta"><span><Icon size={14} />{roleLabel[finding.agent]}</span>
+      {match ? <span className="finding-tag">{data.kind && requirementText[data.kind]} · {data.status && matchText[data.status]}</span>
+        : <>{data.priority === 'high' && <span className="finding-tag priority">优先处理</span>}
+          {data.deductPoints !== undefined && <span className="deduct">−{data.deductPoints}</span>}</>}
+    </div>
+    <p className="finding-problem">{match ? data.requirement : data.problem}</p>
+    {data.reason && <p className="finding-detail">{data.reason}</p>}
+    {data.suggestion && <p className="finding-detail suggestion">改写方向 <span>{data.suggestion}</span></p>}
+    {data.evidence?.map((item, index) => <div className="evidence" key={index}>
+      <span>{item.source === 'resume' ? (item.pageNo ? '简历第 ' + item.pageNo + ' 页' : '简历') : '补充信息'} · {item.text}</span>
+      {item.pageNo !== undefined && <button type="button" className="icon-btn" aria-label={'定位第 ' + item.pageNo + ' 页的证据'} onClick={() => locate(finding.id + '-e' + index, item.pageNo)}><LocateFixed size={15} /></button>}
+    </div>)}
+    {data.pageNo && <button type="button" className="locate" onClick={() => locate(finding.id, data.pageNo)}><LocateFixed size={15} />定位第 {data.pageNo} 页</button>}
+  </article>
+}
+
+type Props = {
+  run?: Run; snapshot?: Snapshot; stages: Partial<Record<Role, 'active' | 'done'>>; renders: number;
+  connection?: string; fault?: string; message?: string; runs: Run[];
+  selectRun: (id: string) => void; context: string; setContext: (value: string) => void;
+  startReview: () => void; startDraft: () => void; reconnect: () => void;
+  selected: string; locate: (id: string, page?: number) => void; filter: Role | 'all'; setFilter: (value: Role | 'all') => void;
+  compare?: { baseline?: Scores; score?: Scores; action: ReactNode }; canDraft: boolean
+}
+
+export function ReviewPanel(props: Props) {
+  const {run, snapshot, stages, renders, connection, fault, message, runs, selectRun, context, setContext, startReview, startDraft, reconnect, selected, locate, filter, setFilter, compare, canDraft} = props
+  const [showComparisonDetails, setShowComparisonDetails] = useState(false)
+  const compact = !!compare && run?.kind === 'review' && run.status === 'succeeded' && !showComparisonDetails
+  const active = isRunning(run?.status)
+  const findings = snapshot?.findings ?? []
+  const visible = filter === 'all' ? findings : findings.filter(item => item.agent === filter)
+  const gates = visible.filter(item => item.payload.kind === 'gate')
+  const other = visible.filter(item => item.payload.kind !== 'gate')
+  function submit(event: FormEvent) {event.preventDefault(); startReview()}
+  return <aside className="review-side">
+    <section className="panel review-controls">
+      <div className="side-head"><h2>评审</h2>{run && <StatusChip status={run.status} />}</div>
+      {runs.length>0 && <label className="history"><Clock3 size={15} /><span>历史任务</span><select aria-label="历史任务" value={run?.id ?? ''} onChange={event => selectRun(event.target.value)}>
+        {!run && <option value="">选择任务</option>}
+        {runs.map(item => <option key={item.id} value={item.id}>{item.kind === 'review' ? '评审' : '改稿'} · {timestamp(item.createdAt)}</option>)}
+      </select></label>}
+      <form onSubmit={submit}>
+        <label htmlFor="review-context">岗位与补充信息 <small>选填</small></label>
+        <textarea id="review-context" rows={3} maxLength={12000} value={context} onChange={event => setContext(event.target.value)} placeholder="可粘贴岗位 JD，也可写你的背景或想重点检查的地方。" />
+        {message && <ErrorNote message={message} />}
+        <button type="submit" className="btn btn-primary review-action" disabled={active}><Sparkles size={17} />{run?.kind === 'review' && run.status === 'succeeded' ? '重新评审' : '开始评审'}</button>
+      </form>
+    </section>
+    {compare && <section className="panel review-output compare-results">
+      <div className="side-head"><h2>复评对比</h2></div>
+      {compare.score ? <ScoreGrid scores={compare.score} baseline={compare.baseline} /> : <><p>使用原评审的补充信息，为改版计算同维度的分数。</p>{compare.baseline && <ScoreGrid scores={compare.baseline} />}</>}
+      {compare.action}
+      {compare.score && <button className="text-button comparison-details" type="button" aria-expanded={showComparisonDetails} onClick={() => setShowComparisonDetails(value => !value)}>{showComparisonDetails ? '收起评审详情' : '查看评审详情'}</button>}
+    </section>}
+    {run && !compact && <section className="panel review-output" aria-label="评审结果">
+      <div className="side-head"><h2>{run.kind === 'revise' ? '改稿进度' : '评审结果'}</h2>{active && <Busy label="运行中" />}</div>
+      {connection && <p className="connection" role="status">{connection}</p>}
+      {fault && <div className="retry-line"><ErrorNote message={fault} /><button className="btn btn-quiet" onClick={reconnect}>重连进度</button></div>}
+      {run.errorMessage && <ErrorNote message={run.errorMessage} />}
+      {run.kind === 'review' && !compare && <ScoreGrid scores={run.scores} />}
+      {active && <StageRows run={run} stages={stages} />}
+      {run.kind === 'revise' && renders > 0 && active && <p className="render-state">已渲染 {renders} 次，正在检查实际页图。</p>}
+      {run.kind === 'revise' && run.status === 'succeeded' && <p className="render-state"><CircleCheck size={16} />新版已保存到简历版本。</p>}
+      {run.kind === 'review' && (findings.length > 0 || run.status === 'succeeded') && <>
+        <div className="findings-filters" aria-label="意见筛选">
+          {(['all', ...regularRoles] as const).map(key => <button type="button" key={key} className={filter === key ? 'current' : ''} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+            {key === 'all' ? '全部' : roleLabel[key]}
+          </button>)}
+        </div>
+        {gates.length > 0 && <div className="gate-label">硬门槛</div>}
+        <div className="findings" aria-live="polite">
+          {[...gates, ...other].map(item => <FindingCard key={item.id} finding={item} selected={selected} locate={locate} />)}
+          {!visible.length && <p className="findings-empty">{run.status === 'succeeded' ? '这个维度没有需要展示的意见。' : '等待智能体提交意见。'}</p>}
+        </div>
+      </>}
+      {canDraft && <button type="button" className="btn btn-subtle draft-action" onClick={startDraft}><FilePenLine size={17} />根据意见生成改版</button>}
+    </section>}
+    {!run && <section className="panel"><Blank title="准备评审">评审开始后，意见会随智能体逐条提交，并标在简历上。</Blank></section>}
+  </aside>
+}

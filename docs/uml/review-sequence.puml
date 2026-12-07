@@ -1,0 +1,46 @@
+@startuml
+actor "求职者" as User
+participant React
+participant "Go HTTP API" as API
+participant "Workflow Worker" as Worker
+database PostgreSQL as DB
+participant "Eino Agents" as Agents
+participant "Chromium / Poppler" as Render
+User -> React : 上传 PDF 简历
+React -> API : POST /api/documents
+API -> Render : 存储 PDF 并生成页图
+API -> DB : 写入 document、version、pages
+API --> React : 简历 ID 和 V1
+User -> React : 填补充内容并发起评审
+React -> API : POST /api/reviews/run
+API -> DB : 事务写入 queued 和 RUN_STARTED
+API --> React : SSE RUN_STARTED
+Worker -> DB : 领取任务，读取页图元数据
+par 布局检查
+  Worker -> Agents : 页图 + 排版 Skill
+else 内容检查
+  Worker -> Agents : 页图 + 内容 Skill
+else 提供补充信息时核对 JD
+  Worker -> Agents : 页图 + 岗位 Skill
+end
+loop 独立意见逐条提交
+  Agents -> Worker : 工具调用
+  Worker -> DB : 事务保存意见及事件
+  DB --> API : 已提交事件
+  API --> React : CUSTOM resume.finding
+end
+Worker -> DB : 保存分数及结束事件
+API --> React : RUN_FINISHED
+User -> React : 请求改版
+React -> API : POST /api/drafts/run
+API -> DB : 保存改稿任务
+Worker -> Agents : 原页图 + 补充信息 + 已保存意见
+loop 生成及检查工作区版本
+  Agents -> Render : 通过工具写入 HTML/CSS 并渲染
+  Render --> Agents : PDF 页图与 renderId
+end
+Agents -> Worker : 选择已渲染的版本
+Worker -> DB : 事务保存新版本并完成改稿任务
+API --> React : RUN_FINISHED + result version
+React --> User : 原版和改版对比
+@enduml
