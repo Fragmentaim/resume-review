@@ -56,7 +56,7 @@ export function Upload({documentId, parent, close, done}: Props) {
         onDrop={event => {event.preventDefault(); setDrag(false); if (!saving) select(event.dataTransfer.files[0])}}>
         <span className="blank-icon">{file ? <FileText size={22} /> : <FileUp size={22} />}</span>
         <strong>{file ? file.name : '选择 PDF 文件'}</strong>
-        <span>{file ? (file.size / 1024).toFixed(0) + ' KB · 点击更换文件' : 'PDF · 最大 10 MB · 最多 20 页'}</span>
+        <span>{file ? `点击更换文件（${(file.size / 1024).toFixed(0)} KB）` : '最大 10 MB，最多 20 页'}</span>
       </button>
       {!documentId && <label><span>简历名称 <small>选填</small></span><input type="text" value={title} onChange={event => setTitle(event.target.value)} maxLength={120} placeholder="默认使用文件名" disabled={saving} /></label>}
       {error && <ErrorNote message={error} />}
