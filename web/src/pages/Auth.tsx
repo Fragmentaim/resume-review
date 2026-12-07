@@ -180,12 +180,14 @@ export function Auth({onUser}: {onUser: (user: User) => void}) {
     <ReviewDemo />
     <form className="auth-form" onSubmit={submit}>
       <h1>{register ? '创建账号' : '登录简评'}</h1>
-      <label className="auth-field"><Mail size={18} strokeWidth={1.7} aria-hidden="true" /><span className="visually-hidden">邮箱</span>
-        <input type="email" name="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="邮箱地址" required />
-      </label>
-      <label className="auth-field"><LockKeyhole size={18} strokeWidth={1.7} aria-hidden="true" /><span className="visually-hidden">密码</span>
-        <input type="password" name="password" autoComplete={register ? 'new-password' : 'current-password'} value={password} onChange={event => setPassword(event.target.value)} minLength={register ? 8 : undefined} placeholder={register ? '密码，至少 8 个字符' : '密码'} required />
-      </label>
+      <div className="auth-fields">
+        <label className="auth-field"><Mail size={18} strokeWidth={1.65} aria-hidden="true" /><span className="visually-hidden">邮箱</span>
+          <input type="email" name="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="邮箱地址" required />
+        </label>
+        <label className="auth-field"><LockKeyhole size={18} strokeWidth={1.65} aria-hidden="true" /><span className="visually-hidden">密码</span>
+          <input type="password" name="password" autoComplete={register ? 'new-password' : 'current-password'} value={password} onChange={event => setPassword(event.target.value)} minLength={register ? 8 : undefined} placeholder={register ? '密码，至少 8 个字符' : '密码'} required />
+        </label>
+      </div>
       {error && <ErrorNote message={error} />}
       <button className="btn btn-primary auth-submit" type="submit" disabled={busy}>{busy ? <Busy label="正在提交" /> : register ? '注册' : '登录'}</button>
       <p className="auth-switch">{register ? '已有账号？' : '还没有账号？'} <button className="text-button" type="button" disabled={busy} onClick={() => { setRegister(!register); setError(''); setPassword('') }}>{register ? '去登录' : '立即注册'}</button></p>
