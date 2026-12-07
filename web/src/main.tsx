@@ -42,10 +42,10 @@ function App() {
     <header className="topbar">
       <div className="topbar-inner">
         <Brand />
-        <nav aria-label="主导航">
+        {user.role === 'admin' && <nav aria-label="主导航">
           <NavLink to="/" className={({isActive}) => isActive || documentRoute ? "active" : undefined}><LayoutGrid size={17} />我的简历</NavLink>
-          {user.role === 'admin' && <NavLink to="/admin"><ShieldCheck size={17} />管理后台</NavLink>}
-        </nav>
+          <NavLink to="/admin"><ShieldCheck size={17} />管理后台</NavLink>
+        </nav>}
         <details className="account-menu">
           <summary aria-label="账号菜单"><span className="avatar">{user.email[0].toUpperCase()}</span><span className="account-email">{user.email}</span><ChevronDown size={15} /></summary>
           <div className="menu-pop"><span>{user.email}</span><button className="btn btn-quiet" type="button" onClick={logout}><LogOut size={16} />退出登录</button></div>

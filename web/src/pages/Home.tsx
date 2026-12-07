@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowUpRight, Clock3, FileText, Plus } from 'lucide-react'
+import { ChevronRight, Plus } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, errorText, fileURL } from '../api'
 import { Blank, Busy, ErrorNote } from '../ui'
@@ -28,9 +28,13 @@ export function Home() {
     {docs?.length === 0 && <div className="panel home-empty"><Blank title="上传第一份简历">添加 PDF 后即可开始评审。</Blank></div>}
     {!!docs?.length && <div className="doc-grid">
       {docs.map(doc => <Link key={doc.id} className="doc-card" to={'/documents/' + doc.id}>
-        <div className="doc-cover"><img src={fileURL(doc.latestVersionId, 1)} alt="" loading="lazy" /><span className="doc-version">V{doc.versionCount}</span></div>
-        <div className="doc-info"><div className="doc-name"><FileText size={17} /><strong>{doc.title}</strong><ArrowUpRight className="card-arrow" size={18} /></div>
-          <div className="doc-meta"><span>{doc.versionCount} 个版本</span><span><Clock3 size={13} />{timestamp(doc.updatedAt)}</span></div>
+        <div className="doc-cover"><img src={fileURL(doc.latestVersionId, 1)} alt="" loading="lazy" decoding="async" /></div>
+        <div className="doc-info">
+          <div className="doc-name">
+            <h2 title={doc.title}>{doc.title}</h2>
+            <span className="card-arrow" aria-hidden="true"><ChevronRight size={17} /></span>
+          </div>
+          <div className="doc-meta"><span>{doc.versionCount} 个版本</span><time dateTime={doc.updatedAt}>更新于 {timestamp(doc.updatedAt)}</time></div>
         </div>
       </Link>)}
     </div>}
