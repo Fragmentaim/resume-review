@@ -2,7 +2,9 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"strconv"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Fragmentaim/resume-review/internal/postgres"
+	einoopenai "github.com/cloudwego/eino-ext/components/model/openai"
 	"github.com/google/uuid"
 	openaisdk "github.com/meguminnnnnnnnn/go-openai"
 	"gorm.io/gorm"
@@ -30,7 +33,7 @@ func classify(err error) *callError {
 	if errors.Is(err, context.Canceled) {
 		return &callError{"cancelled", "模型调用已中断。", false}
 	}
-	var api *openaisdk.APIError
+	var api *einoopenai.APIError
 	var request *openaisdk.RequestError
 	code := 0
 	if errors.As(err, &api) {
@@ -46,6 +49,8 @@ func classify(err error) *callError {
 		return &callError{strconv.Itoa(code), "模型服务认证失败或当前密钥缺少权限。", false}
 	case 402:
 		return &callError{"402", "模型服务额度不足。", false}
+	case 408:
+		return &callError{"408", "模型网关等待响应超时，可以重试。", true}
 	case 404:
 		return &callError{"404", "模型服务找不到当前模型或接口。", false}
 	case 429:
@@ -60,10 +65,15 @@ func classify(err error) *callError {
 	}
 	// Provider-specific bodies can contain user input or credentials. Retain a bounded code and stable description only.
 	message := strings.ToLower(err.Error())
-	if strings.Contains(message, "empty response") || strings.Contains(message, "no choices") {
+	if strings.Contains(message, "empty response") || strings.Contains(message, "no choices") || strings.Contains(message, "empty choices") || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		return &callError{"empty_response", "模型服务未返回可用结果，可以重试。", true}
 	}
-	return &callError{"model_error", "模型服务未能完成这次调用。", false}
+	var malformed *json.SyntaxError
+	var unexpected *json.UnmarshalTypeError
+	if errors.As(err, &malformed) || errors.As(err, &unexpected) {
+		return &callError{"invalid_response", "模型服务返回了无法解析的响应，可以重试。", true}
+	}
+	return &callError{"model_error", "模型服务未能完成这次调用。", true}
 }
 
 func (e *Engine) startCall(ctx context.Context, runID, role string) (postgres.ModelCall, error) {

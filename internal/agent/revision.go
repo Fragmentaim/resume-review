@@ -13,7 +13,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-const revisionPrompt = "请根据原始简历页图、用户补充信息和评审意见，生成一份修改后的简历。保留原有事实，优化文字和排版，版式由你决定。把新版写入工作区的 resume.html 和 resume.css，调用 render_resume() 检查实际效果，最后用 select_render 提交选定版本的 renderId。"
+const revisionPrompt = "请根据原始简历页图、用户补充信息和评审意见，生成一份可直接使用的简历。以原页图和用户补充信息为唯一事实依据，评审意见用来决定修改方向。省略缺失信息和占位项。优化文字和排版，版式由你决定。把新版写入工作区的 resume.html 和 resume.css，调用 render_resume() 检查实际效果，最后用 select_render 提交选定版本的 renderId。"
 
 type workspace struct {
 	folder   string
@@ -54,7 +54,14 @@ func (e *Engine) Revise(ctx context.Context, input workflow.Input, onRender func
 			}
 		}
 	}()
-	findingData, err := json.Marshal(input.Findings)
+	findings := make([]struct {
+		Agent string          `json:"agent"`
+		Data  json.RawMessage `json:"data"`
+	}, len(input.Findings))
+	for i, finding := range input.Findings {
+		findings[i].Agent, findings[i].Data = finding.Agent, finding.Payload
+	}
+	findingData, err := json.Marshal(findings)
 	if err != nil {
 		return render.Asset{}, err
 	}

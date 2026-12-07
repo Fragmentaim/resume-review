@@ -61,7 +61,8 @@ func New(accounts *account.Service, resumes *resume.Service, workflows *workflow
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Set("Cache-Control", "no-store")
 		}
-		if r.Method != "GET" && r.Method != "HEAD" && r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		site := r.Header.Get("Sec-Fetch-Site")
+		if r.Method != "GET" && r.Method != "HEAD" && (site == "cross-site" || site == "same-site") {
 			replyError(w, http.StatusForbidden, "origin", "无法从当前页面提交此请求")
 			return
 		}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Columns2, Download, FileSearch, ScanLine } from 'lucide-react'
 import { fileURL } from './api'
 import { Blank } from './ui'
@@ -22,6 +22,8 @@ export function Preview({version, page, selected, annotations, onPage, onSelect}
   version: Version; page: number; selected: string; annotations: Annotation[];
   onPage: (page: number) => void; onSelect: (id: string) => void
 }) {
+  const canvas = useRef<HTMLDivElement>(null)
+  const activeMark = useRef<HTMLButtonElement>(null)
   const [show, setShow] = useState(true)
   const [failedImage, setFailedImage] = useState(false)
   const [reloadImage, setReloadImage] = useState(0)
@@ -30,6 +32,21 @@ export function Preview({version, page, selected, annotations, onPage, onSelect}
   useEffect(() => setFailedImage(false), [version.id, page, reloadImage])
   useEffect(() => { if (selected) setShow(true) }, [selected])
   const marks = show ? annotations.filter(item => item.pageNo === page) : []
+  useEffect(() => {
+    if (canvas.current) canvas.current.scrollTop = 0
+  }, [page, version.id])
+  useEffect(() => {
+    const view = canvas.current
+    const mark = activeMark.current
+    if (!selected || !show || !view || !mark) return
+    const bounds = view.getBoundingClientRect()
+    const region = mark.getBoundingClientRect()
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+    if (region.top < bounds.top || region.bottom > bounds.bottom) {
+      view.scrollTo({ top: view.scrollTop + region.top - bounds.top - (view.clientHeight - region.height) / 2, behavior })
+    }
+    if (bounds.bottom < 0 || bounds.top >= window.innerHeight) view.scrollIntoView({ block: 'center', behavior })
+  }, [selected, show, page])
   return <section className="panel preview-panel" aria-label="简历预览">
     <div className="preview-toolbar">
       <span className="tool-title"><FileSearch size={17} />简历预览</span>
@@ -38,10 +55,10 @@ export function Preview({version, page, selected, annotations, onPage, onSelect}
         <a className="icon-btn" aria-label="下载当前版本 PDF" href={fileURL(version.id, undefined, true)}><Download size={17} /></a>
       </div>
     </div>
-    <div className="paper-canvas">
+    <div className="paper-canvas" ref={canvas}>
       {current && !failedImage ? <div className="paper" style={{ aspectRatio: current.width + '/' + current.height }}>
         <img key={version.id + '/' + page + '/' + reloadImage} src={fileURL(version.id, page) + (reloadImage ? '&retry=' + reloadImage : '')} alt={vlabel(version) + ' 简历第 ' + page + ' 页'} onError={() => setFailedImage(true)} />
-        {marks.map((mark, i) => <button type="button" key={mark.id}
+        {marks.map((mark, i) => <button type="button" key={mark.id} ref={mark.id === selected ? activeMark : undefined}
           className={'annotation mark-' + mark.style + (selected === mark.id ? ' selected' : '')}
           style={{ left: mark.box.x * 100 + '%', top: mark.box.y * 100 + '%', width: mark.box.width * 100 + '%', height: mark.box.height * 100 + '%' }}
           aria-label={'定位意见：' + mark.text} title={mark.text} onClick={() => onSelect(mark.id)}><span>{i + 1}</span></button>)}

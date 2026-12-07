@@ -87,6 +87,7 @@ function WorkspaceDocument({id}: {id: string}) {
     try {
       // crypto.randomUUID is restricted to secure contexts. getRandomValues also works on a LAN preview.
       const uuid = globalThis.crypto.randomUUID?.() ?? fallbackUUID()
+      if (kind === 'review' && override !== undefined) { setContext(override); setContextTouched(true) }
       const record: Run = {
         id: uuid, kind, versionId: currentVersion.id, status: 'queued', lastEventSeq: 0,
         reviewContext: (override ?? chosenContext).trim(), createdAt: new Date().toISOString(),
