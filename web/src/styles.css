@@ -155,16 +155,15 @@ label small { color: var(--muted); font-size: 12px; font-weight: 450; }
   .doc-card:hover .card-arrow { background: #e9e9ec; color: #1d1d1f; }
 }
 .workspace { width: min(100% - clamp(28px,5vw,72px), 1680px); padding-top: 23px; }
-.workspace > .workspace-back { margin-bottom: 16px; }
+.workspace-loading-nav { display: flex; justify-content: flex-end; margin-bottom: 16px; }
 .workspace-back { min-height: 44px; padding-inline: 13px 16px; border-radius: 12px; background: #ebebed; color: #1d1d1f; font-size: 15px; font-weight: 650; }
 .workspace-back:hover { background: #e1e1e5; }
-.workspace-head { display: grid; gap: 11px; margin-bottom: 22px; }
+.workspace-head { display: grid; gap: 11px; min-width: 0; padding-bottom: 5px; }
 .workspace-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.workspace-head h1 { color: #1d1d1f; font-size: clamp(28px,3.35vw,46px); font-weight: 700; line-height: 1.16; letter-spacing: -.026em; }
+.workspace-head h1 { color: #1d1d1f; font-size: clamp(26px,2.25vw,32px); font-weight: 700; line-height: 1.18; letter-spacing: -.025em; }
 .mobile-review { display: none; }
 .comparison-details { margin-top: 3px; font-size: 13px; }
 .workspace-grid { display: grid; grid-template-columns: minmax(0,1fr) clamp(282px,25vw,356px); align-items: start; gap: clamp(15px,1.65vw,26px); }
-.workspace > .error-note { margin-bottom: 14px; }
 .document-pane { min-width: 0; border-radius: 12px; scroll-margin-top: 14px; box-shadow: 0 3px 15px #1d1d1f0a; }
 .workspace-sidebar {
   position: sticky;
@@ -674,9 +673,10 @@ body:has(.auth-shell) { background: #fafaf9; }
   .workspace-grid { grid-template-columns: minmax(0,1fr); gap: 12px; }
   .mobile-review { display: inline-flex; min-height: 44px; padding-block: 4px; }
   .workspace-sidebar { display: contents; }
-  .document-controls { grid-row: 1; }
-  .document-pane { grid-row: 2; }
-  .review-side { grid-row: 3; }
+  .workspace-head { grid-row: 1; }
+  .document-controls { grid-row: 2; }
+  .document-pane { grid-row: 3; }
+  .review-side { grid-row: 4; }
   .home,.workspace,.admin { padding-block: 22px calc(78px + env(safe-area-inset-bottom)); }
   .home-heading { align-items: center; }
   .doc-info { padding: 14px 16px 16px; }
@@ -715,7 +715,7 @@ body:has(.auth-shell) { background: #fafaf9; }
 }
 @media (max-width: 460px) {
   .shell,.topbar-inner { width: calc(100% - 30px); }
-  .home-heading,.workspace-head { margin-bottom: 16px; }
+  .home-heading { margin-bottom: 16px; }
   .scores { gap: 5px; }
   .admin-filters { padding: 12px; }
   .search-input { width: 100%; }

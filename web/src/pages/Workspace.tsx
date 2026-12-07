@@ -134,7 +134,8 @@ function WorkspaceDocument({id}: {id: string}) {
       document.getElementById('finding-' + mark.split('-e', 1)[0])?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'nearest' })
     })
   }
-  if (!detail || !currentVersion) return <main className="shell workspace"><Link className="btn workspace-back" to="/"><ArrowLeft size={20} aria-hidden="true" />返回我的简历</Link>
+  if (!detail || !currentVersion) return <main className="shell workspace">
+    <div className="workspace-loading-nav"><Link className="btn workspace-back" to="/"><ArrowLeft size={20} aria-hidden="true" />返回我的简历</Link></div>
     <div className="panel loading-panel">{fault ? <><ErrorNote message={fault} /><button className="btn btn-quiet" onClick={() => void refresh().catch(() => {})}>重试</button></> : <Busy label="正在加载简历" />}</div>
   </main>
   const comparison = !!(parent && comparing)
@@ -142,20 +143,20 @@ function WorkspaceDocument({id}: {id: string}) {
   const pageCount = comparison ? Math.max(parent?.pages?.length ?? 0, currentPageCount) : currentPageCount
   const visiblePage = Math.min(comparison ? comparePage : page, Math.max(1, pageCount))
   return <main className="shell workspace">
-    <header className="workspace-head">
-      <div className="workspace-nav">
-        <Link className="btn workspace-back" to="/"><ArrowLeft size={20} aria-hidden="true" />返回我的简历</Link>
-        <a href="#review-controls" className="btn btn-quiet mobile-review"><Sparkles size={16} />评审</a>
-      </div>
-      <h1>{detail.title}</h1>
-    </header>
-    {fault && <ErrorNote message={fault} />}
     <div className="workspace-grid">
       <section className="panel document-pane" ref={documentPane} aria-label={comparison ? '版本对比' : '简历预览'}>
         {comparison && parent ? <Compare before={parent} after={currentVersion} page={visiblePage} /> :
           <Preview version={currentVersion} page={visiblePage} selected={selected} annotations={showAnnotations ? annotations : []} onSelect={onMark} />}
       </section>
       <aside className="workspace-sidebar" aria-label="简历操作与评审">
+        <header className="workspace-head">
+          <div className="workspace-nav">
+            <Link className="btn workspace-back" to="/"><ArrowLeft size={20} aria-hidden="true" />返回我的简历</Link>
+            <a href="#review-controls" className="btn btn-quiet mobile-review"><Sparkles size={16} />评审</a>
+          </div>
+          <h1>{detail.title}</h1>
+          {fault && <ErrorNote message={fault} />}
+        </header>
         <WorkspaceControls versions={detail.versions} current={currentVersion} parent={parent}
           comparing={comparison} page={visiblePage} pageCount={pageCount} hasAnnotations={annotations.length > 0}
           showAnnotations={showAnnotations} onToggleAnnotations={() => setShowAnnotations(value => !value)}
