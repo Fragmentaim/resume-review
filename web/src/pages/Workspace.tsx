@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Columns2, Download, FileSearch, FileUp, GitBranch, ScanLine, Sparkles } from 'lucide-react'
+import { ArrowLeft, Sparkles } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { api, errorText, fileURL } from '../api'
+import { api, errorText } from '../api'
 import { annotationsFor, Compare, Preview } from '../Preview'
 import { ReviewPanel } from '../ReviewPanel'
 import { Busy, ErrorNote } from '../ui'
 import { Upload } from '../Upload'
 import { useRun } from '../useRun'
-import { isRunning, vlabel, type Detail, type Role, type Run, type Snapshot, type Version } from '../types'
+import { WorkspaceControls } from '../WorkspaceControls'
+import { isRunning, type Detail, type Role, type Run, type Snapshot, type Version } from '../types'
 
 export function Workspace() {
   const { id } = useParams<{id: string}>()
@@ -26,10 +27,12 @@ function WorkspaceDocument({id}: {id: string}) {
   const [fault, setFault] = useState('')
   const [message, setMessage] = useState('')
   const [comparing, setComparing] = useState(false)
+  const [comparePage, setComparePage] = useState(1)
   const [showAnnotations, setShowAnnotations] = useState(true)
   const [context, setContext] = useState('')
   const [contextTouched, setContextTouched] = useState(false)
   const newID = useRef('')
+  const documentPane = useRef<HTMLElement>(null)
   const currentVersion = detail?.versions.find(item => item.id === query.get('v')) ?? detail?.versions[0]
   const runList = [...(localRun && !detail?.runs.some(item => item.id === localRun.id) ? [localRun] : []), ...(detail?.runs ?? [])]
   const runs = runList.filter(item => item.versionId === currentVersion?.id)
@@ -54,15 +57,21 @@ function WorkspaceDocument({id}: {id: string}) {
     void refresh(controller.signal).catch(() => {})
     return () => controller.abort()
   }, [id])
+  function scrollToPreviewStart() {
+    const pane = documentPane.current
+    if (pane && pane.getBoundingClientRect().top < 0) pane.scrollIntoView({ block: 'start' })
+  }
   function setVersion(versionId: string, showCompare = false) {
     setQuery({ v: versionId })
     setComparing(showCompare)
     setSelectedRun('')
     setPage(1)
+    setComparePage(1)
     setSelected('')
     setFilter('all')
     setMessage('')
     setContextTouched(false)
+    scrollToPreviewStart()
   }
   function settled(snapshot: Snapshot) {
     const autoCompare = snapshot.kind === 'revise' && snapshot.status === 'succeeded' && snapshot.resultVersionId
@@ -112,6 +121,11 @@ function WorkspaceDocument({id}: {id: string}) {
     setComparing(false)
     setShowAnnotations(true)
     setSelected(mark)
+    window.requestAnimationFrame(() => {
+      const target = document.getElementById('annotation-' + mark)
+      if (target) target.scrollIntoView({ block: 'center' })
+      else documentPane.current?.scrollIntoView({ block: 'start' })
+    })
   }
   function onMark(mark: string) {
     setFilter('all')
@@ -120,55 +134,53 @@ function WorkspaceDocument({id}: {id: string}) {
       document.getElementById('finding-' + mark.split('-e', 1)[0])?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'nearest' })
     })
   }
-  if (!detail || !currentVersion) return <main className="shell"><Link className="back-link" to="/"><ArrowLeft size={16} />我的简历</Link>
+  if (!detail || !currentVersion) return <main className="shell workspace"><Link className="btn workspace-back" to="/"><ArrowLeft size={20} aria-hidden="true" />返回我的简历</Link>
     <div className="panel loading-panel">{fault ? <><ErrorNote message={fault} /><button className="btn btn-quiet" onClick={() => void refresh().catch(() => {})}>重试</button></> : <Busy label="正在加载简历" />}</div>
   </main>
   const comparison = !!(parent && comparing)
+  const currentPageCount = currentVersion.pages?.length ?? 0
+  const pageCount = comparison ? Math.max(parent?.pages?.length ?? 0, currentPageCount) : currentPageCount
+  const visiblePage = Math.min(comparison ? comparePage : page, Math.max(1, pageCount))
   return <main className="shell workspace">
     <header className="workspace-head">
       <div className="workspace-nav">
-        <Link className="back-link" to="/"><ArrowLeft size={16} />我的简历</Link>
+        <Link className="btn workspace-back" to="/"><ArrowLeft size={20} aria-hidden="true" />返回我的简历</Link>
         <a href="#review-controls" className="btn btn-quiet mobile-review"><Sparkles size={16} />评审</a>
       </div>
       <h1>{detail.title}</h1>
     </header>
     {fault && <ErrorNote message={fault} />}
     <div className="workspace-grid">
-      <section className="panel document-pane" aria-label={comparison ? '版本对比' : '简历预览'}>
-        <div className="preview-toolbar">
-          <div className="version-tools">
-            <label className="version-picker">
-              <GitBranch size={16} aria-hidden="true" />
-              <select aria-label="选择简历版本" value={currentVersion.id} onChange={event => setVersion(event.target.value)}>
-                {detail.versions.map(item => <option value={item.id} key={item.id}>
-                  {vlabel(item)}（{item.source === 'ai' ? 'AI 改稿' : item.parentVersionId ? '上传版本' : '原始版本'}）
-                </option>)}
-              </select>
-            </label>
-            <button className="btn btn-quiet preview-upload" type="button" onClick={() => setUpload(true)}><FileUp size={16} aria-hidden="true" />上传新版本</button>
-          </div>
-          <div className="preview-tools">
-            {parent && <div className="view-switch" role="group" aria-label="预览方式">
-              <button type="button" aria-pressed={!comparison} onClick={() => setComparing(false)}><FileSearch size={15} aria-hidden="true" />预览</button>
-              <button type="button" aria-pressed={comparison} onClick={() => setComparing(true)}><Columns2 size={15} aria-hidden="true" />对比 {vlabel(parent)}</button>
-            </div>}
-            {!comparison && <div className="toolbar-actions">
-              {annotations.length > 0 && <button className="icon-btn mark-switch" type="button" aria-label="显示标注" title="显示或隐藏标注" aria-pressed={showAnnotations} onClick={() => setShowAnnotations(value => !value)}><ScanLine size={17} aria-hidden="true" /></button>}
-              <a className="icon-btn" aria-label="下载当前版本 PDF" title="下载 PDF" href={fileURL(currentVersion.id, undefined, true)}><Download size={17} aria-hidden="true" /></a>
-            </div>}
-          </div>
-        </div>
-        {comparison && parent ? <Compare before={parent} after={currentVersion} /> :
-          <Preview version={currentVersion} page={page} selected={selected} annotations={annotations} showAnnotations={showAnnotations} onPage={setPage} onSelect={onMark} />}
+      <section className="panel document-pane" ref={documentPane} aria-label={comparison ? '版本对比' : '简历预览'}>
+        {comparison && parent ? <Compare before={parent} after={currentVersion} page={visiblePage} /> :
+          <Preview version={currentVersion} page={visiblePage} selected={selected} annotations={showAnnotations ? annotations : []} onSelect={onMark} />}
       </section>
-      <ReviewPanel run={run} snapshot={snapshot} stages={progress.stages} renders={progress.renders} connection={progress.connection} fault={progress.fault} message={message}
-        runs={runs} selectRun={selectRun} context={chosenContext} setContext={value => {setContextTouched(true); setContext(value)}}
-        startReview={() => void start('review')} startDraft={() => void start('revise')} reconnect={progress.reconnect}
-        selected={selected} locate={locate} filter={filter} setFilter={setFilter}
-        canDraft={run?.kind === 'review' && run.status === 'succeeded'}
-        compare={comparison && baseline ? { baseline: baseline.scores, score: comparisonScore,
-          action: !comparisonScore && <button className="btn btn-subtle draft-action" disabled={isRunning(run?.status)} onClick={() => void start('review', contextFromBaseline)}>按原条件复评</button> } : undefined}
-      />
+      <aside className="workspace-sidebar" aria-label="简历操作与评审">
+        <WorkspaceControls versions={detail.versions} current={currentVersion} parent={parent}
+          comparing={comparison} page={visiblePage} pageCount={pageCount} hasAnnotations={annotations.length > 0}
+          showAnnotations={showAnnotations} onToggleAnnotations={() => setShowAnnotations(value => !value)}
+          onVersion={setVersion} onUpload={() => setUpload(true)}
+          onCompare={value => {
+            if (value === comparison) return
+            if (value) setComparePage(1)
+            setComparing(value)
+            scrollToPreviewStart()
+          }}
+          onPage={value => {
+            if (comparison) setComparePage(value)
+            else setPage(value)
+            scrollToPreviewStart()
+          }}
+        />
+        <ReviewPanel run={run} snapshot={snapshot} stages={progress.stages} renders={progress.renders} connection={progress.connection} fault={progress.fault} message={message}
+          runs={runs} selectRun={selectRun} context={chosenContext} setContext={value => {setContextTouched(true); setContext(value)}}
+          startReview={() => void start('review')} startDraft={() => void start('revise')} reconnect={progress.reconnect}
+          selected={selected} locate={locate} filter={filter} setFilter={setFilter}
+          canDraft={run?.kind === 'review' && run.status === 'succeeded'}
+          compare={comparison && baseline ? { baseline: baseline.scores, score: comparisonScore,
+            action: !comparisonScore && <button className="btn btn-subtle draft-action" disabled={isRunning(run?.status)} onClick={() => void start('review', contextFromBaseline)}>按原条件复评</button> } : undefined}
+        />
+      </aside>
     </div>
     {upload && <Upload documentId={id} parent={currentVersion} close={() => setUpload(false)} done={item => {
       const version = item as Version

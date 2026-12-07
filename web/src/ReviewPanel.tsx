@@ -80,7 +80,7 @@ export function ReviewPanel(props: Props) {
   const gates = visible.filter(item => item.payload.kind === 'gate')
   const other = visible.filter(item => item.payload.kind !== 'gate')
   function submit(event: FormEvent) {event.preventDefault(); startReview()}
-  return <aside className="review-side">
+  return <div className="review-side">
     <section className="panel review-controls" id="review-controls" aria-labelledby="review-title">
       <div className="side-head"><h2 id="review-title">简历评审</h2>{run && <StatusChip status={run.status} />}</div>
       {runs.length>0 && <label className="history"><Clock3 size={15} /><span>历史任务</span><select aria-label="历史任务" value={run?.id ?? ''} onChange={event => selectRun(event.target.value)}>
@@ -123,5 +123,5 @@ export function ReviewPanel(props: Props) {
       </>}
       {canDraft && <button type="button" className="btn btn-subtle draft-action" onClick={startDraft}><FilePenLine size={17} />根据意见生成改版</button>}
     </section>}
-  </aside>
+  </div>
 }
