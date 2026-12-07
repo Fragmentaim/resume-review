@@ -55,10 +55,10 @@ export function Upload({documentId, parent, close, done}: Props) {
         onDragOver={event => {event.preventDefault(); setDrag(true)}} onDragLeave={() => setDrag(false)}
         onDrop={event => {event.preventDefault(); setDrag(false); if (!saving) select(event.dataTransfer.files[0])}}>
         <span className="blank-icon">{file ? <FileText size={22} /> : <FileUp size={22} />}</span>
-        <strong>{file ? file.name : '点击选择或拖入 PDF'}</strong>
+        <strong>{file ? file.name : '选择 PDF 文件'}</strong>
         <span>{file ? (file.size / 1024).toFixed(0) + ' KB · 点击更换文件' : 'PDF · 最大 10 MB · 最多 20 页'}</span>
       </button>
-      {!documentId && <label>简历名称 <small>选填</small><input type="text" value={title} onChange={event => setTitle(event.target.value)} maxLength={120} placeholder="默认使用文件名" disabled={saving} /></label>}
+      {!documentId && <label><span>简历名称 <small>选填</small></span><input type="text" value={title} onChange={event => setTitle(event.target.value)} maxLength={120} placeholder="默认使用文件名" disabled={saving} /></label>}
       {error && <ErrorNote message={error} />}
       <footer><button className="btn btn-quiet" type="button" onClick={close} disabled={saving}>取消</button><button className="btn btn-primary" type="submit" disabled={!file || saving}>{saving ? <Busy label="正在上传并生成预览" /> : '确认上传'}</button></footer>
     </form>

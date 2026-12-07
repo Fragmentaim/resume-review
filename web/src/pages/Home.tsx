@@ -20,12 +20,12 @@ export function Home() {
   function openUpload() { setUpload(true) }
   return <main className="shell home">
     <div className="home-heading">
-      <div><h1>我的简历</h1><p>上传 PDF，审阅简历，在同一个空间管理每次修改。</p></div>
+      <h1>我的简历</h1>
       <button type="button" className="btn btn-primary" onClick={openUpload}><Plus size={18} />上传简历</button>
     </div>
     {error && <div className="retry-line"><ErrorNote message={error} /><button className="btn btn-quiet" onClick={load}>重试</button></div>}
     {!docs && !error && <div className="panel loading-panel"><Busy label="正在加载简历" /></div>}
-    {docs?.length === 0 && <div className="panel home-empty"><Blank title="上传第一份简历">每份简历可以保留多个版本，原件和改稿都可以查看。</Blank></div>}
+    {docs?.length === 0 && <div className="panel home-empty"><Blank title="上传第一份简历">添加 PDF 后即可开始评审。</Blank></div>}
     {!!docs?.length && <div className="doc-grid">
       {docs.map(doc => <Link key={doc.id} className="doc-card" to={'/documents/' + doc.id}>
         <div className="doc-cover"><img src={fileURL(doc.latestVersionId, 1)} alt="" loading="lazy" /><span className="doc-version">V{doc.versionCount}</span></div>

@@ -6,6 +6,7 @@ import '@fontsource-variable/inter'
 import './styles.css'
 import { api, errorText, RequestError } from './api'
 import { Auth } from './pages/Auth'
+import { MobileDock } from './MobileDock'
 import { Home } from './pages/Home'
 import { Workspace } from './pages/Workspace'
 import { Admin } from './pages/Admin'
@@ -58,6 +59,7 @@ function App() {
       <Route path="/admin" element={user.role === 'admin' ? <Admin user={user} /> : <Navigate to="/" replace />} />
       <Route path="*" element={<main className="shell missing"><h1>找不到此页面</h1><Link className="btn btn-primary" to="/">返回我的简历</Link></main>} />
     </Routes>
+    <MobileDock user={user} logout={logout} />
   </>
 }
 
