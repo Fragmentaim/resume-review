@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Sparkles } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api, errorText } from '../api'
-import { annotationsFor, Compare, Preview } from '../Preview'
+import { annotationsFor, Compare, Preview, PreviewToolbar } from '../Preview'
 import { ReviewPanel } from '../ReviewPanel'
 import { Busy, ErrorNote } from '../ui'
 import { Upload } from '../Upload'
@@ -30,7 +30,7 @@ function WorkspaceDocument({id}: {id: string}) {
   const [context, setContext] = useState('')
   const [contextTouched, setContextTouched] = useState(false)
   const newID = useRef('')
-  const documentPane = useRef<HTMLElement>(null)
+  const documentPane = useRef<HTMLDivElement>(null)
   const currentVersion = detail?.versions.find(item => item.id === query.get('v')) ?? detail?.versions[0]
   const runList = [...(localRun && !detail?.runs.some(item => item.id === localRun.id) ? [localRun] : []), ...(detail?.runs ?? [])]
   const runs = runList.filter(item => item.versionId === currentVersion?.id)
@@ -142,10 +142,17 @@ function WorkspaceDocument({id}: {id: string}) {
   const comparison = !!(parent && comparing)
   return <main className="shell workspace">
     <div className="workspace-grid">
-      <section key={currentVersion.id + '/' + (comparison ? 'compare' : 'preview')} className="panel document-pane"
-        ref={documentPane} tabIndex={0} aria-label={comparison ? '版本对比' : '简历预览'}>
-        {comparison && parent ? <Compare before={parent} after={currentVersion} /> :
-          <Preview version={currentVersion} selected={selected} annotations={showAnnotations ? annotations : []} onSelect={onMark} />}
+      <section className="panel document-pane" aria-label={comparison ? '版本对比' : '简历预览'}>
+        <PreviewToolbar version={currentVersion} parent={parent} comparing={comparison} onCompare={value => {
+          if (value === comparison) return
+          setComparing(value)
+          scrollToPreviewStart()
+        }} />
+        <div key={currentVersion.id + '/' + (comparison ? 'compare' : 'preview')} className="document-scroll"
+          ref={documentPane} tabIndex={0} role="region" aria-label="简历阅读区">
+          {comparison && parent ? <Compare before={parent} after={currentVersion} /> :
+            <Preview version={currentVersion} selected={selected} annotations={showAnnotations ? annotations : []} onSelect={onMark} />}
+        </div>
       </section>
       <aside className="workspace-sidebar" aria-label="简历操作与评审">
         <header className="workspace-head">
@@ -156,15 +163,10 @@ function WorkspaceDocument({id}: {id: string}) {
           <h1>{detail.title}</h1>
           {fault && <ErrorNote message={fault} />}
         </header>
-        <WorkspaceControls versions={detail.versions} current={currentVersion} parent={parent}
-          comparing={comparison} hasAnnotations={annotations.length > 0}
+        <WorkspaceControls versions={detail.versions} current={currentVersion}
+          hasAnnotations={!comparison && annotations.length > 0}
           showAnnotations={showAnnotations} onToggleAnnotations={() => setShowAnnotations(value => !value)}
           onVersion={setVersion} onUpload={() => setUpload(true)}
-          onCompare={value => {
-            if (value === comparison) return
-            setComparing(value)
-            scrollToPreviewStart()
-          }}
         />
         <ReviewPanel run={run} snapshot={snapshot} stages={progress.stages} renders={progress.renders} connection={progress.connection} fault={progress.fault} message={message}
           runs={runs} selectRun={selectRun} context={chosenContext} setContext={value => {setContextTouched(true); setContext(value)}}

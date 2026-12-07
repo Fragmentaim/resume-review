@@ -1,5 +1,5 @@
 import { Fragment, useState, type ReactNode } from 'react'
-import { Download } from 'lucide-react'
+import { Columns2, Download, FileSearch } from 'lucide-react'
 import { fileURL } from './api'
 import { Blank } from './ui'
 import { vlabel, type Box, type Finding, type Page, type Version } from './types'
@@ -18,10 +18,23 @@ export function annotationsFor(findings: Finding[]): Annotation[] {
   })
 }
 
-function DownloadResume({version}: {version: Version}) {
+function DownloadResume({version, showVersion}: {version: Version; showVersion: boolean}) {
   return <a className="btn btn-quiet document-download" aria-label={'下载 ' + vlabel(version) + ' PDF'} href={fileURL(version.id, undefined, true)}>
-    <Download size={16} aria-hidden="true" />下载
+    <Download size={16} aria-hidden="true" />{showVersion ? '下载 ' + vlabel(version) : '下载'}
   </a>
+}
+
+export function PreviewToolbar({version, parent, comparing, onCompare}: {
+  version: Version; parent?: Version; comparing: boolean; onCompare: (comparing: boolean) => void;
+}) {
+  return <div className="preview-toolbar">
+    {comparing && parent && <DownloadResume version={parent} showVersion />}
+    <DownloadResume version={version} showVersion={comparing} />
+    {parent && <div className="view-switch" role="group" aria-label="预览方式">
+      <button type="button" aria-pressed={!comparing} onClick={() => onCompare(false)}><FileSearch size={16} aria-hidden="true" />预览</button>
+      <button type="button" aria-pressed={comparing} onClick={() => onCompare(true)}><Columns2 size={16} aria-hidden="true" />对比 {vlabel(parent)}</button>
+    </div>}
+  </div>
 }
 
 function PageImage({version, page, id, eager, children}: {
@@ -53,7 +66,6 @@ export function Preview({version, selected, annotations, onSelect}: {
     else marksByPage.set(mark.pageNo, [mark])
   }
   return <>
-    <div className="preview-download"><DownloadResume version={version} /></div>
     {pages.length === 0 && <Blank title="预览暂不可用" />}
     {pages.map((page, index) => <PageImage key={version.id + '/' + page.pageNo} version={version} page={page}
       id={'resume-page-' + page.pageNo} eager={index === 0}>
@@ -73,7 +85,6 @@ export function Compare({before, after}: {before: Version; after: Version}) {
   return <div className="compare-columns">
     {versions.map(({version}, index) => <div className="compare-label" key={version.id}>
       <span><strong>{vlabel(version)}</strong> {index === 0 ? '原版' : '改版'}</span>
-      <DownloadResume version={version} />
     </div>)}
     {pageNumbers.map((pageNo, index) => <Fragment key={pageNo}>
       {versions.map(({version, pages}) => {
