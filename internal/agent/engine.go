@@ -142,9 +142,13 @@ func (e *Engine) run(ctx context.Context, runID, role string, history []*schema.
 	if err != nil {
 		return err
 	}
+	var options []model.Option
+	if len(specs) == 1 && specs[0].Name == "select_render" {
+		options = append(options, model.WithToolChoice(schema.ToolChoiceForced))
+	}
 	invalid := false
 	for range maxTurns {
-		message, err := e.generate(ctx, runID, role, bound, history)
+		message, err := e.generate(ctx, runID, role, bound, history, options...)
 		if err != nil {
 			return err
 		}
@@ -155,7 +159,7 @@ func (e *Engine) run(ctx context.Context, runID, role string, history []*schema.
 			if done == nil || done() {
 				return nil
 			}
-			history = append(history, message, schema.UserMessage("请先渲染并通过 select_render 选择实际检查过的版本。"))
+			history = append(history, message, schema.UserMessage("请通过 select_render 选择已实际检查过的版本。"))
 			continue
 		}
 		history = append(history, message)
@@ -204,13 +208,13 @@ func toolError(err error) string {
 	return s
 }
 
-func (e *Engine) generate(ctx context.Context, runID, role string, model model.ToolCallingChatModel, history []*schema.Message) (*schema.Message, error) {
+func (e *Engine) generate(ctx context.Context, runID, role string, model model.ToolCallingChatModel, history []*schema.Message, options ...model.Option) (*schema.Message, error) {
 	for attempt := 0; attempt < 2; attempt++ {
 		row, err := e.startCall(ctx, runID, role)
 		if err != nil {
 			return nil, err
 		}
-		message, err := model.Generate(ctx, history)
+		message, err := model.Generate(ctx, history, options...)
 		var failure *callError
 		switch {
 		case err != nil:
