@@ -1,0 +1,112 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/Fragmentaim/resume-review/internal/account"
+	"github.com/Fragmentaim/resume-review/internal/agent"
+	"github.com/Fragmentaim/resume-review/internal/httpapi"
+	"github.com/Fragmentaim/resume-review/internal/postgres"
+	"github.com/Fragmentaim/resume-review/internal/render"
+	"github.com/Fragmentaim/resume-review/internal/resume"
+	"github.com/Fragmentaim/resume-review/internal/workflow"
+	"github.com/joho/godotenv"
+)
+
+func main() {
+	if err := run(); err != nil {
+		slog.Error("服务启动失败", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if len(os.Getenv("SESSION_SECRET")) < 32 {
+		return errors.New("SESSION_SECRET 至少需要 32 个字符")
+	}
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		return errors.New("请配置 DATABASE_URL")
+	}
+	ctx, shutdown := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer shutdown()
+	db, err := postgres.Open(dsn)
+	if err != nil {
+		return err
+	}
+	store, err := render.New(env("DATA_DIR", "data"), os.Getenv("CHROME_PATH"))
+	if err != nil {
+		return err
+	}
+	accounts := account.New(db, os.Getenv("SESSION_SECRET"))
+	if err := accounts.SeedAdmin(ctx, os.Getenv("ADMIN_EMAIL"), os.Getenv("ADMIN_PASSWORD")); err != nil {
+		return err
+	}
+	resumes := resume.New(db)
+	mode := env("MODEL_MODE", "live")
+	if mode != "live" && mode != "fixture" {
+		return errors.New("MODEL_MODE 只支持 live 或 fixture")
+	}
+	engine, err := agent.New(ctx, db, store, agent.Config{
+		Mode: mode, BaseURL: env("MODEL_BASE_URL", "https://sailm.cc/v1"), APIKey: os.Getenv("MODEL_API_KEY"),
+		DefaultModel: env("MODEL_NAME", "MiniMax-M3.1-Flash"),
+		RoleModels: map[string]string{
+			workflow.Layout:   os.Getenv("MODEL_LAYOUT"),
+			workflow.Content:  os.Getenv("MODEL_CONTENT"),
+			workflow.Job:      os.Getenv("MODEL_JOB"),
+			workflow.Revision: os.Getenv("MODEL_REVISION"),
+		},
+	})
+	if err != nil {
+		return err
+	}
+	workflows := workflow.New(db, resumes, store, engine)
+	workers, err := strconv.Atoi(env("WORKERS", "2"))
+	if err != nil || workers < 1 || workers > 8 {
+		return errors.New("WORKERS 应为 1–8 之间的整数")
+	}
+	if err := workflows.Start(ctx, workers); err != nil {
+		return err
+	}
+	secure, err := strconv.ParseBool(env("COOKIE_SECURE", "false"))
+	if err != nil {
+		return fmt.Errorf("COOKIE_SECURE: %w", err)
+	}
+	server := http.Server{Addr: env("HTTP_ADDR", "127.0.0.1:8080"), Handler: httpapi.New(accounts, resumes, workflows, store, db, secure, env("WEB_DIR", "web/dist")),
+		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 40 * time.Second, IdleTimeout: 65 * time.Second, MaxHeaderBytes: 32 << 10}
+	stop := make(chan struct{})
+	go func() {
+		defer close(stop)
+		<-ctx.Done()
+		timeout, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		_ = server.Shutdown(timeout)
+	}()
+	slog.Info("简历评审服务已启动", "address", server.Addr, "workers", workers, "modelMode", mode)
+	err = server.ListenAndServe()
+	if errors.Is(err, http.ErrServerClosed) {
+		<-stop
+		workflows.Wait()
+		return nil
+	}
+	return err
+}
+
+func env(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
+}

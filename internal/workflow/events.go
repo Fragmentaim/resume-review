@@ -1,0 +1,89 @@
+package workflow
+
+import (
+	"context"
+	"encoding/json"
+	"sync"
+	"time"
+
+	"github.com/Fragmentaim/resume-review/internal/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+type event map[string]any
+
+type listeners struct {
+	mu            sync.Mutex
+	subscriptions map[string]map[chan struct{}]struct{}
+}
+
+func (l *listeners) subscribe(id string) (<-chan struct{}, func()) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	channel := make(chan struct{}, 1)
+	set := l.subscriptions[id]
+	if set == nil {
+		set = make(map[chan struct{}]struct{})
+		l.subscriptions[id] = set
+	}
+	set[channel] = struct{}{}
+	return channel, func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		delete(set, channel)
+		if len(set) == 0 {
+			delete(l.subscriptions, id)
+		}
+	}
+}
+
+func (l *listeners) notify(id string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for ch := range l.subscriptions[id] {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func appendEvent(tx *gorm.DB, run *postgres.WorkflowRun, value event) error {
+	value["timestamp"] = time.Now().UnixMilli()
+	payload, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	run.LastEventSeq++
+	return tx.Create(&postgres.RunEvent{RunID: run.ID, Seq: run.LastEventSeq, EventType: value["type"].(string), Payload: payload}).Error
+}
+
+func (s *Service) change(ctx context.Context, id string, mutate func(*gorm.DB, *postgres.WorkflowRun) error) error {
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var run postgres.WorkflowRun
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).Take(&run).Error; err != nil {
+			return err
+		}
+		if err := mutate(tx, &run); err != nil {
+			return err
+		}
+		return tx.Save(&run).Error
+	})
+	if err == nil {
+		s.events.notify(id)
+	}
+	return err
+}
+
+func (s *Service) Emit(ctx context.Context, id string, value event) error {
+	return s.change(ctx, id, func(tx *gorm.DB, run *postgres.WorkflowRun) error { return appendEvent(tx, run, value) })
+}
+
+func (s *Service) Subscribe(id string) (<-chan struct{}, func()) { return s.events.subscribe(id) }
+
+func (s *Service) Events(ctx context.Context, id string, after int64) ([]postgres.RunEvent, error) {
+	var result []postgres.RunEvent
+	err := s.db.WithContext(ctx).Where("run_id = ? AND seq > ?", id, after).Order("seq").Limit(100).Find(&result).Error
+	return result, err
+}
