@@ -21,13 +21,11 @@ function WorkspaceDocument({id}: {id: string}) {
   const [localRun, setLocalRun] = useState<Run>()
   const [selectedRun, setSelectedRun] = useState('')
   const [selected, setSelected] = useState('')
-  const [page, setPage] = useState(1)
   const [filter, setFilter] = useState<Role | 'all'>('all')
   const [upload, setUpload] = useState(false)
   const [fault, setFault] = useState('')
   const [message, setMessage] = useState('')
   const [comparing, setComparing] = useState(false)
-  const [comparePage, setComparePage] = useState(1)
   const [showAnnotations, setShowAnnotations] = useState(true)
   const [context, setContext] = useState('')
   const [contextTouched, setContextTouched] = useState(false)
@@ -65,8 +63,6 @@ function WorkspaceDocument({id}: {id: string}) {
     setQuery({ v: versionId })
     setComparing(showCompare)
     setSelectedRun('')
-    setPage(1)
-    setComparePage(1)
     setSelected('')
     setFilter('all')
     setMessage('')
@@ -117,14 +113,17 @@ function WorkspaceDocument({id}: {id: string}) {
     setFilter('all')
   }
   function locate(mark: string, pageNo?: number) {
-    if (pageNo) setPage(pageNo)
     setComparing(false)
     setShowAnnotations(true)
     setSelected(mark)
     window.requestAnimationFrame(() => {
       const target = document.getElementById('annotation-' + mark)
       if (target) target.scrollIntoView({ block: 'center' })
-      else documentPane.current?.scrollIntoView({ block: 'start' })
+      else {
+        const page = pageNo === undefined ? null : document.getElementById('resume-page-' + pageNo)
+        const fallback = page ?? documentPane.current
+        fallback?.scrollIntoView({ block: 'start' })
+      }
     })
   }
   function onMark(mark: string) {
@@ -139,14 +138,11 @@ function WorkspaceDocument({id}: {id: string}) {
     <div className="panel loading-panel">{fault ? <><ErrorNote message={fault} /><button className="btn btn-quiet" onClick={() => void refresh().catch(() => {})}>重试</button></> : <Busy label="正在加载简历" />}</div>
   </main>
   const comparison = !!(parent && comparing)
-  const currentPageCount = currentVersion.pages?.length ?? 0
-  const pageCount = comparison ? Math.max(parent?.pages?.length ?? 0, currentPageCount) : currentPageCount
-  const visiblePage = Math.min(comparison ? comparePage : page, Math.max(1, pageCount))
   return <main className="shell workspace">
     <div className="workspace-grid">
       <section className="panel document-pane" ref={documentPane} aria-label={comparison ? '版本对比' : '简历预览'}>
-        {comparison && parent ? <Compare before={parent} after={currentVersion} page={visiblePage} /> :
-          <Preview version={currentVersion} page={visiblePage} selected={selected} annotations={showAnnotations ? annotations : []} onSelect={onMark} />}
+        {comparison && parent ? <Compare before={parent} after={currentVersion} /> :
+          <Preview version={currentVersion} selected={selected} annotations={showAnnotations ? annotations : []} onSelect={onMark} />}
       </section>
       <aside className="workspace-sidebar" aria-label="简历操作与评审">
         <header className="workspace-head">
@@ -158,18 +154,12 @@ function WorkspaceDocument({id}: {id: string}) {
           {fault && <ErrorNote message={fault} />}
         </header>
         <WorkspaceControls versions={detail.versions} current={currentVersion} parent={parent}
-          comparing={comparison} page={visiblePage} pageCount={pageCount} hasAnnotations={annotations.length > 0}
+          comparing={comparison} hasAnnotations={annotations.length > 0}
           showAnnotations={showAnnotations} onToggleAnnotations={() => setShowAnnotations(value => !value)}
           onVersion={setVersion} onUpload={() => setUpload(true)}
           onCompare={value => {
             if (value === comparison) return
-            if (value) setComparePage(1)
             setComparing(value)
-            scrollToPreviewStart()
-          }}
-          onPage={value => {
-            if (comparison) setComparePage(value)
-            else setPage(value)
             scrollToPreviewStart()
           }}
         />

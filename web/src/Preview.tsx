@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
+import { Download } from 'lucide-react'
 import { fileURL } from './api'
 import { Blank } from './ui'
-import { vlabel, type Box, type Finding, type Version } from './types'
+import { vlabel, type Box, type Finding, type Page, type Version } from './types'
 
 export type Annotation = { id: string; pageNo: number; box: Box; style: 'layout' | 'content' | 'job'; text: string }
 
@@ -17,31 +18,72 @@ export function annotationsFor(findings: Finding[]): Annotation[] {
   })
 }
 
-export function Preview({version, page, selected, annotations, onSelect}: {
-  version: Version; page: number; selected: string; annotations: Annotation[]; onSelect: (id: string) => void;
+function DownloadResume({version}: {version: Version}) {
+  return <a className="btn btn-quiet document-download" aria-label={'下载 ' + vlabel(version) + ' PDF'} href={fileURL(version.id, undefined, true)}>
+    <Download size={16} aria-hidden="true" />下载
+  </a>
+}
+
+function PageImage({version, page, id, eager, children}: {
+  version: Version; page: Page; id?: string; eager: boolean; children?: ReactNode;
 }) {
-  const [failedImage, setFailedImage] = useState(false)
-  const [reloadImage, setReloadImage] = useState(0)
-  const current = version.pages?.find(item => item.pageNo === page)
-  useEffect(() => setFailedImage(false), [version.id, page, reloadImage])
-  if (!current || failedImage) return <Blank title="预览暂不可用" action={<button className="btn btn-quiet" onClick={() => setReloadImage(i => i + 1)}>重试</button>} />
-  const marks = annotations.filter(item => item.pageNo === page)
-  return <div className="paper" style={{ aspectRatio: current.width + '/' + current.height }}>
-    <img key={version.id + '/' + page + '/' + reloadImage} src={fileURL(version.id, page) + (reloadImage ? '&retry=' + reloadImage : '')} alt={vlabel(version) + ' 简历第 ' + page + ' 页'} onError={() => setFailedImage(true)} />
-    {marks.map((mark, i) => <button type="button" key={mark.id} id={'annotation-' + mark.id}
-      className={'annotation mark-' + mark.style + (selected === mark.id ? ' selected' : '')}
-      style={{ left: mark.box.x * 100 + '%', top: mark.box.y * 100 + '%', width: mark.box.width * 100 + '%', height: mark.box.height * 100 + '%' }}
-      aria-label={'定位意见：' + mark.text} title={mark.text} onClick={() => onSelect(mark.id)}><span>{i + 1}</span></button>)}
+  const [failed, setFailed] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const url = fileURL(version.id, page.pageNo)
+  return <div id={id} className="paper" style={{ aspectRatio: page.width + '/' + page.height }}>
+    {failed ? <Blank title="预览暂不可用" action={<button type="button" className="btn btn-quiet" onClick={() => {
+      setFailed(false)
+      setRetry(value => value + 1)
+    }}>重试</button>} /> : <>
+      <img src={retry ? url + '&retry=' + retry : url} alt={vlabel(version) + ' 简历第 ' + page.pageNo + ' 页'}
+        width={page.width} height={page.height} loading={eager ? 'eager' : 'lazy'} decoding="async" onError={() => setFailed(true)} />
+      {children}
+    </>}
   </div>
 }
 
-export function Compare({before, after, page}: {before: Version; after: Version; page: number}) {
-  return <div className="compare-columns">{[before, after].map((version, index) => {
-    const current = version.pages?.find(item => item.pageNo === page)
-    return <div className="compare-column" key={version.id}>
-      <p className="compare-label"><strong>{vlabel(version)}</strong>{index === 0 ? '原版' : '改版'}</p>
-      {current ? <img className="compare-paper" alt={vlabel(version) + ' 简历第 ' + page + ' 页'} width={current.width} height={current.height} src={fileURL(version.id, page)} /> :
-        <p className="compare-missing">这个版本没有第 {page} 页</p>}
-    </div>
-  })}</div>
+export function Preview({version, selected, annotations, onSelect}: {
+  version: Version; selected: string; annotations: Annotation[]; onSelect: (id: string) => void;
+}) {
+  const pages = [...(version.pages ?? [])].sort((left, right) => left.pageNo - right.pageNo)
+  const marksByPage = new Map<number, Annotation[]>()
+  for (const mark of annotations) {
+    const marks = marksByPage.get(mark.pageNo)
+    if (marks) marks.push(mark)
+    else marksByPage.set(mark.pageNo, [mark])
+  }
+  return <>
+    <div className="preview-download"><DownloadResume version={version} /></div>
+    {pages.length === 0 && <Blank title="预览暂不可用" />}
+    {pages.map((page, index) => <PageImage key={version.id + '/' + page.pageNo} version={version} page={page}
+      id={'resume-page-' + page.pageNo} eager={index === 0}>
+      {marksByPage.get(page.pageNo)?.map((mark, i) => <button type="button" key={mark.id} id={'annotation-' + mark.id}
+        className={'annotation mark-' + mark.style + (selected === mark.id ? ' selected' : '')}
+        style={{ left: mark.box.x * 100 + '%', top: mark.box.y * 100 + '%', width: mark.box.width * 100 + '%', height: mark.box.height * 100 + '%' }}
+        aria-label={'定位意见：' + mark.text} title={mark.text} onClick={() => onSelect(mark.id)}><span>{i + 1}</span></button>)}
+    </PageImage>)}
+  </>
+}
+
+export function Compare({before, after}: {before: Version; after: Version}) {
+  const versions = [before, after].map(version => ({
+    version, pages: new Map(version.pages?.map(page => [page.pageNo, page])),
+  }))
+  const pageNumbers = [...new Set(versions.flatMap(({pages}) => [...pages.keys()]))].sort((left, right) => left - right)
+  return <div className="compare-columns">
+    {versions.map(({version}, index) => <div className="compare-label" key={version.id}>
+      <span><strong>{vlabel(version)}</strong> {index === 0 ? '原版' : '改版'}</span>
+      <DownloadResume version={version} />
+    </div>)}
+    {pageNumbers.map((pageNo, index) => <Fragment key={pageNo}>
+      {versions.map(({version, pages}) => {
+        const page = pages.get(pageNo)
+        return <div className="compare-cell" key={version.id}>
+          {page ? <PageImage version={version} page={page} eager={index === 0} /> :
+            <p className="compare-missing">此版本无对应页</p>}
+        </div>
+      })}
+    </Fragment>)}
+    {pageNumbers.length === 0 && <div className="compare-empty"><Blank title="预览暂不可用" /></div>}
+  </div>
 }

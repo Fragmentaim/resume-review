@@ -81,14 +81,16 @@ export function ReviewPanel(props: Props) {
   const other = visible.filter(item => item.payload.kind !== 'gate')
   function submit(event: FormEvent) {event.preventDefault(); startReview()}
   return <div className="review-side">
-    <section className="panel review-controls" id="review-controls" aria-labelledby="review-title">
-      <div className="side-head"><h2 id="review-title">简历评审</h2>{run && <StatusChip status={run.status} />}</div>
-      {runs.length>0 && <label className="history"><Clock3 size={15} /><span>历史任务</span><select aria-label="历史任务" value={run?.id ?? ''} onChange={event => selectRun(event.target.value)}>
-        {!run && <option value="">选择任务</option>}
-        {runs.map(item => <option key={item.id} value={item.id}>{item.kind === 'review' ? '评审' : '改稿'}（{timestamp(item.createdAt)}）</option>)}
-      </select></label>}
+    <section className="review-controls" id="review-controls" aria-label="简历评审">
+      {runs.length > 0 && <div className="review-history">
+        <label className="history"><Clock3 size={15} /><span>历史任务</span><select aria-label="历史任务" value={run?.id ?? ''} onChange={event => selectRun(event.target.value)}>
+          {!run && <option value="">选择任务</option>}
+          {runs.map(item => <option key={item.id} value={item.id}>{item.kind === 'review' ? '评审' : '改稿'}（{timestamp(item.createdAt)}）</option>)}
+        </select></label>
+        {run && <StatusChip status={run.status} />}
+      </div>}
       <form onSubmit={submit}>
-        <label htmlFor="review-context">岗位 JD 或补充信息 <small>选填</small></label>
+        <label className="visually-hidden" htmlFor="review-context">岗位 JD 或补充信息（选填）</label>
         <textarea id="review-context" rows={3} maxLength={12000} value={context} onChange={event => setContext(event.target.value)} placeholder="粘贴岗位 JD，或写下你的背景和想重点检查的地方。" />
         {message && <ErrorNote message={message} />}
         <button type="submit" className="btn btn-primary review-action" disabled={active}><Sparkles size={17} />{run?.kind === 'review' && run.status === 'succeeded' ? '重新评审' : '开始评审'}</button>
