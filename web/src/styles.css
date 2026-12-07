@@ -149,6 +149,7 @@ label small { color: var(--muted); font-size: 12px; font-weight: 450; }
   transition: background-color .18s ease, color .18s ease;
 }
 .doc-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; color: #626269; font-size: 13px; }
+.doc-meta > * { display: inline-flex; align-items: center; gap: 5px; }
 .doc-meta time { font-variant-numeric: tabular-nums; }
 @media (hover: hover) {
   .doc-card:hover { border-color: #c9c9cd; box-shadow: 0 6px 20px #1d1d1f12; }

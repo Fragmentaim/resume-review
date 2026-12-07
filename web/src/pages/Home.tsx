@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ChevronRight, Plus } from 'lucide-react'
+import { ChevronRight, Clock3, Layers2, Plus } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, errorText, fileURL } from '../api'
 import { Blank, Busy, ErrorNote } from '../ui'
@@ -34,7 +34,10 @@ export function Home() {
             <h2 title={doc.title}>{doc.title}</h2>
             <span className="card-arrow" aria-hidden="true"><ChevronRight size={17} /></span>
           </div>
-          <div className="doc-meta"><span>{doc.versionCount} 个版本</span><time dateTime={doc.updatedAt}>更新于 {timestamp(doc.updatedAt)}</time></div>
+          <div className="doc-meta">
+            <span><Layers2 size={14} strokeWidth={1.7} aria-hidden="true" />{doc.versionCount} 个版本</span>
+            <time dateTime={doc.updatedAt}><Clock3 size={14} strokeWidth={1.7} aria-hidden="true" />更新于 {timestamp(doc.updatedAt)}</time>
+          </div>
         </div>
       </Link>)}
     </div>}
