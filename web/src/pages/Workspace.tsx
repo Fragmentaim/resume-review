@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Sparkles } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api, errorText } from '../api'
-import { annotationsFor, Compare, Preview, PreviewToolbar } from '../Preview'
+import { annotationsFor, Compare, Preview, PreviewToolbar, type Annotation } from '../Preview'
 import { ReviewPanel } from '../ReviewPanel'
 import { Busy, ErrorNote } from '../ui'
 import { Upload } from '../Upload'
@@ -128,11 +128,11 @@ function WorkspaceDocument({id}: {id: string}) {
       }
     })
   }
-  function onMark(mark: string) {
+  function onMark(mark: Annotation) {
     setFilter('all')
-    setSelected(mark)
+    setSelected(mark.id)
     window.requestAnimationFrame(() => {
-      document.getElementById('finding-' + mark.split('-e', 1)[0])?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'nearest' })
+      document.getElementById('finding-' + mark.findingId)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'nearest' })
     })
   }
   if (!detail || !currentVersion) return <main className="shell workspace">

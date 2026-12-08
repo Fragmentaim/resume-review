@@ -41,9 +41,10 @@ function StageRows({run, stages}: {run: Run; stages: Partial<Record<Role, 'activ
 
 function FindingCard({finding, selected, locate}: {finding: Finding; selected: string; locate: (id: string, page?: number) => void}) {
   const data = finding.payload
+  const locations = data.locations ?? []
   const Icon = roleIcon[finding.agent]
   const match = finding.agent === 'job'
-  const current = selected === finding.id || selected.startsWith(finding.id + '-e')
+  const current = selected === finding.id || selected.startsWith(finding.id + '-e') || selected.startsWith(finding.id + '-l')
   return <article id={'finding-' + finding.id} className={'finding finding-' + finding.agent + (current ? ' pinned' : '')}>
     <div className="finding-meta"><span><Icon size={14} />{roleLabel[finding.agent]}</span>
       {match ? <span className="finding-tag">{data.kind && requirementText[data.kind]} · {data.status && matchText[data.status]}</span>
@@ -57,7 +58,12 @@ function FindingCard({finding, selected, locate}: {finding: Finding; selected: s
       <span>{item.source === 'resume' ? (item.pageNo ? '简历第 ' + item.pageNo + ' 页' : '简历') : '补充信息'} · {item.text}</span>
       {item.pageNo !== undefined && <button type="button" className="icon-btn" aria-label={'定位第 ' + item.pageNo + ' 页的证据'} onClick={() => locate(finding.id + '-e' + index, item.pageNo)}><LocateFixed size={15} /></button>}
     </div>)}
-    {data.pageNo && <button type="button" className="locate" onClick={() => locate(finding.id, data.pageNo)}><LocateFixed size={15} />定位第 {data.pageNo} 页</button>}
+    {locations.length ? <div className="finding-locations">
+      {locations.map((location, index) => <button key={index} type="button" className="locate"
+        onClick={() => locate(finding.id + '-l' + index, location.pageNo)}>
+        <LocateFixed size={15} />{locations.length > 1 ? `定位第 ${index + 1} 处` : `定位第 ${location.pageNo} 页`}
+      </button>)}
+    </div> : data.pageNo && <button type="button" className="locate" onClick={() => locate(finding.id, data.pageNo)}><LocateFixed size={15} />定位第 {data.pageNo} 页</button>}
   </article>
 }
 

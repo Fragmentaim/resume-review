@@ -200,6 +200,14 @@ func (s *Service) review(ctx context.Context, run postgres.WorkflowRun, version 
 	if err != nil {
 		return err
 	}
+	pages := make([]render.Page, 0, len(version.Pages))
+	for _, page := range version.Pages {
+		pages = append(pages, render.Page{No: page.PageNo, Width: page.Width, Height: page.Height})
+	}
+	input.TextBlocks, err = s.renderer.TextBlocks(ctx, version.PDFKey, pages)
+	if err != nil {
+		slog.Warn("简历文字坐标提取失败，继续使用页图评审", "runId", run.ID, "error", err)
+	}
 	roles := []string{Layout, Content}
 	if run.ReviewContext != "" {
 		roles = append(roles, Job)

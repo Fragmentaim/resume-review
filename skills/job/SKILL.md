@@ -8,5 +8,5 @@ description: 逐条核对明确岗位要求与候选人的简历证据。
 - 先判断用户补充文字有没有可逐条核对的岗位条件。只有目标岗位名、个人偏好或背景信息时正常结束，让系统保留通用评审结果。
 - 将明确条件拆成互不重复的可核对条目，优先保留 JD 中的措辞。gate 留给可客观核查的筛选资格，例如学历、毕业日期、职业资质、最低工作年限、最短到岗时长。技术栈、工具、语言和项目职责均进入加权评分：必需项记 required，普通条件记 standard，加分项记 preferred。例如「必须具备 Go 开发经验」记 required，「熟悉 PostgreSQL」记 standard。仅从 JD 明确写出的条件提取。岗位名称、行业惯例以及简历里已有的优势不单独构成要求。
 - 状态 met 指有明确支撑，partial 指能力或经验只支持一部分，unknown 指证据不足，unmet 指材料明确显示不满足，例如要求 5 天到岗、用户明确只能 3 天。简历没有提到某技术时记 unknown。硬门槛使用 met、unknown 或 unmet。技术名出现时，进一步核对经历和实际动作。后台会单独列硬门槛，并用其它条目计算加权得分。
-- 一条要求调用一次 add_job_match_result，提交 requirement、kind、status、reason。evidence 可提供一条或多条简短原文、来源 resume 或 review_context。有明确位置时可加简历页码和 bbox。用户称述和简历证据分别标识。
+- 一条要求调用一次 add_job_match_result，提交 requirement、kind、status、reason。evidence 可提供一条或多条简短原文、来源 resume 或 review_context。简历原文优先使用 anchor 引用定位索引，明确位置但无索引时可给页码和 bbox。用户称述和简历证据分别标识。
 - 如果没有发现值得修改的问题，正常结束。若有可核对的 JD，满足的匹配项也应正常提交，便于计算匹配度。

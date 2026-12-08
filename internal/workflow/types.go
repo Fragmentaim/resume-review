@@ -23,16 +23,18 @@ var (
 	ErrSource   = errors.New("请选择已完成评审的简历版本")
 )
 
-type Box struct {
-	X      float64 `json:"x"`
-	Y      float64 `json:"y"`
-	Width  float64 `json:"width"`
-	Height float64 `json:"height"`
+type Box = render.Box
+
+type Location struct {
+	BlockID string `json:"blockId"`
+	PageNo  int    `json:"pageNo"`
+	BBox    Box    `json:"bbox"`
 }
 
 type Finding struct {
 	PageNo       int        `json:"pageNo,omitempty"`
 	BBox         *Box       `json:"bbox,omitempty"`
+	Locations    []Location `json:"locations,omitempty"`
 	Priority     string     `json:"priority,omitempty"`
 	Problem      string     `json:"problem,omitempty"`
 	DeductPoints *float64   `json:"deductPoints,omitempty"`
@@ -64,7 +66,10 @@ type Input struct {
 	ReviewContext string
 	Findings      []postgres.ReviewFinding
 	Images        []string
+	TextBlocks    []render.TextBlock
 }
+
+const MaxFindingLocations = 8
 
 type Engine interface {
 	Review(ctx context.Context, agent string, input Input, submit func(context.Context, Finding) error) error
@@ -111,6 +116,17 @@ func (f Finding) Validate(agent string, pageCount int) error {
 	}
 	if f.DeductPoints == nil || math.IsNaN(*f.DeductPoints) || *f.DeductPoints < 0 || *f.DeductPoints > 10 {
 		return errors.New("扣分必须在 0 到 10 之间")
+	}
+	if len(f.Locations) > MaxFindingLocations {
+		return errors.New("同一条意见最多标注 8 处")
+	}
+	if len(f.Locations) > 0 {
+		for _, location := range f.Locations {
+			if !validLocation(location.PageNo, &location.BBox, pageCount) {
+				return errors.New("无效的文字标注位置")
+			}
+		}
+		return nil
 	}
 	if (agent == Layout || f.PageNo != 0 || f.BBox != nil) && !validLocation(f.PageNo, f.BBox, pageCount) {
 		return errors.New("请提供有效的页码和 0–1 的标注坐标")

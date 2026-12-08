@@ -4,16 +4,20 @@ import { fileURL } from './api'
 import { Blank } from './ui'
 import { vlabel, type Box, type Finding, type Page, type Version } from './types'
 
-export type Annotation = { id: string; pageNo: number; box: Box; style: 'layout' | 'content' | 'job'; text: string }
+export type Annotation = { id: string; findingId: string; pageNo: number; box: Box; style: 'layout' | 'content' | 'job'; text: string }
 
 export function annotationsFor(findings: Finding[]): Annotation[] {
   return findings.flatMap(finding => {
     const data = finding.payload
+    if (data.locations?.length) return data.locations.map((location, index) => ({
+      id: finding.id + '-l' + index, findingId: finding.id, pageNo: location.pageNo,
+      box: location.bbox, style: finding.agent, text: data.problem ?? '',
+    }))
     if (data.bbox && data.pageNo) return [{
-      id: finding.id, pageNo: data.pageNo, box: data.bbox, style: finding.agent, text: data.problem ?? '',
+      id: finding.id, findingId: finding.id, pageNo: data.pageNo, box: data.bbox, style: finding.agent, text: data.problem ?? '',
     }]
     return (data.evidence ?? []).flatMap((item, index) => item.bbox && item.pageNo ? [{
-      id: finding.id + '-e' + index, pageNo: item.pageNo, box: item.bbox, style: finding.agent, text: item.text,
+      id: finding.id + '-e' + index, findingId: finding.id, pageNo: item.pageNo, box: item.bbox, style: finding.agent, text: item.text,
     }] : [])
   })
 }
@@ -56,7 +60,7 @@ function PageImage({version, page, id, eager, children}: {
 }
 
 export function Preview({version, selected, annotations, onSelect}: {
-  version: Version; selected: string; annotations: Annotation[]; onSelect: (id: string) => void;
+  version: Version; selected: string; annotations: Annotation[]; onSelect: (mark: Annotation) => void;
 }) {
   const pages = [...(version.pages ?? [])].sort((left, right) => left.pageNo - right.pageNo)
   const marksByPage = new Map<number, Annotation[]>()
@@ -72,7 +76,7 @@ export function Preview({version, selected, annotations, onSelect}: {
       {marksByPage.get(page.pageNo)?.map((mark, i) => <button type="button" key={mark.id} id={'annotation-' + mark.id}
         className={'annotation mark-' + mark.style + (selected === mark.id ? ' selected' : '')}
         style={{ left: mark.box.x * 100 + '%', top: mark.box.y * 100 + '%', width: mark.box.width * 100 + '%', height: mark.box.height * 100 + '%' }}
-        aria-label={'定位意见：' + mark.text} title={mark.text} onClick={() => onSelect(mark.id)}><span>{i + 1}</span></button>)}
+        aria-label={'定位意见：' + mark.text} title={mark.text} onClick={() => onSelect(mark)}><span>{i + 1}</span></button>)}
     </PageImage>)}
   </>
 }

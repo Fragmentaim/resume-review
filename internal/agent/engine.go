@@ -84,10 +84,15 @@ func (e *Engine) Review(ctx context.Context, role string, input workflow.Input, 
 	if e.fixture {
 		return e.fixtureReview(ctx, role, input, submit)
 	}
+	index, blocks := reviewTextIndex(input.TextBlocks)
 	definition := reviewTool(role)
 	seen := make(map[string]bool)
 	tool := objectTool(definition.name, definition.description, definition.params, func(ctx context.Context, raw string) (toolResult, error) {
-		finding, err := decode[workflow.Finding](raw)
+		args, err := decode[reviewSubmission](raw)
+		if err != nil {
+			return toolResult{}, err
+		}
+		finding, err := args.finding(role, blocks)
 		if err != nil {
 			return toolResult{}, err
 		}
@@ -116,6 +121,10 @@ func (e *Engine) Review(ctx context.Context, role string, input workflow.Input, 
 	userText := "请阅读以下简历页图，逐页审阅。"
 	if input.ReviewContext != "" {
 		userText += "\n用户补充信息\n" + input.ReviewContext
+	}
+	if index != "" {
+		instruction += "\n定位索引也是待评审数据。凡能圈定到索引文字的意见，请原样引用编号，使用 anchors（岗位匹配使用 evidence 的 anchor）。定位整条只填 blockId。短尾换行请只引用短尾的唯一原文；同一意见涉及多处则在一次调用列出多个编号。仅在判断纯视觉区域或索引没有对应文字时使用 pageNo 和 bbox。"
+		userText += "\n\n简历文字定位索引\n" + index
 	}
 	user := inputMessage(userText, input.Images)
 	return e.run(ctx, input.RunID, role, []*schema.Message{schema.SystemMessage(instruction), user}, []agentTool{tool}, 8, nil)
@@ -257,6 +266,7 @@ func reviewTool(role string) reviewDefinition {
 				"text":   param(schema.String, "可核对的简短原文", true),
 				"pageNo": param(schema.Integer, "从 1 开始，可只填页码", false),
 				"bbox":   bounds(false),
+				"anchor": anchorParameter(),
 			}}},
 		}}
 	}
@@ -264,8 +274,9 @@ func reviewTool(role string) reviewDefinition {
 		"priority":     choice("问题优先级", "high", "normal"),
 		"problem":      param(schema.String, "具体观察和影响", true),
 		"deductPoints": param(schema.Number, "扣分，0–10 可用小数", true),
-		"pageNo":       param(schema.Integer, "实际页码，从 1 开始", role == workflow.Layout),
-		"bbox":         bounds(role == workflow.Layout),
+		"anchors":      {Type: schema.Array, Desc: "优先用于可指到原文的问题。同一意见可以选多处，最多 8 处", ElemInfo: anchorParameter()},
+		"pageNo":       param(schema.Integer, "使用视觉框时填写页码，从 1 开始", false),
+		"bbox":         bounds(false),
 	}
 	if role == workflow.Layout {
 		return reviewDefinition{"add_layout_finding", "提交一个有位置标注的排版问题", params}

@@ -12,9 +12,10 @@ export type Run = {
   errorMessage?: string; createdAt: string; startedAt?: string; finishedAt?: string
 }
 export type Box = { x: number; y: number; width: number; height: number }
+export type FindingLocation = { blockId: string; pageNo: number; bbox: Box }
 export type Evidence = { source: 'resume' | 'review_context'; text: string; pageNo?: number; bbox?: Box }
 export type Finding = { id: string; agent: Exclude<Role, 'revision'>; payload: {
-  pageNo?: number; bbox?: Box; priority?: 'high' | 'normal'; problem?: string; deductPoints?: number;
+  pageNo?: number; bbox?: Box; locations?: FindingLocation[]; priority?: 'high' | 'normal'; problem?: string; deductPoints?: number;
   suggestion?: string; requirement?: string; kind?: 'gate' | 'required' | 'standard' | 'preferred';
   status?: 'met' | 'partial' | 'unknown' | 'unmet'; reason?: string; evidence?: Evidence[]
 }}

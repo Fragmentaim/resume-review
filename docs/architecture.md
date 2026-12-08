@@ -58,11 +58,13 @@ React 负责上传、版本选择、页图定位、评审进度、对比和后�
 
 | 角色 | 工具 |
 | --- | --- |
-| 排版审阅 | `add_layout_finding(pageNo, bbox, priority, problem, deductPoints)` |
-| 内容审阅 | `add_content_finding(priority, problem, deductPoints, suggestion?, pageNo?, bbox?)` |
+| 排版审阅 | `add_layout_finding(priority, problem, deductPoints, anchors?, pageNo?, bbox?)` |
+| 内容审阅 | `add_content_finding(priority, problem, deductPoints, suggestion?, anchors?, pageNo?, bbox?)` |
 | 岗位匹配 | `add_job_match_result(requirement, kind, status, reason, evidence?)` |
 | 改稿 | `read_file(name)`、`write_file(name, content)`、`edit_file(name, oldText, newText)`、`render_resume()`、`select_render(renderId)` |
 
-意见的页码从 1 开始。`bbox` 包含 `x`、`y`、`width`、`height`，以页面左上角为原点，取页宽和页高的比例。岗位结果以必需 3、常规 2、加分 1 加权，各自按满足 1、部分满足 0.5、证据不足或未满足 0 计价值。只有硬门槛时不显示匹配百分比。新版本复评用相同的上下文计算对比。
+评审开始时，Go 用 Poppler 提取 PDF 文字坐标，按项目符号、缩进和行距合并能确认的续行。Agent 收到页图和带编号的文字索引，通过 `anchors` 选择 `blockId`，也可附上唯一的 `quote` 缩小范围。Go 生成 `locations`，同一条意见可以画多个框并扣分一次。岗位证据可通过 `evidence[].anchor` 定位。视觉区域和未能提取文字的页可使用 `pageNo` 与 `bbox`。页码从 1 开始，`bbox` 包含 `x`、`y`、`width`、`height`，以页面左上角为原点，取页宽和页高的比例。
+
+岗位结果以必需 3、常规 2、加分 1 加权，各自按满足 1、部分满足 0.5、证据不足或未满足 0 计价值。只有硬门槛时不显示匹配百分比。新版本复评用相同的上下文计算对比。
 
 SSE 按顺序发出 AG-UI 的 `RUN_STARTED`、角色对应的 `STEP_STARTED` 和 `STEP_FINISHED`，以及最终的 `RUN_FINISHED` 或 `RUN_ERROR`。`CUSTOM` 事件 `resume.finding` 携带已保存的意见，`resume.rendered` 告知用户工作区已生成一次实际预览。事件与对应状态在一个事务里提交，客户端断开时后台任务继续运行。 [AG-UI 事件规范](https://docs.ag-ui.com/concepts/events)
