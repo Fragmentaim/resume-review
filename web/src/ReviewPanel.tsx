@@ -1,4 +1,4 @@
-import { CircleCheck, Clock3, FilePenLine, LocateFixed, ScanLine, Sparkles, Target, TextSelect } from 'lucide-react'
+import { ChevronDown, CircleCheck, Clock3, FilePenLine, Lightbulb, LocateFixed, ScanLine, Sparkles, Target, TextSelect } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Busy, ErrorNote, StatusChip } from './ui'
 import { isRunning, reviewRoles, roleLabel, timestamp, type Finding, type ReviewFilter, type Role, type Run, type Scores, type Snapshot } from './types'
@@ -20,7 +20,7 @@ export function ScoreGrid({scores, baseline}: {scores?: Scores; baseline?: Score
     return <div className={'score score-' + role} key={role}>
       <span className="score-label"><Icon size={15} />{title}</span>
       <div className="score-number">{value ?? '—'}{value !== undefined && <small>{suffix}</small>}</div>
-      {delta !== undefined && <span className={'score-delta ' + (delta < 0 ? 'score-down' : '')}>原版 {previous}{suffix} · {delta > 0 ? '+' : ''}{delta}</span>}
+      {delta !== undefined && <span className={'score-delta ' + (delta < 0 ? 'score-down' : '')}>原版 {previous}{suffix}（{delta > 0 ? '+' : ''}{delta}）</span>}
       {role === 'job' && value === undefined && <span className="score-delta">{scores.hasJD ? '仅有硬门槛' : '未提供明确 JD'}</span>}
     </div>
   })}</div>
@@ -43,6 +43,9 @@ function FindingCard({finding, selected, locate}: {finding: Finding; selected: s
   const locations = data.locations ?? []
   const Icon = roleIcon[finding.agent]
   const match = finding.agent === 'job'
+  const combined = !match && !data.suggestion ? data.problem?.match(/^(.*?[。！？；\n])\s*(建议.+)$/su) : undefined
+  const problem = match ? data.requirement : combined?.[1] ?? data.problem
+  const suggestion = data.suggestion ?? combined?.[2].replace(/^建议[：:]?\s*/u, '')
   const current = selected === finding.id || selected.startsWith(finding.id + '-e') || selected.startsWith(finding.id + '-l')
   return <article id={'finding-' + finding.id} className={'finding finding-' + finding.agent + (current ? ' pinned' : '')}>
     <div className="finding-meta"><span><Icon size={14} />{roleLabel[finding.agent]}</span>
@@ -50,9 +53,12 @@ function FindingCard({finding, selected, locate}: {finding: Finding; selected: s
         : <>{data.priority === 'high' && <span className="finding-tag priority">优先处理</span>}
           {data.deductPoints !== undefined && <span className="deduct">−{data.deductPoints}</span>}</>}
     </div>
-    <p className="finding-problem">{match ? data.requirement : data.problem}</p>
+    <p className="finding-problem">{problem}</p>
     {data.reason && <p className="finding-detail">{data.reason}</p>}
-    {data.suggestion && <p className="finding-detail suggestion">改写方向 <span>{data.suggestion}</span></p>}
+    {suggestion && <div className="finding-suggestion">
+      <strong><Lightbulb size={17} aria-hidden="true" />建议</strong>
+      <p>{suggestion}</p>
+    </div>}
     {data.evidence?.map((item, index) => <div className="evidence" key={index}>
       <span>{item.source === 'resume' ? (item.pageNo ? '简历第 ' + item.pageNo + ' 页' : '简历') : '补充信息'} · {item.text}</span>
       {item.pageNo !== undefined && <button type="button" className="icon-btn" aria-label={'定位第 ' + item.pageNo + ' 页的证据'} onClick={() => locate(finding.id + '-e' + index, item.pageNo)}><LocateFixed size={15} /></button>}
@@ -78,27 +84,42 @@ type Props = {
 export function ReviewPanel(props: Props) {
   const {run, snapshot, stages, renders, connection, fault, message, runs, selectRun, context, setContext, startReview, startDraft, reconnect, selected, locate, filter, setFilter, compare, canDraft} = props
   const [showComparisonDetails, setShowComparisonDetails] = useState(false)
+  const [editingRun, setEditingRun] = useState<string>()
   const compact = !!compare && run?.kind === 'review' && run.status === 'succeeded' && !showComparisonDetails
   const active = isRunning(run?.status)
+  const showForm = !run || (!active && editingRun === run.id)
   const findings = snapshot?.findings ?? []
   const visible = filter === 'all' ? findings : findings.filter(item => item.agent === filter)
   const gates = visible.filter(item => item.payload.kind === 'gate')
   const other = visible.filter(item => item.payload.kind !== 'gate')
-  function submit(event: FormEvent) {event.preventDefault(); startReview()}
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    setEditingRun(undefined)
+    startReview()
+  }
   return <div className="review-side">
     <section className="review-controls" id="review-controls" aria-label="简历评审">
       {runs.length > 0 && <div className="review-history">
-        <label className="history"><Clock3 size={15} /><span>历史任务</span><select aria-label="历史任务" value={run?.id ?? ''} onChange={event => selectRun(event.target.value)}>
+        <label className="history"><Clock3 size={16} aria-hidden="true" /><span>历史任务</span><select aria-label="历史任务" value={run?.id ?? ''} onChange={event => {
+          setEditingRun(undefined)
+          selectRun(event.target.value)
+        }}>
           {!run && <option value="">选择任务</option>}
           {runs.map(item => <option key={item.id} value={item.id}>{item.kind === 'review' ? '评审' : '改稿'}（{timestamp(item.createdAt)}）</option>)}
         </select></label>
-        {run && <StatusChip status={run.status} />}
+        {run && <div className="review-history-actions">
+          <StatusChip status={run.status} />
+          {!active && <button type="button" className="btn btn-quiet review-disclosure" aria-expanded={showForm}
+            aria-controls="review-request" onClick={() => setEditingRun(showForm ? undefined : run.id)}>
+            <Sparkles size={16} aria-hidden="true" />{showForm ? '收起设置' : '重新评审'}<ChevronDown size={15} aria-hidden="true" />
+          </button>}
+        </div>}
       </div>}
-      <form onSubmit={submit}>
+      {message && <ErrorNote message={message} />}
+      <form id="review-request" hidden={!showForm} onSubmit={submit}>
         <label className="visually-hidden" htmlFor="review-context">岗位 JD 或补充信息（选填）</label>
         <textarea id="review-context" rows={3} maxLength={12000} value={context} onChange={event => setContext(event.target.value)} placeholder="粘贴岗位 JD，或写下你的背景和想重点检查的地方。" />
-        {message && <ErrorNote message={message} />}
-        <button type="submit" className="btn btn-primary review-action" disabled={active}><Sparkles size={17} />{run?.kind === 'review' && run.status === 'succeeded' ? '重新评审' : '开始评审'}</button>
+        <button type="submit" className="btn btn-primary review-action" disabled={active}><Sparkles size={17} aria-hidden="true" />{run ? '开始重新评审' : '开始评审'}</button>
       </form>
     </section>
     {compare && <section className="panel review-output compare-results">
