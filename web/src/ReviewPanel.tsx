@@ -1,5 +1,6 @@
 import { ChevronDown, CircleCheck, Clock3, FilePenLine, Lightbulb, LocateFixed, ScanLine, Sparkles, Target, TextSelect } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
+import { findingText } from './annotations'
 import { Busy, ErrorNote, StatusChip } from './ui'
 import { isRunning, reviewRoles, roleLabel, timestamp, type Finding, type ReviewFilter, type Role, type Run, type Scores, type Snapshot } from './types'
 
@@ -43,9 +44,7 @@ function FindingCard({finding, selected, locate}: {finding: Finding; selected: s
   const locations = data.locations ?? []
   const Icon = roleIcon[finding.agent]
   const match = finding.agent === 'job'
-  const combined = !match && !data.suggestion ? data.problem?.match(/^(.*?[。！？；\n])\s*(建议.+)$/su) : undefined
-  const problem = match ? data.requirement : combined?.[1] ?? data.problem
-  const suggestion = data.suggestion ?? combined?.[2].replace(/^建议[：:]?\s*/u, '')
+  const {problem, suggestion} = findingText(finding)
   const current = selected === finding.id || selected.startsWith(finding.id + '-e') || selected.startsWith(finding.id + '-l')
   return <article id={'finding-' + finding.id} className={'finding finding-' + finding.agent + (current ? ' pinned' : '')}>
     <div className="finding-meta"><span><Icon size={14} />{roleLabel[finding.agent]}</span>

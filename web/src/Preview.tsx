@@ -1,26 +1,10 @@
-import { Fragment, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Columns2, Download, FileSearch } from 'lucide-react'
+import { AnnotationPopover } from './AnnotationPopover'
+import { groupAnnotations, type Annotation } from './annotations'
 import { fileURL } from './api'
 import { Blank } from './ui'
-import { roleLabel, vlabel, type Box, type Finding, type Page, type ReviewFilter, type ReviewRole, type Version } from './types'
-
-export type Annotation = { id: string; findingId: string; pageNo: number; box: Box; style: ReviewRole; text: string }
-
-export function annotationsFor(findings: Finding[]): Annotation[] {
-  return findings.flatMap(finding => {
-    const data = finding.payload
-    if (data.locations?.length) return data.locations.map((location, index) => ({
-      id: finding.id + '-l' + index, findingId: finding.id, pageNo: location.pageNo,
-      box: location.bbox, style: finding.agent, text: data.problem ?? '',
-    }))
-    if (data.bbox && data.pageNo) return [{
-      id: finding.id, findingId: finding.id, pageNo: data.pageNo, box: data.bbox, style: finding.agent, text: data.problem ?? '',
-    }]
-    return (data.evidence ?? []).flatMap((item, index) => item.bbox && item.pageNo ? [{
-      id: finding.id + '-e' + index, findingId: finding.id, pageNo: item.pageNo, box: item.bbox, style: finding.agent, text: item.text,
-    }] : [])
-  })
-}
+import { roleLabel, vlabel, type Box, type Page, type ReviewFilter, type ReviewRole, type Version } from './types'
 
 function DownloadResume({version, showVersion}: {version: Version; showVersion: boolean}) {
   return <a className="btn btn-quiet document-download" aria-label={'下载 ' + vlabel(version) + ' PDF'} href={fileURL(version.id, undefined, true)}>
@@ -70,22 +54,116 @@ export function Preview({version, selected, annotations, onSelect}: {
   version: Version; selected: string; annotations: Annotation[]; onSelect: (mark: Annotation) => void;
 }) {
   const pages = [...(version.pages ?? [])].sort((left, right) => left.pageNo - right.pageNo)
-  const marksByPage = new Map<number, Annotation[]>()
-  for (const mark of annotations) {
-    const marks = marksByPage.get(mark.pageNo)
-    if (marks) marks.push(mark)
-    else marksByPage.set(mark.pageNo, [mark])
+  const groups = useMemo(() => groupAnnotations(annotations), [annotations])
+  const [opened, setOpened] = useState<{id: string; pageNo: number; anchor: HTMLButtonElement; touch: boolean}>()
+  const closeTimer = useRef<number | undefined>(undefined)
+  const pointerType = useRef('')
+  const tooltipId = useId()
+  const openGroup = opened && groups.get(opened.pageNo)?.find(group => group.frame.id === opened.id)
+
+  function hold() {
+    window.clearTimeout(closeTimer.current)
   }
+  function release() {
+    hold()
+    if (!opened?.touch && !opened?.anchor.matches(':focus-visible')) {
+      closeTimer.current = window.setTimeout(() => setOpened(undefined), 230)
+    }
+  }
+  function show(mark: Annotation, anchor: HTMLButtonElement, touch = false) {
+    hold()
+    setOpened({id: mark.id, pageNo: mark.pageNo, anchor, touch})
+  }
+  useEffect(() => () => window.clearTimeout(closeTimer.current), [])
+  useEffect(() => {
+    if (!opened) return
+    function close() {
+      window.clearTimeout(closeTimer.current)
+      setOpened(undefined)
+    }
+    function insidePopover(target: EventTarget | null) {
+      return target instanceof Element && target.closest('.annotation-popover')
+    }
+    function onScroll(event: Event) {
+      if (!insidePopover(event.target)) close()
+    }
+    function onPointerDown(event: PointerEvent) {
+      if (event.target instanceof Node && !opened?.anchor.contains(event.target) && !insidePopover(event.target)) close()
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') close()
+    }
+    window.addEventListener('resize', close)
+    window.addEventListener('scroll', onScroll, true)
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', onScroll, true)
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [opened])
+
   return <>
     {pages.length === 0 && <Blank title="预览暂不可用" />}
     {pages.map((page, index) => <PageImage key={version.id + '/' + page.pageNo} version={version} page={page}
       id={'resume-page-' + page.pageNo} eager={index === 0}>
-      {marksByPage.get(page.pageNo)?.map(mark => <button type="button" key={mark.id} id={'annotation-' + mark.id}
-        className={'annotation mark-' + mark.style + (selected === mark.id ? ' selected' : '')}
-        style={{ left: mark.box.x * 100 + '%', top: mark.box.y * 100 + '%', width: mark.box.width * 100 + '%', height: mark.box.height * 100 + '%' }}
-        aria-label={'定位意见：' + mark.text} title={roleLabel[mark.style] + '｜' + mark.text} onClick={() => onSelect(mark)} />)}
+      {groups.get(page.pageNo)?.map(({frame, marks}) => {
+        const chosen = marks.find(mark => mark.id === selected)
+        const narrowed = chosen && chosen.id !== frame.id
+        const previewed = openGroup?.frame.id === frame.id
+        const findingCount = new Set(marks.map(mark => mark.findingId)).size
+        return <Fragment key={frame.id}>
+          <button type="button" id={'annotation-' + frame.id}
+            className={'annotation mark-' + (chosen ?? frame).style + (chosen ? ' selected' : '') +
+              (narrowed ? ' narrowed' : '') + (previewed ? ' previewed' : '')}
+            style={boxStyle(frame.box)}
+            aria-label={findingCount > 1 ? '此处有 ' + findingCount + ' 条评审意见' : '定位意见：' + frame.text}
+            aria-describedby={previewed ? tooltipId : undefined}
+            onPointerEnter={event => {
+              if (event.pointerType === 'mouse' || event.pointerType === 'pen') show(frame, event.currentTarget)
+            }}
+            onPointerLeave={release}
+            onPointerDown={event => {pointerType.current = event.pointerType}}
+            onFocus={event => {
+              if (pointerType.current !== 'touch' && event.currentTarget.matches(':focus-visible')) show(frame, event.currentTarget)
+            }}
+            onBlur={() => {
+              hold()
+              setOpened(undefined)
+            }}
+            onClick={event => {
+              const touch = pointerType.current === 'touch' && event.detail > 0
+              pointerType.current = ''
+              if (!touch) {
+                onSelect(chosen ?? frame)
+              } else if (previewed) {
+                setOpened(undefined)
+              } else {
+                show(frame, event.currentTarget, true)
+              }
+            }}>
+            {narrowed && <span className="annotation-highlight" aria-hidden="true" style={boxStyle(relativeBox(frame.box, chosen.box))} />}
+          </button>
+          {marks.slice(1).map(mark => <span key={mark.id} id={'annotation-' + mark.id} className="annotation-target"
+            style={boxStyle(mark.box)} aria-hidden="true" />)}
+        </Fragment>
+      })}
     </PageImage>)}
+    {opened && openGroup && <AnnotationPopover id={tooltipId} group={openGroup} anchor={opened.anchor} hold={hold} release={release} />}
   </>
+}
+
+function boxStyle(box: Box) {
+  return {left: box.x * 100 + '%', top: box.y * 100 + '%', width: box.width * 100 + '%', height: box.height * 100 + '%'}
+}
+
+function relativeBox(outer: Box, inner: Box): Box {
+  return {
+    x: (inner.x - outer.x) / outer.width, y: (inner.y - outer.y) / outer.height,
+    width: inner.width / outer.width, height: inner.height / outer.height,
+  }
 }
 
 export function Compare({before, after}: {before: Version; after: Version}) {

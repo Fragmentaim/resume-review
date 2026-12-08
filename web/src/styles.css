@@ -323,10 +323,32 @@ label small { color: var(--muted); font-size: 12px; font-weight: 450; }
 .paper > .blank { position: absolute; inset: 0; align-content: start; padding: 15px 8px; }
 .annotation {
   z-index: 1; position: absolute; background: var(--review-fill); border: 1.5px solid var(--review-stroke); border-radius: 4px; padding: 0;
-  color: var(--review-ink); transition: box-shadow .18s, opacity .18s;
+  color: var(--review-ink); transition: opacity .18s;
 }
-.paper:has(.annotation.selected) .annotation:not(.selected, :hover, :focus-visible) { opacity: .35; }
-.annotation:hover, .annotation.selected { z-index: 2; box-shadow: 0 0 0 1px #fff, 0 0 0 3px var(--review-stroke); }
+.paper:has(.annotation.selected, .annotation.previewed) .annotation:not(.selected, .previewed, :hover, :focus-visible) { opacity: .35; }
+.annotation:is(:hover, .selected, .previewed, :focus-visible) { z-index: 2; border-width: 2px; }
+.annotation:focus-visible { outline: 1px dashed var(--review-ink); outline-offset: 3px; }
+.annotation.narrowed { border: 0; background: transparent; }
+.annotation-target, .annotation-highlight { position: absolute; pointer-events: none; }
+.annotation-highlight { border: 2px solid var(--review-stroke); border-radius: 4px; background: var(--review-fill); }
+.annotation-popover {
+  position: fixed;
+  z-index: 30;
+  width: min(400px, calc(100vw - 20px));
+  max-height: min(370px, calc(100svh - 20px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #dcdce1;
+  border-radius: 14px;
+  background: #fff;
+  color: #26262a;
+  padding: 13px 15px;
+  font-family: var(--system-font);
+  box-shadow: 0 12px 32px #1d1d1f26;
+}
+.annotation-advice + .annotation-advice { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.annotation-advice strong { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; color: var(--review-ink); font-size: 13px; }
+.annotation-advice p { font-size: clamp(15px, 1.05vw, 18px); line-height: 1.55; overflow-wrap: anywhere; white-space: pre-line; }
 .compare-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
 .compare-columns > :nth-child(even) { border-inline-start: 1px solid var(--line); }
 .compare-label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; padding: 4px 8px; color: var(--muted); font-size: 13px; }
