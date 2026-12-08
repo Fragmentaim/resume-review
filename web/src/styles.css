@@ -285,15 +285,12 @@ label small { color: var(--muted); font-size: 12px; font-weight: 450; }
   z-index: 1; position: absolute; background: #55748e0b; border: 1.5px solid #55748e; border-radius: 4px; padding: 0;
   color: #fff; transition: background .18s, box-shadow .18s;
 }
-.annotation span { position: absolute; left: -9px; top: -9px; display: grid; place-items: center; width: 17px; height: 17px; font-size: 10px; background: #293650; border-radius: 5px; font-weight: 740; }
 .annotation.mark-content { border-color: #078475; background: #0784750b; }
-.annotation.mark-content span { background: #078475; }
 .annotation.mark-job { border-color: #985c04; background: #bc7e1b0b; }
-.annotation.mark-job span { background: #985c04; }
+.paper:has(.annotation.selected) .annotation:not(.selected, :hover, :focus-visible) { opacity: .35; }
 .annotation:hover, .annotation.selected { z-index: 2; box-shadow: 0 0 0 2px #fff, 0 0 0 3px currentColor; color: var(--accent); }
 .annotation.mark-content.selected, .annotation.mark-content:hover { color: var(--teal); }
 .annotation.mark-job.selected, .annotation.mark-job:hover { color: #985c04; }
-.annotation span { color: white; }
 .compare-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
 .compare-columns > :nth-child(even) { border-inline-start: 1px solid var(--line); }
 .compare-label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; padding: 4px 8px; color: var(--muted); font-size: 13px; }

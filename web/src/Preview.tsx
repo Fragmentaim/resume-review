@@ -73,10 +73,10 @@ export function Preview({version, selected, annotations, onSelect}: {
     {pages.length === 0 && <Blank title="预览暂不可用" />}
     {pages.map((page, index) => <PageImage key={version.id + '/' + page.pageNo} version={version} page={page}
       id={'resume-page-' + page.pageNo} eager={index === 0}>
-      {marksByPage.get(page.pageNo)?.map((mark, i) => <button type="button" key={mark.id} id={'annotation-' + mark.id}
+      {marksByPage.get(page.pageNo)?.map(mark => <button type="button" key={mark.id} id={'annotation-' + mark.id}
         className={'annotation mark-' + mark.style + (selected === mark.id ? ' selected' : '')}
         style={{ left: mark.box.x * 100 + '%', top: mark.box.y * 100 + '%', width: mark.box.width * 100 + '%', height: mark.box.height * 100 + '%' }}
-        aria-label={'定位意见：' + mark.text} title={mark.text} onClick={() => onSelect(mark)}><span>{i + 1}</span></button>)}
+        aria-label={'定位意见：' + mark.text} title={mark.text} onClick={() => onSelect(mark)} />)}
     </PageImage>)}
   </>
 }
