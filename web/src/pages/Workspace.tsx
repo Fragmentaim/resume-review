@@ -179,7 +179,7 @@ function WorkspaceDocument({id}: {id: string}) {
         <ReviewPanel run={run} snapshot={snapshot} stages={progress.stages} renders={progress.renders} connection={progress.connection} fault={progress.fault} message={message}
           runs={runs} selectRun={selectRun} context={chosenContext} setContext={value => {setContextTouched(true); setContext(value)}}
           startReview={() => void start('review')} startDraft={() => void start('revise')} reconnect={progress.reconnect}
-          selected={selected} locate={locate} filter={filter} setFilter={changeFilter}
+          selected={selected} locate={locate} clearLocation={() => setSelected('')} filter={filter} setFilter={changeFilter}
           canDraft={run?.kind === 'review' && run.status === 'succeeded'}
           compare={comparison && baseline ? { baseline: baseline.scores, score: comparisonScore,
             action: !comparisonScore && <button className="btn btn-subtle draft-action" disabled={isRunning(run?.status)} onClick={() => void start('review', contextFromBaseline)}>按原条件复评</button> } : undefined}

@@ -1,6 +1,6 @@
-import { ChevronDown, CircleCheck, Clock3, FilePenLine, Lightbulb, LocateFixed, ScanLine, Sparkles, Target, TextSelect } from 'lucide-react'
-import { useState, type FormEvent, type ReactNode } from 'react'
-import { findingText } from './annotations'
+import { ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Clock3, FilePenLine, Lightbulb, LocateFixed, ScanLine, Sparkles, Target, TextSelect } from 'lucide-react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { findingLocations, findingText } from './annotations'
 import { Busy, ErrorNote, StatusChip } from './ui'
 import { isRunning, reviewRoles, roleLabel, timestamp, type Finding, type ReviewFilter, type Role, type Run, type Scores, type Snapshot } from './types'
 
@@ -39,9 +39,53 @@ function StageRows({run, stages}: {run: Run; stages: Partial<Record<Role, 'activ
   })}</div>
 }
 
-function FindingCard({finding, selected, locate}: {finding: Finding; selected: string; locate: (id: string, page?: number) => void}) {
+type FindingSelection = {selected: string; locate: (id: string, page?: number) => void; clearLocation: () => void}
+
+function FindingLocationControl({finding, selected, locate, clearLocation}: FindingSelection & {finding: Finding}) {
+  const locations = findingLocations(finding)
+  const locateButton = useRef<HTMLButtonElement>(null)
+  const index = locations.findIndex(location => location.id === selected)
+  const active = locations.length > 1 && index >= 0
+  const target = locations[Math.max(0, index)]
+
+  function goTo(index: number) {
+    const location = locations[index]
+    if (location) locate(location.id, location.pageNo)
+  }
+  function returnToFinding() {
+    clearLocation()
+    window.requestAnimationFrame(() => {
+      locateButton.current?.scrollIntoView({block: 'center'})
+      locateButton.current?.focus({preventScroll: true})
+    })
+  }
+
+  if (!target) {
+    const page = finding.payload.pageNo
+    return page ? <button type="button" className="locate" onClick={() => locate(finding.id, page)}>
+      <LocateFixed size={15} aria-hidden="true" />定位第 {page} 页
+    </button> : null
+  }
+  const label = active ? `第 ${index + 1} 处 / 共 ${locations.length} 处`
+    : locations.length > 1 ? `查看 ${locations.length} 处` : `定位第 ${target.pageNo} 页`
+  return <div className="finding-locations">
+    <div className={'finding-locator' + (active ? ' navigating' : '')} role="group" aria-label="建议定位">
+      {active && <button key="previous" type="button" className="locate location-step" aria-label="上一处"
+        aria-disabled={index === 0} onClick={() => goTo(index - 1)}><ChevronLeft size={17} aria-hidden="true" /></button>}
+      <button key="current" ref={locateButton} type="button" className="locate" onClick={() => locate(target.id, target.pageNo)}>
+        <LocateFixed size={15} aria-hidden="true" />{label}
+      </button>
+      {active && <>
+        <button key="next" type="button" className="locate location-step" aria-label="下一处"
+          aria-disabled={index === locations.length - 1} onClick={() => goTo(index + 1)}><ChevronRight size={17} aria-hidden="true" /></button>
+        <button key="back" type="button" className="locate location-return" onClick={returnToFinding}>返回建议</button>
+      </>}
+    </div>
+  </div>
+}
+
+function FindingCard({finding, selected, locate, clearLocation}: FindingSelection & {finding: Finding}) {
   const data = finding.payload
-  const locations = data.locations ?? []
   const Icon = roleIcon[finding.agent]
   const match = finding.agent === 'job'
   const {problem, suggestion} = findingText(finding)
@@ -62,12 +106,7 @@ function FindingCard({finding, selected, locate}: {finding: Finding; selected: s
       <span>{item.source === 'resume' ? (item.pageNo ? '简历第 ' + item.pageNo + ' 页' : '简历') : '补充信息'} · {item.text}</span>
       {item.pageNo !== undefined && <button type="button" className="icon-btn" aria-label={'定位第 ' + item.pageNo + ' 页的证据'} onClick={() => locate(finding.id + '-e' + index, item.pageNo)}><LocateFixed size={15} /></button>}
     </div>)}
-    {locations.length ? <div className="finding-locations">
-      {locations.map((location, index) => <button key={index} type="button" className="locate"
-        onClick={() => locate(finding.id + '-l' + index, location.pageNo)}>
-        <LocateFixed size={15} />{locations.length > 1 ? `定位第 ${index + 1} 处` : `定位第 ${location.pageNo} 页`}
-      </button>)}
-    </div> : data.pageNo && <button type="button" className="locate" onClick={() => locate(finding.id, data.pageNo)}><LocateFixed size={15} />定位第 {data.pageNo} 页</button>}
+    <FindingLocationControl finding={finding} selected={selected} locate={locate} clearLocation={clearLocation} />
   </article>
 }
 
@@ -76,12 +115,12 @@ type Props = {
   connection?: string; fault?: string; message?: string; runs: Run[];
   selectRun: (id: string) => void; context: string; setContext: (value: string) => void;
   startReview: () => void; startDraft: () => void; reconnect: () => void;
-  selected: string; locate: (id: string, page?: number) => void; filter: ReviewFilter; setFilter: (value: ReviewFilter) => void;
+  filter: ReviewFilter; setFilter: (value: ReviewFilter) => void;
   compare?: { baseline?: Scores; score?: Scores; action: ReactNode }; canDraft: boolean
-}
+} & FindingSelection
 
 export function ReviewPanel(props: Props) {
-  const {run, snapshot, stages, renders, connection, fault, message, runs, selectRun, context, setContext, startReview, startDraft, reconnect, selected, locate, filter, setFilter, compare, canDraft} = props
+  const {run, snapshot, stages, renders, connection, fault, message, runs, selectRun, context, setContext, startReview, startDraft, reconnect, selected, locate, clearLocation, filter, setFilter, compare, canDraft} = props
   const [showComparisonDetails, setShowComparisonDetails] = useState(false)
   const [editingRun, setEditingRun] = useState<string>()
   const compact = !!compare && run?.kind === 'review' && run.status === 'succeeded' && !showComparisonDetails
@@ -144,7 +183,7 @@ export function ReviewPanel(props: Props) {
         </div>
         {gates.length > 0 && <div className="gate-label">硬门槛</div>}
         <div className="findings" aria-live="polite">
-          {[...gates, ...other].map(item => <FindingCard key={item.id} finding={item} selected={selected} locate={locate} />)}
+          {[...gates, ...other].map(item => <FindingCard key={item.id} finding={item} selected={selected} locate={locate} clearLocation={clearLocation} />)}
           {!visible.length && <p className="findings-empty">{run.status === 'succeeded' ? '这个维度没有需要展示的意见。' : '等待智能体提交意见。'}</p>}
         </div>
       </>}

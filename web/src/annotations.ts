@@ -2,6 +2,7 @@ import type { Box, Finding, ReviewRole } from './types'
 
 export type Annotation = {
   id: string; findingId: string; pageNo: number; box: Box; style: ReviewRole; text: string; advice: string;
+  locationCount?: number;
 }
 export type AnnotationGroup = { frame: Annotation; marks: Annotation[] }
 
@@ -15,14 +16,20 @@ export function findingText(finding: Finding) {
   }
 }
 
+export function findingLocations(finding: Finding) {
+  return (finding.payload.locations ?? [])
+    .map((location, index) => ({...location, id: finding.id + '-l' + index}))
+    .sort((a, b) => a.pageNo - b.pageNo || a.bbox.y - b.bbox.y || a.bbox.x - b.bbox.x)
+}
+
 export function annotationsFor(findings: Finding[]): Annotation[] {
   return findings.flatMap(finding => {
     const data = finding.payload
     const {problem, suggestion} = findingText(finding)
     const shared = {findingId: finding.id, style: finding.agent, advice: suggestion || data.reason || problem || ''}
     const text = data.problem ?? ''
-    if (data.locations?.length) return data.locations.map((location, index) => ({
-      ...shared, id: finding.id + '-l' + index, pageNo: location.pageNo, box: location.bbox, text,
+    if (data.locations?.length) return findingLocations(finding).map(location => ({
+      ...shared, id: location.id, pageNo: location.pageNo, box: location.bbox, text, locationCount: data.locations?.length,
     }))
     if (data.bbox && data.pageNo) return [{...shared, id: finding.id, pageNo: data.pageNo, box: data.bbox, text}]
     return (data.evidence ?? []).flatMap((item, index) => item.bbox && item.pageNo ? [{
