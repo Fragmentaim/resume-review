@@ -8,7 +8,7 @@ import { Busy, ErrorNote } from '../ui'
 import { Upload } from '../Upload'
 import { useRun } from '../useRun'
 import { WorkspaceControls } from '../WorkspaceControls'
-import { isRunning, type Detail, type Role, type Run, type Snapshot, type Version } from '../types'
+import { isRunning, reviewRoles, type Detail, type ReviewFilter, type Run, type Snapshot, type Version } from '../types'
 
 export function Workspace() {
   const { id } = useParams<{id: string}>()
@@ -21,7 +21,7 @@ function WorkspaceDocument({id}: {id: string}) {
   const [localRun, setLocalRun] = useState<Run>()
   const [selectedRun, setSelectedRun] = useState('')
   const [selected, setSelected] = useState('')
-  const [filter, setFilter] = useState<Role | 'all'>('all')
+  const [filter, setFilter] = useState<ReviewFilter>('all')
   const [upload, setUpload] = useState(false)
   const [fault, setFault] = useState('')
   const [message, setMessage] = useState('')
@@ -84,6 +84,8 @@ function WorkspaceDocument({id}: {id: string}) {
   const chosenContext = contextTouched ? context : defaultContext
   const findings = snapshot?.findings ?? []
   const annotations = annotationsFor(findings)
+  const annotatedRoles = new Set(annotations.map(mark => mark.style))
+  const visibleAnnotations = filter === 'all' ? annotations : annotations.filter(mark => mark.style === filter)
   const sameVersionReview = runList.find(item => item.versionId === currentVersion?.id && item.kind === 'review' &&
     item.status === 'succeeded' && (item.reviewContext ?? '') === contextFromBaseline)
   const comparisonScore = run?.kind === 'review' && run.status === 'succeeded' && (run.reviewContext ?? '') === contextFromBaseline
@@ -114,6 +116,10 @@ function WorkspaceDocument({id}: {id: string}) {
     setSelected('')
     setFilter('all')
   }
+  function changeFilter(value: ReviewFilter) {
+    setFilter(value)
+    setSelected('')
+  }
   function locate(mark: string, pageNo?: number) {
     setComparing(false)
     setShowAnnotations(true)
@@ -129,7 +135,6 @@ function WorkspaceDocument({id}: {id: string}) {
     })
   }
   function onMark(mark: Annotation) {
-    setFilter('all')
     setSelected(mark.id)
     window.requestAnimationFrame(() => {
       document.getElementById('finding-' + mark.findingId)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'nearest' })
@@ -143,7 +148,9 @@ function WorkspaceDocument({id}: {id: string}) {
   return <main className="shell workspace">
     <div className="workspace-grid">
       <section className="panel document-pane" aria-label={comparison ? '版本对比' : '简历预览'}>
-        <PreviewToolbar version={currentVersion} parent={parent} comparing={comparison} onCompare={value => {
+        <PreviewToolbar version={currentVersion} parent={parent} comparing={comparison}
+          annotationRoles={showAnnotations && !comparison ? reviewRoles.filter(role => annotatedRoles.has(role)) : []}
+          filter={filter} onFilter={changeFilter} onCompare={value => {
           if (value === comparison) return
           setComparing(value)
           scrollToPreviewStart()
@@ -151,7 +158,7 @@ function WorkspaceDocument({id}: {id: string}) {
         <div key={currentVersion.id + '/' + (comparison ? 'compare' : 'preview')} className="document-scroll"
           ref={documentPane} tabIndex={0} role="region" aria-label="简历阅读区">
           {comparison && parent ? <Compare before={parent} after={currentVersion} /> :
-            <Preview version={currentVersion} selected={selected} annotations={showAnnotations ? annotations : []} onSelect={onMark} />}
+            <Preview version={currentVersion} selected={selected} annotations={showAnnotations ? visibleAnnotations : []} onSelect={onMark} />}
         </div>
       </section>
       <aside className="workspace-sidebar" aria-label="简历操作与评审">
@@ -171,7 +178,7 @@ function WorkspaceDocument({id}: {id: string}) {
         <ReviewPanel run={run} snapshot={snapshot} stages={progress.stages} renders={progress.renders} connection={progress.connection} fault={progress.fault} message={message}
           runs={runs} selectRun={selectRun} context={chosenContext} setContext={value => {setContextTouched(true); setContext(value)}}
           startReview={() => void start('review')} startDraft={() => void start('revise')} reconnect={progress.reconnect}
-          selected={selected} locate={locate} filter={filter} setFilter={setFilter}
+          selected={selected} locate={locate} filter={filter} setFilter={changeFilter}
           canDraft={run?.kind === 'review' && run.status === 'succeeded'}
           compare={comparison && baseline ? { baseline: baseline.scores, score: comparisonScore,
             action: !comparisonScore && <button className="btn btn-subtle draft-action" disabled={isRunning(run?.status)} onClick={() => void start('review', contextFromBaseline)}>按原条件复评</button> } : undefined}

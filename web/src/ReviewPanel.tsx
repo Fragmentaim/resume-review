@@ -1,9 +1,8 @@
 import { CircleCheck, Clock3, FilePenLine, LocateFixed, ScanLine, Sparkles, Target, TextSelect } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Busy, ErrorNote, StatusChip } from './ui'
-import { isRunning, roleLabel, timestamp, type Finding, type Role, type Run, type Scores, type Snapshot } from './types'
+import { isRunning, reviewRoles, roleLabel, timestamp, type Finding, type ReviewFilter, type Role, type Run, type Scores, type Snapshot } from './types'
 
-const regularRoles = ['layout', 'content', 'job'] as const
 const roleIcon = { layout: ScanLine, content: TextSelect, job: Target, revision: FilePenLine }
 const matchText = { met: '满足', partial: '部分满足', unknown: '证据不足', unmet: '未满足' }
 const requirementText = { gate: '硬门槛', required: '必需', standard: '常规', preferred: '加分项' }
@@ -28,7 +27,7 @@ export function ScoreGrid({scores, baseline}: {scores?: Scores; baseline?: Score
 }
 
 function StageRows({run, stages}: {run: Run; stages: Partial<Record<Role, 'active' | 'done'>>}) {
-  const roles: Role[] = run.kind === 'revise' ? ['revision'] : run.reviewContext?.trim() ? [...regularRoles] : ['layout', 'content']
+  const roles: readonly Role[] = run.kind === 'revise' ? ['revision'] : run.reviewContext?.trim() ? reviewRoles : ['layout', 'content']
   return <div className="stages" aria-label="智能体进度">{roles.map(role => {
     const stage = run.status === 'succeeded' ? 'done' : stages[role]
     const Icon = roleIcon[role]
@@ -72,7 +71,7 @@ type Props = {
   connection?: string; fault?: string; message?: string; runs: Run[];
   selectRun: (id: string) => void; context: string; setContext: (value: string) => void;
   startReview: () => void; startDraft: () => void; reconnect: () => void;
-  selected: string; locate: (id: string, page?: number) => void; filter: Role | 'all'; setFilter: (value: Role | 'all') => void;
+  selected: string; locate: (id: string, page?: number) => void; filter: ReviewFilter; setFilter: (value: ReviewFilter) => void;
   compare?: { baseline?: Scores; score?: Scores; action: ReactNode }; canDraft: boolean
 }
 
@@ -118,9 +117,9 @@ export function ReviewPanel(props: Props) {
       {run.kind === 'revise' && renders > 0 && active && <p className="render-state">已渲染 {renders} 次，正在检查实际页图。</p>}
       {run.kind === 'revise' && run.status === 'succeeded' && <p className="render-state"><CircleCheck size={16} />新版已保存到简历版本。</p>}
       {run.kind === 'review' && (findings.length > 0 || run.status === 'succeeded') && <>
-        <div className="findings-filters" aria-label="意见筛选">
-          {(['all', ...regularRoles] as const).map(key => <button type="button" key={key} className={filter === key ? 'current' : ''} aria-pressed={filter === key} onClick={() => setFilter(key)}>
-            {key === 'all' ? '全部' : roleLabel[key]}
+        <div className="findings-filters" role="group" aria-label="意见筛选">
+          {(['all', ...reviewRoles] as const).map(key => <button type="button" key={key} className={key === 'all' ? undefined : 'review-tone-' + key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+            {key === 'all' ? '全部' : <><span className="review-swatch" aria-hidden="true" />{roleLabel[key]}</>}
           </button>)}
         </div>
         {gates.length > 0 && <div className="gate-label">硬门槛</div>}

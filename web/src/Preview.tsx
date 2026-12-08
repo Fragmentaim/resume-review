@@ -2,9 +2,9 @@ import { Fragment, useState, type ReactNode } from 'react'
 import { Columns2, Download, FileSearch } from 'lucide-react'
 import { fileURL } from './api'
 import { Blank } from './ui'
-import { vlabel, type Box, type Finding, type Page, type Version } from './types'
+import { roleLabel, vlabel, type Box, type Finding, type Page, type ReviewFilter, type ReviewRole, type Version } from './types'
 
-export type Annotation = { id: string; findingId: string; pageNo: number; box: Box; style: 'layout' | 'content' | 'job'; text: string }
+export type Annotation = { id: string; findingId: string; pageNo: number; box: Box; style: ReviewRole; text: string }
 
 export function annotationsFor(findings: Finding[]): Annotation[] {
   return findings.flatMap(finding => {
@@ -28,8 +28,9 @@ function DownloadResume({version, showVersion}: {version: Version; showVersion: 
   </a>
 }
 
-export function PreviewToolbar({version, parent, comparing, onCompare}: {
+export function PreviewToolbar({version, parent, comparing, onCompare, annotationRoles, filter, onFilter}: {
   version: Version; parent?: Version; comparing: boolean; onCompare: (comparing: boolean) => void;
+  annotationRoles: ReviewRole[]; filter: ReviewFilter; onFilter: (value: ReviewFilter) => void;
 }) {
   return <div className="preview-toolbar">
     {comparing && parent && <DownloadResume version={parent} showVersion />}
@@ -37,6 +38,12 @@ export function PreviewToolbar({version, parent, comparing, onCompare}: {
     {parent && <div className="view-switch" role="group" aria-label="预览方式">
       <button type="button" aria-pressed={!comparing} onClick={() => onCompare(false)}><FileSearch size={16} aria-hidden="true" />预览</button>
       <button type="button" aria-pressed={comparing} onClick={() => onCompare(true)}><Columns2 size={16} aria-hidden="true" />对比 {vlabel(parent)}</button>
+    </div>}
+    {annotationRoles.length > 0 && <div className="annotation-filters" role="group" aria-label="标注类别">
+      {annotationRoles.map(role => <button key={role} type="button" className={'review-tone-' + role}
+        aria-pressed={filter === role} onClick={() => onFilter(filter === role ? 'all' : role)}>
+        <span className="review-swatch" aria-hidden="true" />{roleLabel[role]}
+      </button>)}
     </div>}
   </div>
 }
@@ -76,7 +83,7 @@ export function Preview({version, selected, annotations, onSelect}: {
       {marksByPage.get(page.pageNo)?.map(mark => <button type="button" key={mark.id} id={'annotation-' + mark.id}
         className={'annotation mark-' + mark.style + (selected === mark.id ? ' selected' : '')}
         style={{ left: mark.box.x * 100 + '%', top: mark.box.y * 100 + '%', width: mark.box.width * 100 + '%', height: mark.box.height * 100 + '%' }}
-        aria-label={'定位意见：' + mark.text} title={mark.text} onClick={() => onSelect(mark)} />)}
+        aria-label={'定位意见：' + mark.text} title={roleLabel[mark.style] + '｜' + mark.text} onClick={() => onSelect(mark)} />)}
     </PageImage>)}
   </>
 }
