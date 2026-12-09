@@ -34,8 +34,14 @@ type Server struct {
 func New(accounts *account.Service, resumes *resume.Service, workflows *workflow.Service, renderer *render.Service, db *gorm.DB, secure bool, webDir string) http.Handler {
 	server := &Server{accounts: accounts, resumes: resumes, workflows: workflows, renderer: renderer, db: db, secure: secure, uploads: make(chan struct{}, 3)}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/auth/register", server.register)
-	mux.HandleFunc("POST /api/auth/login", server.login)
+	mux.HandleFunc("GET /api/auth/config", server.authConfig)
+	if accounts.EmailLoginEnabled() {
+		mux.HandleFunc("POST /api/auth/code", server.sendEmailCode)
+		mux.HandleFunc("POST /api/auth/login", server.loginWithEmailCode)
+	} else {
+		mux.HandleFunc("POST /api/auth/register", server.register)
+		mux.HandleFunc("POST /api/auth/login", server.login)
+	}
 	mux.HandleFunc("POST /api/auth/logout", server.logout)
 	mux.HandleFunc("GET /api/auth/me", server.auth(false, server.me))
 	mux.HandleFunc("POST /api/documents", server.auth(false, server.createDocument))

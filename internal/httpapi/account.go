@@ -15,6 +15,56 @@ type credentials struct {
 	Password string `json:"password"`
 }
 
+func (s *Server) authConfig(w http.ResponseWriter, _ *http.Request) {
+	mode := "password"
+	if s.accounts.EmailLoginEnabled() {
+		mode = "email"
+	}
+	jsonReply(w, http.StatusOK, map[string]string{"mode": mode})
+}
+
+func (s *Server) sendEmailCode(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Email string `json:"email"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	err := s.accounts.SendEmailCode(r.Context(), req.Email)
+	switch {
+	case errors.Is(err, account.ErrInvalidEmail):
+		replyError(w, http.StatusBadRequest, "invalid_email", err.Error())
+	case errors.Is(err, account.ErrCodeRateLimited):
+		w.Header().Set("Retry-After", "60")
+		replyError(w, http.StatusTooManyRequests, "code_rate_limited", err.Error())
+	case err != nil:
+		serverError(w, err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (s *Server) loginWithEmailCode(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Email string `json:"email"`
+		Code  string `json:"code"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	user, err := s.accounts.LoginWithEmailCode(r.Context(), req.Email, req.Code)
+	if errors.Is(err, account.ErrInvalidCode) {
+		replyError(w, http.StatusUnauthorized, "invalid_code", err.Error())
+		return
+	}
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	s.setSession(w, s.accounts.Token(user), int(account.SessionAge.Seconds()))
+	jsonReply(w, http.StatusOK, user)
+}
+
 func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	var req credentials
 	if !readJSON(w, r, &req) {
