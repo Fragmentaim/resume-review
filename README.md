@@ -26,7 +26,7 @@ go run ./cmd/server
 
 ### GitHub Actions 发布
 
-PR 运行 Go 检查和前端构建。`main` 更新后，Actions 将 Linux amd64 应用镜像按提交 SHA 发布到 GitHub Container Registry，再用镜像 digest 部署。
+PR 运行 Go 检查和前端构建。`main` 更新后，Actions 将 Linux amd64 应用镜像按提交 SHA 发布到 GitHub Container Registry，再用镜像 digest 部署。首次部署从同一仓库拉取同步的官方 PostgreSQL 16 镜像。
 
 在 Linux 服务器上安装 Docker、Compose 和 curl。在 SSH 部署用户的家目录下建立 `~/resume-review/.env`，按 `.env.example` 设置运行参数和密钥。小内存机器可设 `WORKERS=1`。
 

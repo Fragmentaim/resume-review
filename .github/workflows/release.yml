@@ -65,6 +65,9 @@ jobs:
           digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")
           echo "Published $image@$digest for $GITHUB_SHA"
           echo "ref=$image@$digest" >> "$GITHUB_OUTPUT"
+          docker pull --platform linux/amd64 postgres:16
+          docker tag postgres:16 "$image:postgres-16"
+          docker push "$image:postgres-16"
 
   deploy:
     if: vars.DEPLOY_HOST != ''
@@ -109,6 +112,11 @@ jobs:
             trap "rm -rf \"$auth_dir\"" EXIT
             docker --config "$auth_dir" login ghcr.io --username "$1" --password-stdin
             docker --config "$auth_dir" pull "$2"
+            if ! docker image inspect postgres:16 >/dev/null 2>&1; then
+              postgres_image="${2%%@*}:postgres-16"
+              docker --config "$auth_dir" pull "$postgres_image"
+              docker tag "$postgres_image" postgres:16
+            fi
           '
           printf -v command 'bash -c %q _ %q %q' "$remote_pull" "$GITHUB_ACTOR" "$IMAGE_REF"
           printf '%s\n' "$GH_TOKEN" | ssh "${ssh_options[@]}" "$target" "$command"
