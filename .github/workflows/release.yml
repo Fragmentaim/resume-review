@@ -1,0 +1,125 @@
+name: CI and release
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: resume-review-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Check Go
+        run: |
+          go test ./...
+          go vet ./...
+      - name: Build web
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
+
+  publish:
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.image.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build and publish image
+        id: image
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s\n' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx build --platform linux/amd64 --push \
+            --tag "$image:$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --metadata-file "$RUNNER_TEMP/image.json" .
+          digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")
+          echo "Published $image@$digest for $GITHUB_SHA"
+          echo "ref=$image@$digest" >> "$GITHUB_OUTPUT"
+          docker pull --platform linux/amd64 postgres:16
+          docker tag postgres:16 "$image:postgres-16"
+          docker push "$image:postgres-16"
+
+  deploy:
+    if: vars.DEPLOY_HOST != ''
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Deploy over SSH
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          SSH_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          IMAGE_REF: ${{ needs.publish.outputs.image }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          : "${DEPLOY_USER:?Set DEPLOY_USER}" "${SSH_KNOWN_HOSTS:?Set DEPLOY_KNOWN_HOSTS}" "${SSH_KEY:?Set DEPLOY_SSH_KEY}"
+          if [[ $(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha) != "$GITHUB_SHA" ]]; then
+            echo "main has advanced past $GITHUB_SHA. Skipping deployment."
+            exit 0
+          fi
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf "$ssh_dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          ssh_options=(-i "$ssh_dir/key" -o BatchMode=yes -o IdentitiesOnly=yes
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts" -o ConnectTimeout=15)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          release="resume-review/releases/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          ssh "${ssh_options[@]}" "$target" "mkdir -p '$release'"
+          scp "${ssh_options[@]}" compose.yaml compose.deploy.yaml scripts/deploy.sh "$target:$release/"
+
+          remote_pull='
+            set -e
+            auth_dir=$(mktemp -d)
+            trap "rm -rf \"$auth_dir\"" EXIT
+            docker --config "$auth_dir" login ghcr.io --username "$1" --password-stdin
+            docker --config "$auth_dir" pull "$2"
+            if ! docker image inspect postgres:16 >/dev/null 2>&1; then
+              postgres_image="${2%%@*}:postgres-16"
+              docker --config "$auth_dir" pull "$postgres_image"
+              docker tag "$postgres_image" postgres:16
+            fi
+          '
+          printf -v command 'bash -c %q _ %q %q' "$remote_pull" "$GITHUB_ACTOR" "$IMAGE_REF"
+          printf '%s\n' "$GH_TOKEN" | ssh "${ssh_options[@]}" "$target" "$command"
+          echo "Deploying $GITHUB_SHA as $IMAGE_REF"
+          printf -v command 'bash %q %q' "$release/deploy.sh" "$IMAGE_REF"
+          ssh "${ssh_options[@]}" "$target" "$command"

@@ -1,0 +1,5 @@
+services:
+  app:
+    image: ${APP_IMAGE:?Set APP_IMAGE to a published image}
+    environment:
+      WORKERS: ${WORKERS:-1}
