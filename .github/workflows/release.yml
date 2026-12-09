@@ -73,6 +73,8 @@ jobs:
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           printf '%s\n' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # Timestamp rewriting requires a builder that can push without unpacking.
+          docker buildx create --name release-builder --driver docker-container --use
           runtime_version=$(sha256sum Dockerfile | cut -d ' ' -f 1)
           runtime_tag="$image:runtime-$runtime_version"
           runtime_error="$RUNNER_TEMP/runtime-inspect-error"
