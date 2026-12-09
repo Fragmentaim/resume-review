@@ -24,6 +24,16 @@ go run ./cmd/server
 
 开发前端时可另开一个终端运行 `npm --prefix web run dev`，使用 Vite 地址访问；它会将 `/api` 转发到 `127.0.0.1:8080`。
 
+### GitHub Actions 发布
+
+PR 运行 Go 检查和前端构建。`main` 更新后，Actions 将 Linux amd64 应用镜像按提交 SHA 发布到 GitHub Container Registry，再用镜像 digest 部署。
+
+在 Linux 服务器上安装 Docker、Compose 和 curl。在 SSH 部署用户的家目录下建立 `~/resume-review/.env`，按 `.env.example` 设置运行参数和密钥。小内存机器可设 `WORKERS=1`。
+
+在仓库设置中配置 Actions Secret `DEPLOY_SSH_KEY` 和三个 Actions 变量 `DEPLOY_USER`、`DEPLOY_KNOWN_HOSTS`、`DEPLOY_HOST`。`DEPLOY_KNOWN_HOSTS` 使用已核对指纹的 OpenSSH 主机公钥记录。设好 `DEPLOY_HOST` 后，后续 `main` 提交会触发远程部署。
+
+Deploy 步骤记录提交、镜像 digest 和 HTTP 验证结果。新应用启动失败时，先输出容器日志，再恢复上一版应用镜像。数据库和简历文件使用同一 Compose 项目的持久卷。
+
 ## 评审与改稿
 
 - Go 保存 PDF，并用 Poppler 生成复用的页图。排版和内容智能体并行评审；补充信息非空时岗位智能体判定是否包含可核对的要求。每个角色在 Eino 中持有独立的模型对话和工具，绑定仓库里的 [排版](skills/layout/SKILL.md)、[内容](skills/content/SKILL.md) 或 [岗位](skills/job/SKILL.md) Skill。

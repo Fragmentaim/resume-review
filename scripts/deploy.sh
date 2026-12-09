@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+image=${1:?Pass the application image reference}
+release_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+root_dir=$(cd -- "$release_dir/../.." && pwd)
+current="$root_dir/current"
+if [[ ! -s "$root_dir/.env" ]]; then
+  echo "Missing server configuration: $root_dir/.env" >&2
+  exit 1
+fi
+
+compose() {
+  local dir=$1 image_ref=$2
+  shift 2
+  APP_IMAGE="$image_ref" docker compose --project-directory "$root_dir" \
+    --env-file "$root_dir/.env" -f "$dir/compose.yaml" -f "$dir/compose.deploy.yaml" "$@"
+}
+
+start_app() {
+  local dir=$1 image_ref=$2 endpoint
+  compose "$dir" "$image_ref" up -d --no-deps --no-build --pull never app || return
+  endpoint=$(compose "$dir" "$image_ref" port app 8080) || return
+  curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 2 \
+    --max-time 3 --output /dev/null "http://127.0.0.1:${endpoint##*:}/"
+}
+
+show_diagnostics() {
+  compose "$release_dir" "$image" ps -a || true
+  compose "$release_dir" "$image" logs --no-color --timestamps --tail=100 app postgres || true
+}
+
+if ! compose "$release_dir" "$image" up -d --wait --wait-timeout 60 --no-recreate postgres; then
+  show_diagnostics
+  exit 1
+fi
+printf '%s\n' "$image" > "$release_dir/image"
+if start_app "$release_dir" "$image" && ln -sfn "$release_dir" "$current"; then
+  echo "Health check passed for $image"
+  exit 0
+fi
+
+echo "Deploy failed for $image" >&2
+show_diagnostics
+if [[ -f "$current/image" ]]; then
+  previous=$(cat "$current/image")
+  if start_app "$current" "$previous"; then
+    echo "Rollback succeeded: $previous"
+  else
+    echo "Rollback failed: $previous" >&2
+  fi
+else
+  echo "No previous deployment is available for rollback." >&2
+fi
+exit 1
