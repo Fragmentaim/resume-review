@@ -61,7 +61,8 @@ func run() error {
 	}
 	engine, err := agent.New(ctx, db, store, agent.Config{
 		Mode: mode, BaseURL: env("MODEL_BASE_URL", "https://sailm.cc/v1"), APIKey: os.Getenv("MODEL_API_KEY"),
-		DefaultModel: env("MODEL_NAME", "MiniMax-M3.1-Flash"),
+		DefaultModel:    env("MODEL_NAME", "MiniMax-M3.1-Flash"),
+		ReasoningEffort: os.Getenv("MODEL_REASONING_EFFORT"),
 		RoleModels: map[string]string{
 			workflow.Layout:   os.Getenv("MODEL_LAYOUT"),
 			workflow.Content:  os.Getenv("MODEL_CONTENT"),

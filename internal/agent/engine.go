@@ -20,6 +20,7 @@ import (
 
 type Config struct {
 	Mode, BaseURL, APIKey, DefaultModel string
+	ReasoningEffort                     string
 	RoleModels                          map[string]string
 }
 
@@ -59,10 +60,16 @@ func New(ctx context.Context, db *gorm.DB, renderer *render.Service, cfg Config)
 			continue
 		}
 		maxTokens := 8192
-		config := &openai.ChatModelConfig{APIKey: cfg.APIKey, BaseURL: cfg.BaseURL, Model: name, Timeout: 115 * time.Second, MaxTokens: &maxTokens}
+		config := &openai.ChatModelConfig{
+			APIKey: cfg.APIKey, BaseURL: cfg.BaseURL, Model: name,
+			Timeout: 115 * time.Second, MaxTokens: &maxTokens,
+			ReasoningEffort: openai.ReasoningEffortLevel(cfg.ReasoningEffort),
+		}
 		if strings.Contains(strings.ToLower(name), "minimax-m3.1") {
 			maxTokens = 16384
-			config.ReasoningEffort = openai.ReasoningEffortLevelLow
+			if config.ReasoningEffort == "" {
+				config.ReasoningEffort = openai.ReasoningEffortLevelLow
+			}
 		}
 		client, err := openai.NewChatModel(ctx, config)
 		if err != nil {
