@@ -30,7 +30,7 @@ go run ./cmd/server
 
 PR 运行 Go 检查和前端构建。`main` 更新后，Actions 将 Linux amd64 应用镜像按提交 SHA 发布到 GitHub Container Registry，再用镜像 digest 部署。首次部署从同一仓库拉取同步的官方 PostgreSQL 16 镜像。
 
-Chromium、Poppler 和字体放在按 Dockerfile 内容标识的运行时镜像里。通常的 Go 或前端改动只发布应用层，服务器会复用已有的运行时层。修改 Dockerfile 会生成新的运行时镜像。
+Chromium、Poppler 和字体放在按 Dockerfile 内容标识的运行时镜像里。发布时固定 Go 二进制和前端产物所在镜像层的文件时间戳。服务器按层摘要复用已有内容，应用产物内容变化时才需要下载对应的新层。修改 Dockerfile 会生成新的运行时镜像。
 
 在 Linux 服务器上安装 Docker、Compose 和 curl。在 SSH 部署用户的家目录下建立 `~/resume-review/.env`，按 `.env.example` 设置运行参数和密钥。小内存机器可设 `WORKERS=1`。
 
