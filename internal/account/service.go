@@ -28,6 +28,7 @@ var (
 type Service struct {
 	db     *gorm.DB
 	secret []byte
+	email  *emailLogin
 }
 
 const SessionAge = 7 * 24 * time.Hour
@@ -44,8 +45,7 @@ func (s *Service) Register(ctx context.Context, email, password string) (postgre
 
 func (s *Service) create(ctx context.Context, email, password, role string) (postgres.User, error) {
 	email = normalizeEmail(email)
-	address, err := mail.ParseAddress(email)
-	if err != nil || address.Address != email || len(email) > 254 || len(password) < 8 || len(password) > 72 {
+	if !validEmail(email) || len(password) < 8 || len(password) > 72 {
 		return postgres.User{}, ErrInvalidRegistration
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
@@ -58,6 +58,11 @@ func (s *Service) create(ctx context.Context, email, password, role string) (pos
 		return postgres.User{}, ErrDuplicateEmail
 	}
 	return user, err
+}
+
+func validEmail(email string) bool {
+	address, err := mail.ParseAddress(email)
+	return err == nil && address.Address == email && len(email) <= 254
 }
 
 func (s *Service) SeedAdmin(ctx context.Context, email, password string) error {
@@ -97,7 +102,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (postgres.U
 func (s *Service) User(ctx context.Context, token string) (postgres.User, error) {
 	var user postgres.User
 	value, signature, ok := strings.Cut(token, ".")
-	if !ok || !hmac.Equal([]byte(signature), []byte(s.sign(value))) {
+	if !ok || !hmac.Equal([]byte(signature), []byte(s.sessionSign(value))) {
 		return user, ErrCredentials
 	}
 	id, expiry, ok := strings.Cut(value, ":")
@@ -109,12 +114,30 @@ func (s *Service) User(ctx context.Context, token string) (postgres.User, error)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return user, ErrCredentials
 	}
+	s.applyEmailRole(&user)
 	return user, err
 }
 
 func (s *Service) Token(user postgres.User) string {
 	value := fmt.Sprintf("%s:%d", user.ID, time.Now().Add(SessionAge).Unix())
-	return value + "." + s.sign(value)
+	return value + "." + s.sessionSign(value)
+}
+
+func (s *Service) sessionSign(value string) string {
+	if s.EmailLoginEnabled() {
+		// Password sessions must prove mailbox ownership before they can gain an email role.
+		value = "email-session:" + value
+	}
+	return s.sign(value)
+}
+
+func (s *Service) applyEmailRole(user *postgres.User) {
+	if s.EmailLoginEnabled() {
+		user.Role = "user"
+		if user.Email == s.email.admin {
+			user.Role = "admin"
+		}
+	}
 }
 
 func (s *Service) sign(value string) string {
@@ -140,6 +163,9 @@ func (s *Service) List(ctx context.Context, query, status string, offset, limit 
 		return nil, 0, err
 	}
 	err := db.Order("created_at DESC, id DESC").Offset(offset).Limit(limit).Find(&users).Error
+	for i := range users {
+		s.applyEmailRole(&users[i])
+	}
 	return users, count, err
 }
 

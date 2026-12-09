@@ -35,8 +35,10 @@ React 负责上传、版本选择、页图定位、评审进度、对比和后�
 
 | 方法与路径 | 用途 |
 | --- | --- |
-| POST `/api/auth/register` | 注册并设置会话 Cookie。 |
-| POST `/api/auth/login` | 登录并设置会话 Cookie。 |
+| GET `/api/auth/config` | 返回当前登录方式。 |
+| POST `/api/auth/register` | 密码模式下注册并设置会话 Cookie。 |
+| POST `/api/auth/code` | 邮箱模式下发送一次性验证码。 |
+| POST `/api/auth/login` | 使用当前方式验证身份并设置会话 Cookie。 |
 | POST `/api/auth/logout` | 清除会话 Cookie。 |
 | GET `/api/auth/me` | 读取当前身份。 |
 | POST `/api/documents` | 上传 PDF，创建独立简历 V1。表单字段为 `file`、可选 `title`。 |

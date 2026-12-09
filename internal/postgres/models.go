@@ -18,6 +18,14 @@ type User struct {
 	CreatedAt    time.Time `json:"createdAt"`
 }
 
+type EmailLoginCode struct {
+	Email     string    `gorm:"primaryKey"`
+	Digest    string    `gorm:"not null"`
+	SentAt    time.Time `gorm:"index;not null"`
+	ExpiresAt time.Time `gorm:"not null"`
+	Attempts  int       `gorm:"not null"`
+}
+
 type ResumeDocument struct {
 	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
 	OwnerID   string    `gorm:"type:uuid;not null;index" json:"-"`
@@ -115,7 +123,7 @@ func Open(dsn string) (*gorm.DB, error) {
 	pool.SetMaxOpenConns(20)
 	pool.SetMaxIdleConns(8)
 	pool.SetConnMaxLifetime(30 * time.Minute)
-	if err := db.AutoMigrate(&User{}, &ResumeDocument{}, &ResumeVersion{}, &ResumePage{}, &WorkflowRun{}, &ReviewFinding{}, &RunEvent{}, &ModelCall{}); err != nil {
+	if err := db.AutoMigrate(&User{}, &EmailLoginCode{}, &ResumeDocument{}, &ResumeVersion{}, &ResumePage{}, &WorkflowRun{}, &ReviewFinding{}, &RunEvent{}, &ModelCall{}); err != nil {
 		_ = pool.Close()
 		return nil, err
 	}

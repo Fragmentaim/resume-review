@@ -16,6 +16,20 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: resume
+          POSTGRES_PASSWORD: ci-test-password
+          POSTGRES_DB: resume
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U resume -d resume"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
     steps:
       - uses: actions/checkout@v6
         with:
@@ -29,6 +43,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Check Go
+        env:
+          TEST_DATABASE_URL: postgres://resume:ci-test-password@127.0.0.1:5432/resume?sslmode=disable
         run: |
           go test ./...
           go vet ./...

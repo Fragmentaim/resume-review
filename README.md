@@ -12,6 +12,8 @@ docker compose up --build
 
 打开 <http://127.0.0.1:8080>。普通用户可以注册。管理员用 `ADMIN_EMAIL`、`ADMIN_PASSWORD` 登录，服务首次启动时创建该账号。PG 数据和简历文件各自保存在 Compose 卷中。远程部署时通过 HTTPS 反向代理提供访问，并将 `COOKIE_SECURE` 设为 `true`。代理需支持长连接，关闭对 SSE 响应的缓冲。
 
+设置 `AUTH_MODE=email` 后，管理员和普通用户统一用邮箱验证码登录。首次验证自动创建账号，已有邮箱继续使用原账号。只有 `EMAIL_ADMIN_EMAIL` 指定的邮箱拥有管理员权限，此模式会要求密码会话重新登录。配置 `SMTP_ADDR`（例如 `smtp.qq.com:465`）、`SMTP_EMAIL` 和 `SMTP_PASSWORD`，发信使用隐式 TLS。
+
 ### 本地开发
 
 需要 Go 1.25、Node.js 22、PostgreSQL 16、Poppler 的 `pdfinfo` 和 `pdftoppm`，以及 Chrome、Edge 或 Chromium。将 `DATABASE_URL` 改成当前 PostgreSQL 连接串。Chromium 不在默认位置时，设置 `CHROME_PATH`。

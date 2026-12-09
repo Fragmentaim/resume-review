@@ -51,8 +51,21 @@ func run() error {
 		return err
 	}
 	accounts := account.New(db, os.Getenv("SESSION_SECRET"))
-	if err := accounts.SeedAdmin(ctx, os.Getenv("ADMIN_EMAIL"), os.Getenv("ADMIN_PASSWORD")); err != nil {
-		return err
+	switch env("AUTH_MODE", "password") {
+	case "password":
+		if err := accounts.SeedAdmin(ctx, os.Getenv("ADMIN_EMAIL"), os.Getenv("ADMIN_PASSWORD")); err != nil {
+			return err
+		}
+	case "email":
+		sender, err := account.NewSMTPCodeSender(os.Getenv("SMTP_ADDR"), os.Getenv("SMTP_EMAIL"), os.Getenv("SMTP_PASSWORD"))
+		if err != nil {
+			return err
+		}
+		if err := accounts.EnableEmailLogin(os.Getenv("EMAIL_ADMIN_EMAIL"), sender); err != nil {
+			return err
+		}
+	default:
+		return errors.New("AUTH_MODE 只支持 password 或 email")
 	}
 	resumes := resume.New(db)
 	mode := env("MODEL_MODE", "live")
