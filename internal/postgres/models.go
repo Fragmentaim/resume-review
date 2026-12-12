@@ -4,24 +4,25 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/Fragmentaim/resume-review/internal/ocr"
+
 	pg "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
 
 type User struct {
-	ID           string    `gorm:"type:uuid;primaryKey" json:"id"`
-	Email        string    `gorm:"uniqueIndex;not null" json:"email"`
-	PasswordHash string    `gorm:"not null" json:"-"`
-	Role         string    `gorm:"not null" json:"role"`
-	Enabled      bool      `gorm:"not null" json:"enabled"`
-	CreatedAt    time.Time `json:"createdAt"`
+	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
+	Email     string    `gorm:"uniqueIndex;not null" json:"email"`
+	Role      string    `gorm:"not null" json:"role"`
+	Enabled   bool      `gorm:"not null" json:"enabled"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 type EmailLoginCode struct {
 	Email     string    `gorm:"primaryKey"`
 	Digest    string    `gorm:"not null"`
-	SentAt    time.Time `gorm:"index;not null"`
+	SentAt    time.Time `gorm:"not null"`
 	ExpiresAt time.Time `gorm:"not null"`
 	Attempts  int       `gorm:"not null"`
 }
@@ -43,6 +44,8 @@ type ResumeVersion struct {
 	ParentVersionID  *string         `gorm:"type:uuid" json:"parentVersionId,omitempty"`
 	ParentVersion    *ResumeVersion  `json:"-"`
 	Source           string          `gorm:"not null" json:"source"`
+	OriginalName     string          `json:"originalName,omitempty"`
+	OriginalKey      string          `json:"-"`
 	PDFKey           string          `gorm:"not null" json:"-"`
 	HTMLKey          string          `json:"-"`
 	CSSKey           string          `json:"-"`
@@ -53,11 +56,14 @@ type ResumeVersion struct {
 }
 
 type ResumePage struct {
-	VersionID string `gorm:"type:uuid;primaryKey" json:"-"`
-	PageNo    int    `gorm:"primaryKey;autoIncrement:false" json:"pageNo"`
-	ImageKey  string `gorm:"not null" json:"-"`
-	Width     int    `json:"width"`
-	Height    int    `json:"height"`
+	VersionID string      `gorm:"type:uuid;primaryKey" json:"-"`
+	PageNo    int         `gorm:"primaryKey;autoIncrement:false" json:"pageNo"`
+	ImageKey  string      `gorm:"not null" json:"-"`
+	Width     int         `json:"width"`
+	Height    int         `json:"height"`
+	OCRStatus string      `gorm:"not null;default:queued;index" json:"ocrStatus"`
+	OCRJobID  string      `json:"-"`
+	OCRBlocks []ocr.Block `gorm:"type:jsonb;serializer:json" json:"-"`
 }
 
 type WorkflowRun struct {

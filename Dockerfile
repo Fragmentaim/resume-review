@@ -18,6 +18,7 @@ RUN CGO_ENABLED=0 go build -trimpath -o /resume-server ./cmd/server
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates chromium poppler-utils fonts-noto-cjk fonts-liberation \
+    libreoffice-writer libreoffice-calc libreoffice-impress \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system resume && useradd --system --gid resume --create-home resume \
  && mkdir -p /app/data && chown resume:resume /app/data

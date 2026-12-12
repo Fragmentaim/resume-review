@@ -1,14 +1,12 @@
 package render
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"image"
 	_ "image/png"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,7 +24,6 @@ import (
 
 const MaxUpload = 10 << 20
 const MaxPages = 20
-const maxSource = 192 << 10
 
 var (
 	ErrPDF   = errors.New("文件必须是有效、未加密的 PDF")
@@ -41,6 +38,7 @@ type Page struct {
 
 type Asset struct {
 	ID, PDFKey, HTMLKey, CSSKey string
+	OriginalName, OriginalKey   string
 	Pages                       []Page
 }
 
@@ -79,48 +77,35 @@ func (s *Service) Discard(asset Asset) {
 	}
 }
 
-func (s *Service) Upload(ctx context.Context, reader io.Reader) (Asset, error) {
-	data, err := io.ReadAll(io.LimitReader(reader, MaxUpload+1))
-	if err != nil {
-		return Asset{}, err
-	}
-	if len(data) > MaxUpload || !bytes.HasPrefix(data, []byte("%PDF-")) {
-		return Asset{}, ErrPDF
-	}
-	return s.store(ctx, data, "", "")
+func (s *Service) newAsset() (Asset, error) {
+	asset := Asset{ID: uuid.NewString()}
+	return asset, os.Mkdir(s.Path(asset.ID), 0700)
 }
 
-func (s *Service) store(ctx context.Context, pdf []byte, markup, css string) (asset Asset, err error) {
-	asset.ID = uuid.NewString()
-	folder := s.Path(asset.ID)
-	if err = os.Mkdir(folder, 0700); err != nil {
-		return Asset{}, err
+func (s *Service) storeDraft(ctx context.Context, pdf []byte, markup, css string) (asset Asset, err error) {
+	asset, err = s.newAsset()
+	if err != nil {
+		return asset, err
 	}
-	pending := asset
 	defer func() {
 		if err != nil {
-			s.Discard(pending)
+			s.Discard(asset)
 		}
 	}()
 	asset.PDFKey = filepath.Join(asset.ID, "resume.pdf")
+	asset.HTMLKey = filepath.Join(asset.ID, "resume.html")
+	asset.CSSKey = filepath.Join(asset.ID, "resume.css")
 	if err = os.WriteFile(s.Path(asset.PDFKey), pdf, 0600); err != nil {
-		return Asset{}, err
+		return asset, err
+	}
+	if err = os.WriteFile(s.Path(asset.HTMLKey), []byte(markup), 0600); err != nil {
+		return asset, err
+	}
+	if err = os.WriteFile(s.Path(asset.CSSKey), []byte(css), 0600); err != nil {
+		return asset, err
 	}
 	asset.Pages, err = s.rasterize(ctx, asset)
-	if err != nil {
-		return Asset{}, err
-	}
-	if markup != "" {
-		asset.HTMLKey = filepath.Join(asset.ID, "resume.html")
-		asset.CSSKey = filepath.Join(asset.ID, "resume.css")
-		if err = os.WriteFile(s.Path(asset.HTMLKey), []byte(markup), 0600); err != nil {
-			return Asset{}, err
-		}
-		if err = os.WriteFile(s.Path(asset.CSSKey), []byte(css), 0600); err != nil {
-			return Asset{}, err
-		}
-	}
-	return asset, nil
+	return asset, err
 }
 
 func (s *Service) rasterize(ctx context.Context, asset Asset) ([]Page, error) {
@@ -185,7 +170,7 @@ func (s *Service) rasterize(ctx context.Context, asset Asset) ([]Page, error) {
 }
 
 func (s *Service) Draft(ctx context.Context, markup, css string) (Asset, error) {
-	if len(markup) == 0 || len(markup) > maxSource || len(css) > maxSource || strings.Contains(strings.ToLower(css), "</style") {
+	if markup == "" || strings.Contains(strings.ToLower(css), "</style") {
 		return Asset{}, ErrDraft
 	}
 	html, err := staticHTML(markup, css)
@@ -230,5 +215,5 @@ func (s *Service) Draft(ctx context.Context, markup, css string) (Asset, error) 
 	if err != nil {
 		return Asset{}, fmt.Errorf("Chromium 渲染失败: %w", err)
 	}
-	return s.store(ctx, pdf, markup, css)
+	return s.storeDraft(ctx, pdf, markup, css)
 }

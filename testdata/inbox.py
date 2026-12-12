@@ -1,0 +1,51 @@
+"""Isolated TLS SMTP inbox for local smoke tests. Never forwards mail."""
+import argparse
+import os
+import re
+import signal
+import ssl
+import time
+from pathlib import Path
+
+
+def read_code(email):
+    path = Path(os.environ["SMOKE_MAIL_DIR"]) / email
+    for _ in range(100):
+        if path.exists():
+            value = path.read_text()
+            if len(value) == 6:
+                path.unlink()
+                return value
+        time.sleep(.1)
+    raise TimeoutError(f"Local inbox received no code for {email}")
+
+
+class Inbox:
+    async def handle_DATA(self, server, session, envelope):
+        address = envelope.rcpt_tos[0]
+        code = re.search(rb"\b\d{6}\b", envelope.original_content)
+        if not code or not re.fullmatch(r"[a-z0-9._+-]+@example\.test", address):
+            return "550 Only local test addresses accepted"
+        (Path(os.environ["SMOKE_MAIL_DIR"]) / address).write_bytes(code.group())
+        return "250 Received"
+
+
+if __name__ == "__main__":
+    from aiosmtpd.controller import Controller
+
+    args = argparse.ArgumentParser()
+    args.add_argument("--cert", required=True)
+    args.add_argument("--key", required=True)
+    args.add_argument("--port", type=int, default=14650)
+    config = args.parse_args()
+    Path(os.environ["SMOKE_MAIL_DIR"]).mkdir(mode=0o700, parents=True, exist_ok=True)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(config.cert, config.key)
+    smtp = Controller(Inbox(), hostname="127.0.0.1", port=config.port, ssl_context=tls,
+                      auth_required=True, auth_require_tls=False,
+                      auth_callback=lambda method, user, password: user == b"mail@example.test" and password == b"local-test")
+    smtp.start()
+    try:
+        signal.pause()
+    finally:
+        smtp.stop()

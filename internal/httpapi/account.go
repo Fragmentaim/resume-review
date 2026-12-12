@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -9,19 +10,6 @@ import (
 	"github.com/Fragmentaim/resume-review/internal/agent"
 	"github.com/Fragmentaim/resume-review/internal/postgres"
 )
-
-type credentials struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
-}
-
-func (s *Server) authConfig(w http.ResponseWriter, _ *http.Request) {
-	mode := "password"
-	if s.accounts.EmailLoginEnabled() {
-		mode = "email"
-	}
-	jsonReply(w, http.StatusOK, map[string]string{"mode": mode})
-}
 
 func (s *Server) sendEmailCode(w http.ResponseWriter, r *http.Request) {
 	var req struct {
@@ -35,8 +23,11 @@ func (s *Server) sendEmailCode(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, account.ErrInvalidEmail):
 		replyError(w, http.StatusBadRequest, "invalid_email", err.Error())
 	case errors.Is(err, account.ErrCodeRateLimited):
-		w.Header().Set("Retry-After", "60")
 		replyError(w, http.StatusTooManyRequests, "code_rate_limited", err.Error())
+	case errors.Is(err, account.ErrSendFailed):
+		slog.Error("验证码邮件发送失败", "error", err)
+		w.Header().Set("Retry-After", "60")
+		replyError(w, http.StatusBadGateway, "code_send_failed", account.ErrSendFailed.Error())
 	case err != nil:
 		serverError(w, err)
 	default:
@@ -44,7 +35,7 @@ func (s *Server) sendEmailCode(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) loginWithEmailCode(w http.ResponseWriter, r *http.Request) {
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Email string `json:"email"`
 		Code  string `json:"code"`
@@ -63,43 +54,6 @@ func (s *Server) loginWithEmailCode(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setSession(w, s.accounts.Token(user), int(account.SessionAge.Seconds()))
 	jsonReply(w, http.StatusOK, user)
-}
-
-func (s *Server) register(w http.ResponseWriter, r *http.Request) {
-	var req credentials
-	if !readJSON(w, r, &req) {
-		return
-	}
-	user, err := s.accounts.Register(r.Context(), req.Email, req.Password)
-	switch {
-	case errors.Is(err, account.ErrInvalidRegistration):
-		replyError(w, 400, "invalid_registration", err.Error())
-	case errors.Is(err, account.ErrDuplicateEmail):
-		replyError(w, 409, "duplicate_email", err.Error())
-	case err != nil:
-		serverError(w, err)
-	default:
-		s.setSession(w, s.accounts.Token(user), int(account.SessionAge.Seconds()))
-		jsonReply(w, 201, user)
-	}
-}
-
-func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	var req credentials
-	if !readJSON(w, r, &req) {
-		return
-	}
-	user, err := s.accounts.Login(r.Context(), req.Email, req.Password)
-	if errors.Is(err, account.ErrCredentials) {
-		replyError(w, 401, "invalid_credentials", err.Error())
-		return
-	}
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	s.setSession(w, s.accounts.Token(user), int(account.SessionAge.Seconds()))
-	jsonReply(w, 200, user)
 }
 
 func (s *Server) logout(w http.ResponseWriter, _ *http.Request) {

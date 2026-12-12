@@ -34,21 +34,17 @@ type Server struct {
 func New(accounts *account.Service, resumes *resume.Service, workflows *workflow.Service, renderer *render.Service, db *gorm.DB, secure bool, webDir string) http.Handler {
 	server := &Server{accounts: accounts, resumes: resumes, workflows: workflows, renderer: renderer, db: db, secure: secure, uploads: make(chan struct{}, 3)}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/auth/config", server.authConfig)
-	if accounts.EmailLoginEnabled() {
-		mux.HandleFunc("POST /api/auth/code", server.sendEmailCode)
-		mux.HandleFunc("POST /api/auth/login", server.loginWithEmailCode)
-	} else {
-		mux.HandleFunc("POST /api/auth/register", server.register)
-		mux.HandleFunc("POST /api/auth/login", server.login)
-	}
+	mux.HandleFunc("POST /api/auth/code", server.sendEmailCode)
+	mux.HandleFunc("POST /api/auth/login", server.login)
 	mux.HandleFunc("POST /api/auth/logout", server.logout)
 	mux.HandleFunc("GET /api/auth/me", server.auth(false, server.me))
-	mux.HandleFunc("POST /api/documents", server.auth(false, server.createDocument))
+	mux.HandleFunc("POST /api/documents", server.auth(false, server.upload))
 	mux.HandleFunc("GET /api/documents", server.auth(false, server.documents))
 	mux.HandleFunc("GET /api/documents/{id}", server.auth(false, server.document))
-	mux.HandleFunc("POST /api/documents/{id}/versions", server.auth(false, server.uploadVersion))
-	mux.HandleFunc("GET /api/versions/{id}/file", server.auth(false, server.file))
+	mux.HandleFunc("POST /api/documents/{id}/versions", server.auth(false, server.upload))
+	mux.HandleFunc("GET /api/versions/{id}/ocr", server.withVersion(server.pageStates))
+	mux.HandleFunc("POST /api/versions/{id}/ocr", server.withVersion(server.retryOCR))
+	mux.HandleFunc("GET /api/versions/{id}/file", server.withVersion(server.file))
 	mux.HandleFunc("POST /api/reviews/run", server.auth(false, server.start("review")))
 	mux.HandleFunc("POST /api/drafts/run", server.auth(false, server.start("revise")))
 	mux.HandleFunc("GET /api/runs/{runId}", server.auth(false, server.run))

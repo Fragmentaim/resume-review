@@ -3,9 +3,14 @@ left to right direction
 actor "求职者" as Applicant
 actor "管理员" as Admin
 actor "模型服务" as Model
+actor "飞桨 OCR" as OCR
+actor "邮件服务" as Mail
 rectangle "简历多智能体评审系统" {
-  usecase "注册 / 登录" as Login
+  usecase "邮箱验证码登录" as Login
   usecase "上传简历或新版本" as Upload
+  usecase "按页识别简历" as Parse
+  usecase "重试失败页" as Retry
+  usecase "回放执行过程" as Replay
   usecase "查看与下载版本" as Preview
   usecase "发起简历评审" as Review
   usecase "填写岗位与补充信息" as Context
@@ -20,6 +25,12 @@ rectangle "简历多智能体评审系统" {
 Applicant --> Login
 Applicant --> Upload
 Applicant --> Preview
+Applicant --> Retry
+Applicant --> Replay
+Mail --> Login
+Upload ..> Parse : <<include>>
+OCR --> Parse
+Retry ..> Parse : <<include>>
 Applicant --> Review
 Applicant --> Findings
 Applicant --> Revise

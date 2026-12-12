@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowUpRight, Check, ChevronLeft, ChevronRight, FileCheck2, FileText, LoaderCircle } from 'lucide-react'
+import { AlertCircle, Check, ChevronLeft, ChevronRight, FileCheck2, FileText, LoaderCircle } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { Status } from './types'
@@ -30,7 +30,4 @@ export function Pagination({page, total, turn}: {page: number; total: number; tu
     <span>{page} / {pages}</span>
     <button className="icon-btn" type="button" aria-label="下一页" onClick={() => turn(page + 1)} disabled={page >= pages}><ChevronRight size={17} /></button>
   </div></div>
-}
-export function OpenPDF({href}: {href: string}) {
-  return <a href={href} target="_blank" rel="noreferrer" className="btn btn-quiet"><ArrowUpRight size={16} />在新标签页打开</a>
 }

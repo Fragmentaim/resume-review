@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 import { BriefcaseBusiness, Check, ClipboardCheck, CodeXml, GraduationCap, Highlighter, LockKeyhole, Mail, MessageSquareText, PencilLine, Quote, ScanLine } from 'lucide-react'
-import { api, errorText, json } from '../api'
+import { api, errorText, json, RequestError } from '../api'
 import { Brand, Busy, ErrorNote } from '../ui'
 import type { User } from '../types'
 
@@ -160,24 +160,18 @@ function ReviewDemo() {
 }
 
 export function Auth({onUser}: {onUser: (user: User) => void}) {
-  const [mode, setMode] = useState<'email' | 'password'>()
-  const [register, setRegister] = useState(false)
   const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
   const [codeSent, setCodeSent] = useState(false)
+  const [remaining, setRemaining] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const emailMode = mode === 'email'
+
   useEffect(() => {
-    const controller = new AbortController()
-    api<{mode: 'email' | 'password'}>('/auth/config', { signal: controller.signal }).then(data => {
-      if (!controller.signal.aborted) setMode(data.mode)
-    }).catch((err: unknown) => {
-      if (!controller.signal.aborted) setError(errorText(err))
-    })
-    return () => controller.abort()
-  }, [])
+    if (!remaining) return
+    const timer = window.setTimeout(() => setRemaining(remaining - 1), 1000)
+    return () => window.clearTimeout(timer)
+  }, [remaining])
 
   async function sendCode() {
     setBusy(true)
@@ -186,57 +180,58 @@ export function Auth({onUser}: {onUser: (user: User) => void}) {
       await api<void>('/auth/code', json('POST', { email }))
       setCode('')
       setCodeSent(true)
-    } catch (err) { setError(errorText(err)) }
-    finally { setBusy(false) }
+      setRemaining(60)
+    } catch (err) {
+      if (err instanceof RequestError && (err.status === 429 || err.status === 502)) {
+        // Another tab may have sent the code earlier. A 429 does not restart its cooldown.
+        if (err.status === 502) setRemaining(60)
+        setCodeSent(true)
+      }
+      setError(errorText(err))
+    } finally { setBusy(false) }
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (!mode || busy) return
-    if (emailMode && !codeSent) {
-      await sendCode()
-      return
-    }
+    if (!codeSent) return sendCode()
     setBusy(true)
     setError('')
     try {
-      const payload = emailMode ? { email, code } : { email, password }
-      const user = await api<User>('/auth/' + (register ? 'register' : 'login'), json('POST', payload))
-      onUser(user)
+      onUser(await api<User>('/auth/login', json('POST', { email, code })))
     } catch (err) { setError(errorText(err)) }
     finally { setBusy(false) }
   }
+
   return <main className="auth-shell">
     <Brand />
     <ReviewDemo />
-    {!mode ? <section className="auth-form"><h1>登录简评</h1>
-      {error ? <><ErrorNote message={error} /><button className="btn btn-primary auth-submit" onClick={() => window.location.reload()}>重试</button></>
-        : <Busy label="正在加载登录方式" />}
-    </section> : <form className="auth-form" onSubmit={submit}>
-      <h1>{register ? '创建账号' : '登录简评'}</h1>
+    <form className="auth-form" onSubmit={submit}>
+      <h1>登录简评</h1>
       <div className="auth-fields">
         <label className="auth-field"><Mail size={18} strokeWidth={1.65} aria-hidden="true" /><span className="visually-hidden">邮箱</span>
           <input type="email" name="email" autoComplete="email" value={email} disabled={busy} onChange={event => {
             setEmail(event.target.value)
             setCodeSent(false)
+            setRemaining(0)
             setCode('')
             setError('')
           }} placeholder="邮箱地址" required />
         </label>
-        {emailMode ? codeSent && <label className="auth-field"><LockKeyhole size={18} strokeWidth={1.65} aria-hidden="true" />
+        {codeSent && <label className="auth-field"><LockKeyhole size={18} strokeWidth={1.65} aria-hidden="true" />
           <span className="visually-hidden">验证码</span>
           <input type="text" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6}
             value={code} onChange={event => setCode(event.target.value)} placeholder="6 位验证码" required />
-        </label> : <label className="auth-field"><LockKeyhole size={18} strokeWidth={1.65} aria-hidden="true" /><span className="visually-hidden">密码</span>
-          <input type="password" name="password" autoComplete={register ? 'new-password' : 'current-password'} value={password} onChange={event => setPassword(event.target.value)} minLength={register ? 8 : undefined} placeholder={register ? '密码，至少 8 个字符' : '密码'} required />
         </label>}
       </div>
       {error && <ErrorNote message={error} />}
       <button className="btn btn-primary auth-submit" type="submit" disabled={busy}>{busy ? <Busy label="正在提交" />
-        : emailMode && !codeSent ? '获取验证码' : register ? '注册' : '登录'}</button>
-      {emailMode ? codeSent && <p className="auth-switch"><span role="status">验证码已发送，请查收邮箱。</span>
-        <button className="text-button" type="button" disabled={busy} onClick={() => void sendCode()}>重新发送</button>
-      </p> : <p className="auth-switch">{register ? '已有账号？' : '还没有账号？'} <button className="text-button" type="button" disabled={busy} onClick={() => { setRegister(!register); setError(''); setPassword('') }}>{register ? '去登录' : '立即注册'}</button></p>}
-    </form>}
+        : codeSent ? '登录' : '获取验证码'}</button>
+      <p className="auth-switch">{codeSent ? <>
+        <span role="status">验证码 5 分钟内有效。</span>
+        <button className="text-button" type="button" disabled={busy || remaining > 0} onClick={() => void sendCode()}>
+          {remaining > 0 ? remaining + ' 秒后重发' : '重新发送'}
+        </button>
+      </> : '首次验证邮箱后自动创建账号'}</p>
+    </form>
   </main>
 }

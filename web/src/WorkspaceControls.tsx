@@ -1,9 +1,11 @@
-import { Check, FileUp, ScanLine } from 'lucide-react'
+import { Check, CircleCheck, FileUp, RotateCcw, ScanLine } from 'lucide-react'
 import { useEffect, useRef } from 'react'
+import { Busy } from './ui'
 import { vlabel, type Version } from './types'
 
 type Props = {
   versions: Version[]; current: Version;
+  parsing: boolean; failedPages: number[]; retrying: boolean; onRetry: () => void;
   hasAnnotations: boolean; showAnnotations: boolean;
   onVersion: (id: string) => void; onUpload: () => void;
   onToggleAnnotations: () => void;
@@ -47,10 +49,12 @@ function VersionBranch({node, selected, onVersion}: {
 }
 
 export function WorkspaceControls({
-  versions, current, hasAnnotations, showAnnotations, onVersion, onUpload, onToggleAnnotations,
+  versions, current, parsing, failedPages, retrying, onRetry, hasAnnotations, showAnnotations, onVersion, onUpload, onToggleAnnotations,
 }: Props) {
   const tree = useRef<HTMLUListElement>(null)
   const roots = buildVersionTree(versions)
+  const pages = current.pages ?? []
+  const complete = pages.filter(page => page.ocrStatus === 'succeeded').length
   useEffect(() => {
     const list = tree.current
     const row = list?.querySelector('[aria-current="true"]')
@@ -68,6 +72,13 @@ export function WorkspaceControls({
     <ul className="version-tree" ref={tree} aria-label="版本关系" role="list">
       {roots.map(node => <VersionBranch key={node.version.id} node={node} selected={current.id} onVersion={onVersion} />)}
     </ul>
+    <div className="page-progress" role="status">
+      {failedPages.length > 0 ?
+        <><span className="trace-error">第 {failedPages.join('、')} 页解析失败</span>
+          <button className="btn btn-quiet" type="button" disabled={retrying} onClick={onRetry}><RotateCcw size={14} />重试失败页</button></>
+        : parsing ? <Busy label={'正在识别简历 · ' + complete + ' / ' + pages.length + ' 页'} />
+        : <span><CircleCheck size={15} />已解析 {complete} 页</span>}
     {hasAnnotations && <button className="btn btn-quiet mark-switch" type="button" aria-pressed={showAnnotations} onClick={onToggleAnnotations}><ScanLine size={16} aria-hidden="true" />标注</button>}
+    </div>
   </section>
 }
