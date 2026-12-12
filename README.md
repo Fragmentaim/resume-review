@@ -1,22 +1,33 @@
 # 简评 · 简历多智能体评审系统
 
-上传 PDF 后，用户可以看简历预览、提交可选的岗位 JD 或背景信息、实时接收评审意见，并查看原版、AI 改稿和复评分数。每份简历独立保留版本历史。管理员可以启停用户账号，按模型、角色和状态查看调用记录。
+上传简历文件后，用户可以看简历预览、提交可选的岗位 JD 或背景信息、实时接收评审意见，并查看原版、AI 改稿和复评分数。每份简历独立保留版本历史。管理员可以启停用户账号，按模型、角色和状态查看调用记录。
 
 ## 运行
 
-需要 Docker 和 Docker Compose。先复制 `.env.example` 为 `.env`，写入长度至少为 32 的随机 `SESSION_SECRET`、自设的管理员密码和 `MODEL_API_KEY`。不配置密钥时，可把 `MODEL_MODE` 改为 `fixture`，用 [合成样例简历](testdata/sample.pdf) 演示交互。该模式运行固定样例结果，改稿只适用于仓库中的合成样例。
+安装 Docker 和 Docker Compose。复制 `.env.example` 为 `.env`，按下面的表配置。服务启动时创建表，使用单实例部署。
+
+| 配置 | 用途 |
+| --- | --- |
+| `SESSION_SECRET` | 至少 32 个字符的随机密钥，用来签名会话和计算验证码摘要 |
+| `EMAIL_ADMIN_EMAIL` | 唯一管理员邮箱。和普通用户一样，首次验证后创建账号 |
+| `SMTP_ADDR`、`SMTP_EMAIL`、`SMTP_PASSWORD` | 隐式 TLS 邮件服务器、发件邮箱、SMTP 授权码。两种模型模式都需要邮件服务 |
+| `MODEL_MODE=live` | 需要 `MODEL_API_KEY` 和飞桨 AI Studio 的 `PADDLEOCR_ACCESS_TOKEN`。上传即按页向飞桨提交 PNG，发起评审或改稿后向模型发送页图、段落及补充信息 |
+| `MODEL_MODE=fixture` | 用[合成样例](testdata/sample.pdf)验证交互。OCR 和模型输出均为固定演示数据，不调用外部 AI 服务 |
+| `WORKERS` | 分别启动相同数量的 OCR 和评审工作线程，范围 1–8 |
 
 ```sh
 docker compose up --build
 ```
 
-打开 <http://127.0.0.1:8080>。普通用户可以注册。管理员用 `ADMIN_EMAIL`、`ADMIN_PASSWORD` 登录，服务首次启动时创建该账号。PG 数据和简历文件各自保存在 Compose 卷中。远程部署时通过 HTTPS 反向代理提供访问，并将 `COOKIE_SECURE` 设为 `true`。代理需支持长连接，关闭对 SSE 响应的缓冲。
+打开 <http://127.0.0.1:8080>，输入邮箱并获取 6 位验证码。每个邮箱 60 秒可以发一次，验证码 5 分钟有效，连续输错 5 次后失效。发信失败会显示错误，冷却结束后自行重发。
 
-设置 `AUTH_MODE=email` 后，管理员和普通用户统一用邮箱验证码登录。首次验证自动创建账号，已有邮箱继续使用原账号。只有 `EMAIL_ADMIN_EMAIL` 指定的邮箱拥有管理员权限，此模式会要求密码会话重新登录。配置 `SMTP_ADDR`（例如 `smtp.qq.com:465`）、`SMTP_EMAIL` 和 `SMTP_PASSWORD`，发信使用隐式 TLS。
+数据库和简历文件各自保存在 Compose 卷中。旧开发库如有 `users.password_hash`，切换前先备份，再执行一次 [drop-password.sql](scripts/drop-password.sql)。脚本会删除密码摘要。新库不需要执行。历史 PDF 页在启用在线模式后也会进入 OCR 队列。演示数据和真实数据请使用独立数据库及存储目录。
+
+远程部署时使用 HTTPS，设置 `COOKIE_SECURE=true`，关闭反向代理对 SSE 的响应缓冲。密钥只写入服务端环境。
 
 ### 本地开发
 
-需要 Go 1.25、Node.js 22、PostgreSQL 16、Poppler 的 `pdfinfo` 和 `pdftoppm`，以及 Chrome、Edge 或 Chromium。将 `DATABASE_URL` 改成当前 PostgreSQL 连接串。Chromium 不在默认位置时，设置 `CHROME_PATH`。
+需要 Go 1.25、Node.js 22、PostgreSQL 16、Poppler 的 `pdfinfo` 和 `pdftoppm`、LibreOffice 的 `soffice`，以及 Chrome、Edge 或 Chromium。将 `DATABASE_URL` 改成当前 PostgreSQL 连接串。Chromium 不在默认位置时，设置 `CHROME_PATH`。
 
 ```sh
 npm --prefix web ci
@@ -24,13 +35,13 @@ npm --prefix web run build
 go run ./cmd/server
 ```
 
-开发前端时可另开一个终端运行 `npm --prefix web run dev`，使用 Vite 地址访问；它会将 `/api` 转发到 `127.0.0.1:8080`。
+开发前端时可另开一个终端运行 `npm --prefix web run dev`，使用 Vite 地址访问。它会将 `/api` 转发到 `127.0.0.1:8080`。
 
 ### GitHub Actions 发布
 
 PR 运行 Go 检查和前端构建。`main` 更新后，Actions 将 Linux amd64 应用镜像按提交 SHA 发布到 GitHub Container Registry，再用镜像 digest 部署。首次部署从同一仓库拉取同步的官方 PostgreSQL 16 镜像。
 
-Chromium、Poppler 和字体放在按 Dockerfile 内容标识的运行时镜像里。发布时固定 Go 二进制和前端产物所在镜像层的文件时间戳。服务器按层摘要复用已有内容，应用产物内容变化时才需要下载对应的新层。修改 Dockerfile 会生成新的运行时镜像。
+Chromium、Poppler、LibreOffice 和字体放在按 Dockerfile 内容标识的运行时镜像里。发布时固定 Go 二进制和前端产物所在镜像层的文件时间戳。服务器按层摘要复用已有内容，应用产物内容变化时才需要下载对应的新层。修改 Dockerfile 会生成新的运行时镜像。
 
 在 Linux 服务器上安装 Docker、Compose 和 curl。在 SSH 部署用户的家目录下建立 `~/resume-review/.env`，按 `.env.example` 设置运行参数和密钥。小内存机器可设 `WORKERS=1`。
 
@@ -40,26 +51,24 @@ Deploy 步骤记录提交、镜像 digest 和 HTTP 验证结果。新应用启�
 
 ## 评审与改稿
 
-- Go 保存 PDF，并用 Poppler 生成复用的页图。排版和内容智能体并行评审；补充信息非空时岗位智能体判定是否包含可核对的要求。每个角色在 Eino 中持有独立的模型对话和工具，绑定仓库里的 [排版](skills/layout/SKILL.md)、[内容](skills/content/SKILL.md) 或 [岗位](skills/job/SKILL.md) Skill。
-- 智能体通过工具提交结构化意见。Go 验证并保存后，通过 AG-UI 事件和 SSE 推到浏览器；浏览器可按事件编号继续接收。排版和内容各 10 分，逐条扣分后最低为 0 分；岗位匹配的硬门槛单列。
-- 改稿智能体使用临时工作区编写 HTML/CSS。Chromium 生成 PDF，实际页图回到智能体用于检查。最多渲染五次。编辑回合用尽时，单独请求模型从已渲染的候选中做最终选择。选定结果保存为新版本，可下载或使用相同上下文复评。
-- 默认模型为 `MiniMax-M3.1-Flash`，使用低推理强度来缩短页图审阅和工具交互的等待时间。可用 `MODEL_LAYOUT`、`MODEL_CONTENT`、`MODEL_JOB`、`MODEL_REVISION` 分别覆盖模型；这些角色配置需要支持图像和工具调用。
+1. 支持 PDF、DOC/DOCX、XLS/XLSX、PPT/PPTX、JPG/JPEG 和 PNG。上限 10 MB、20 页。保留原件，Office 文档由 LibreOffice 生成 PDF，再由 Poppler 渲染页图。字体和纸张设置可能影响分页。图片直接解码为 PNG。
+2. 页面预览可用后即可填写 JD、提交评审。后台运行 [PaddleOCR-VL-1.8](https://ai.baidu.com/ai-doc/AISTUDIO/Qmx70b92q)，按版本和页码保存段落及四边形，复评复用。失败时可单独重试失败页，已经失败的评审需重新发起。
+3. 排版和内容并行评审，填写补充信息时再启动岗位核对。各角色看到同一批页图与编号索引。工具通过 `blockIds` 关联原文，点击评审卡片可逐处定位。排版和内容各 10 分，岗位匹配按要求权重计分，硬门槛单列。
+4. 展开“执行过程”查看角色进度、每轮模型公开回复、工具名称、参数摘要、结果和耗时。选择历史任务后可以播放、暂停和拖动进度。回放只读取保存的事件。
+5. 改稿通过工作区工具编写 HTML/CSS，由 Chromium 生成 PDF，模型查看渲染页图，最多试排 5 次。选定结果保存为新版本，可下载、对比或用相同条件复评。
+
+默认使用 `MiniMax-M3.1-Flash`。可用 `MODEL_LAYOUT`、`MODEL_CONTENT`、`MODEL_JOB`、`MODEL_REVISION` 分别覆盖支持图像与工具调用的模型。完整提示词及组合顺序见 [skills](skills/README.md)。
 
 [接口、数据模型与职责](docs/architecture.md) · [UML 用例图、类图和顺序图](docs/uml/)
 
 ## 验证
 
+设置 `TEST_DATABASE_URL` 指向单独的 PostgreSQL 测试库后运行以下命令。数据库测试在独立临时 schema 内执行。未配置连接时将跳过这部分测试。
+
 ```sh
-go test ./...
+go test -race ./...
 go vet ./...
 npm --prefix web run build
 ```
 
-准备 Python 3.12 和 `requests`、`playwright`，再用已有 Chrome 配置 `CHROME_PATH`（或运行 `python -m playwright install chromium`）。将管理员密码设置到当前终端的 `SMOKE_ADMIN_PASSWORD`，然后对测试实例运行以下两条命令。脚本会创建合成简历和测试账号。
-
-```sh
-python testdata/smoke.py --base http://127.0.0.1:8080
-python testdata/browser_smoke.py --base http://127.0.0.1:8080
-```
-
-用真实模型验收时，为 `smoke.py` 加 `--live`，它会使用仓库里的合成样例，检查真实模型输出、渲染、下载和复评。耗时会随网关和回合数变化。
+[本地端到端测试](testdata/README.md)覆盖邮件验证码、上传、流式评审与回放、改稿、复评、访问权限及手机布局。

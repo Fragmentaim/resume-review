@@ -11,6 +11,21 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// Activity is the user-visible part of a model reply or tool invocation.
+// The model's private reasoning, page images and draft sources never belong here.
+type Activity struct {
+	Agent      string         `json:"agent"`
+	Kind       string         `json:"kind"`
+	Text       string         `json:"text,omitempty"`
+	Model      string         `json:"model,omitempty"`
+	Tool       string         `json:"tool,omitempty"`
+	CallID     string         `json:"callId,omitempty"`
+	Arguments  map[string]any `json:"arguments,omitempty"`
+	Result     map[string]any `json:"result,omitempty"`
+	Error      string         `json:"error,omitempty"`
+	DurationMS int64          `json:"durationMs,omitempty"`
+}
+
 type event map[string]any
 
 type listeners struct {

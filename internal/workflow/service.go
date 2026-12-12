@@ -24,6 +24,7 @@ type Service struct {
 	resumes  *resume.Service
 	renderer *render.Service
 	engine   Engine
+	parser   PageParser
 	events   listeners
 	wake     chan struct{}
 	workers  sync.WaitGroup
@@ -34,8 +35,12 @@ type Snapshot struct {
 	Findings []postgres.ReviewFinding `json:"findings"`
 }
 
-func New(db *gorm.DB, resumes *resume.Service, renderer *render.Service, engine Engine) *Service {
-	return &Service{db: db, resumes: resumes, renderer: renderer, engine: engine, events: listeners{subscriptions: make(map[string]map[chan struct{}]struct{})}, wake: make(chan struct{}, 1)}
+func New(db *gorm.DB, resumes *resume.Service, renderer *render.Service, engine Engine, parser PageParser) *Service {
+	return &Service{
+		db: db, resumes: resumes, renderer: renderer, engine: engine, parser: parser,
+		events: listeners{subscriptions: make(map[string]map[chan struct{}]struct{})},
+		wake:   make(chan struct{}, 1),
+	}
 }
 
 func (s *Service) Submit(ctx context.Context, run postgres.WorkflowRun, documentID string) error {
@@ -115,7 +120,12 @@ func (s *Service) Start(ctx context.Context, workers int) error {
 		Updates(map[string]any{"status": "failed", "error_code": "interrupted", "error_message": "服务在调用完成前已重启"}).Error; err != nil {
 		return err
 	}
+	// This service owns both queues. Resume previously submitted OCR jobs by ID.
+	if err := s.db.WithContext(ctx).Model(&postgres.ResumePage{}).Where("ocr_status = 'running'").Update("ocr_status", "queued").Error; err != nil {
+		return err
+	}
 	for range workers {
+		s.workers.Go(func() { s.ocrWorker(ctx) })
 		s.workers.Go(func() { s.worker(ctx) })
 	}
 	return nil
@@ -148,7 +158,11 @@ func (s *Service) worker(ctx context.Context) {
 func (s *Service) claim(ctx context.Context) (postgres.WorkflowRun, error) {
 	var run postgres.WorkflowRun
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).Where("status = ?", "queued").Order("created_at, id").Take(&run).Error
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Where("status = ?", "queued").
+			Where(`NOT EXISTS (SELECT 1 FROM resume_pages
+				WHERE version_id = workflow_runs.version_id AND ocr_status IN ('queued', 'running'))`).
+			Order("created_at, id").Take(&run).Error
 		if err != nil {
 			return err
 		}
@@ -164,12 +178,16 @@ func (s *Service) execute(parent context.Context, run postgres.WorkflowRun) {
 	ctx, cancel := context.WithTimeout(parent, 8*time.Minute)
 	defer cancel()
 	version, err := s.resumes.WithPages(ctx, run.VersionID)
+	var input Input
+	if err == nil {
+		input, err = s.prepare(run, version)
+	}
 	if err == nil {
 		switch run.Kind {
 		case "review":
-			err = s.review(ctx, run, version)
+			err = s.review(ctx, run, input)
 		case "revise":
-			err = s.revise(ctx, run, version)
+			err = s.revise(ctx, run, input)
 		default:
 			err = fmt.Errorf("invalid workflow kind %q", run.Kind)
 		}
@@ -195,19 +213,7 @@ func (s *Service) execute(parent context.Context, run postgres.WorkflowRun) {
 	}
 }
 
-func (s *Service) review(ctx context.Context, run postgres.WorkflowRun, version postgres.ResumeVersion) error {
-	input, err := s.prepare(run, version)
-	if err != nil {
-		return err
-	}
-	pages := make([]render.Page, 0, len(version.Pages))
-	for _, page := range version.Pages {
-		pages = append(pages, render.Page{No: page.PageNo, Width: page.Width, Height: page.Height})
-	}
-	input.TextBlocks, err = s.renderer.TextBlocks(ctx, version.PDFKey, pages)
-	if err != nil {
-		slog.Warn("简历文字坐标提取失败，继续使用页图评审", "runId", run.ID, "error", err)
-	}
+func (s *Service) review(ctx context.Context, run postgres.WorkflowRun, input Input) error {
 	roles := []string{Layout, Content}
 	if run.ReviewContext != "" {
 		roles = append(roles, Job)
@@ -220,7 +226,7 @@ func (s *Service) review(ctx context.Context, run postgres.WorkflowRun, version 
 				return
 			}
 			submit := func(toolCtx context.Context, finding Finding) error {
-				return s.addFinding(toolCtx, run.ID, role, len(version.Pages), finding)
+				return s.addFinding(toolCtx, run.ID, role, finding)
 			}
 			err := s.engine.Review(ctx, role, input, submit)
 			if err == nil {
@@ -250,11 +256,11 @@ func (s *Service) review(ctx context.Context, run postgres.WorkflowRun, version 
 	}
 	return s.change(ctx, run.ID, func(tx *gorm.DB, stored *postgres.WorkflowRun) error {
 		stored.Scores = data
-		return complete(tx, stored, version.DocumentID, event{"scores": scores})
+		return complete(tx, stored, input.Version.DocumentID, event{"scores": scores})
 	})
 }
 
-func (s *Service) revise(ctx context.Context, run postgres.WorkflowRun, version postgres.ResumeVersion) error {
+func (s *Service) revise(ctx context.Context, run postgres.WorkflowRun, input Input) error {
 	if run.SourceReviewRunID == nil {
 		return ErrSource
 	}
@@ -263,10 +269,6 @@ func (s *Service) revise(ctx context.Context, run postgres.WorkflowRun, version 
 		return err
 	}
 	if err := s.step(ctx, run.ID, Revision, true); err != nil {
-		return err
-	}
-	input, err := s.prepare(run, version)
-	if err != nil {
 		return err
 	}
 	input.ReviewContext = source.ReviewContext
@@ -279,7 +281,7 @@ func (s *Service) revise(ctx context.Context, run postgres.WorkflowRun, version 
 		return err
 	}
 	err = s.change(ctx, run.ID, func(tx *gorm.DB, stored *postgres.WorkflowRun) error {
-		created, err := s.resumes.AppendVersion(tx, version, asset, "ai", &run.ID)
+		created, err := s.resumes.AppendVersion(tx, input.Version, asset, "ai", &run.ID)
 		if err != nil {
 			return err
 		}
@@ -287,7 +289,7 @@ func (s *Service) revise(ctx context.Context, run postgres.WorkflowRun, version 
 		if err := appendEvent(tx, stored, event{"type": "STEP_FINISHED", "stepName": Revision}); err != nil {
 			return err
 		}
-		return complete(tx, stored, version.DocumentID, event{"versionId": created.ID, "versionNo": created.VersionNo})
+		return complete(tx, stored, input.Version.DocumentID, event{"versionId": created.ID, "versionNo": created.VersionNo})
 	})
 	if err != nil {
 		s.renderer.Discard(asset)
@@ -296,12 +298,26 @@ func (s *Service) revise(ctx context.Context, run postgres.WorkflowRun, version 
 }
 
 func (s *Service) prepare(run postgres.WorkflowRun, version postgres.ResumeVersion) (Input, error) {
-	keys := make([]string, 0, len(version.Pages))
-	for _, page := range version.Pages {
-		keys = append(keys, page.ImageKey)
+	input := Input{RunID: run.ID, Version: version, ReviewContext: run.ReviewContext, Paragraphs: make(map[string]Paragraph)}
+	input.Report = func(ctx context.Context, activity Activity) error {
+		return s.Emit(ctx, run.ID, event{"type": "CUSTOM", "name": "resume.activity", "value": activity})
 	}
+	keys := make([]string, 0, len(version.Pages))
+	var index strings.Builder
+	for _, page := range version.Pages {
+		if page.OCRStatus != "succeeded" {
+			return Input{}, failedPage(page.PageNo)
+		}
+		keys = append(keys, page.ImageKey)
+		for _, block := range page.OCRBlocks {
+			fmt.Fprintf(&index, "%s [%s] %s\n", block.ID, block.Label, strings.Join(strings.Fields(block.Text), " "))
+			input.Paragraphs[block.ID] = Paragraph{Location: Location{BlockID: block.ID, PageNo: page.PageNo, Quad: block.Quad}, Text: block.Text}
+		}
+	}
+	input.Index = index.String()
 	images, err := s.renderer.ModelImages(keys)
-	return Input{RunID: run.ID, Version: version, ReviewContext: run.ReviewContext, Images: images}, err
+	input.Images = images
+	return input, err
 }
 
 func (s *Service) step(ctx context.Context, id, role string, start bool) error {
@@ -312,16 +328,10 @@ func (s *Service) step(ctx context.Context, id, role string, start bool) error {
 	return s.Emit(ctx, id, event{"type": typ, "stepName": role})
 }
 
-func (s *Service) addFinding(ctx context.Context, id, role string, pages int, finding Finding) error {
-	if err := finding.Validate(role, pages); err != nil {
-		return err
-	}
+func (s *Service) addFinding(ctx context.Context, id, role string, finding Finding) error {
 	data, err := json.Marshal(finding)
 	if err != nil {
 		return err
-	}
-	if len(data) > 20_000 {
-		return errors.New("单条意见太长，请精简")
 	}
 	row := postgres.ReviewFinding{ID: uuid.NewString(), RunID: id, Agent: role, DeductPoints: finding.DeductPoints, Payload: data}
 	return s.change(ctx, id, func(tx *gorm.DB, run *postgres.WorkflowRun) error {

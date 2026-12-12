@@ -25,7 +25,7 @@ export function Home() {
     </div>
     {error && <div className="retry-line"><ErrorNote message={error} /><button className="btn btn-quiet" onClick={load}>重试</button></div>}
     {!docs && !error && <div className="panel loading-panel"><Busy label="正在加载简历" /></div>}
-    {docs?.length === 0 && <div className="panel home-empty"><Blank title="上传第一份简历">添加 PDF 后即可开始评审。</Blank></div>}
+    {docs?.length === 0 && <div className="panel home-empty"><Blank title="上传第一份简历">添加文档或图片后即可开始评审。</Blank></div>}
     {!!docs?.length && <div className="doc-grid">
       {docs.map(doc => <Link key={doc.id} className="doc-card" to={'/documents/' + doc.id}>
         <div className="doc-cover"><img src={fileURL(doc.latestVersionId, 1)} alt="" loading="lazy" decoding="async" /></div>

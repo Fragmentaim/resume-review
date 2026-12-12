@@ -9,7 +9,7 @@ import { Busy, ErrorNote } from '../ui'
 import { Upload } from '../Upload'
 import { useRun } from '../useRun'
 import { WorkspaceControls } from '../WorkspaceControls'
-import { isRunning, reviewRoles, type Detail, type ReviewFilter, type Run, type Snapshot, type Version } from '../types'
+import { isRunning, reviewRoles, type Detail, type Page, type ReviewFilter, type Run, type Snapshot, type Version } from '../types'
 
 export function Workspace() {
   const { id } = useParams<{id: string}>()
@@ -24,19 +24,22 @@ function WorkspaceDocument({id}: {id: string}) {
   const [selected, setSelected] = useState('')
   const [filter, setFilter] = useState<ReviewFilter>('all')
   const [upload, setUpload] = useState(false)
+  const [retrying, setRetrying] = useState(false)
   const [fault, setFault] = useState('')
   const [message, setMessage] = useState('')
   const [comparing, setComparing] = useState(false)
   const [showAnnotations, setShowAnnotations] = useState(true)
   const [context, setContext] = useState('')
   const [contextTouched, setContextTouched] = useState(false)
-  const newID = useRef('')
   const documentPane = useRef<HTMLDivElement>(null)
   const currentVersion = detail?.versions.find(item => item.id === query.get('v')) ?? detail?.versions[0]
   const runList = [...(localRun && !detail?.runs.some(item => item.id === localRun.id) ? [localRun] : []), ...(detail?.runs ?? [])]
-  const runs = runList.filter(item => item.versionId === currentVersion?.id)
-  const chosenRun = runs.find(item => item.id === selectedRun) ?? runs.find(item => isRunning(item.status)) ?? runs.find(item => item.kind === 'review')
-  const sourceDraft = runList.find(item => item.kind === 'revise' && item.resultVersionId === currentVersion?.id)
+  const runs = runList.filter(item => item.versionId === currentVersion?.id || item.id === currentVersion?.generatedByRunId)
+  const pages = currentVersion?.pages ?? []
+  const parsing = pages.some(page => isRunning(page.ocrStatus))
+  const failedPages = pages.filter(page => page.ocrStatus === 'failed').map(page => page.pageNo)
+  const chosenRun = runs.find(item => item.id === selectedRun) ?? runs.find(item => isRunning(item.status)) ?? runs.find(item => item.kind === 'review') ?? runs[0]
+  const sourceDraft = runs.find(item => item.id === currentVersion?.generatedByRunId)
   const parent = detail?.versions.find(item => item.id === currentVersion?.parentVersionId)
   const baseline = runList.find(item => item.id === sourceDraft?.sourceReviewRunId)
     ?? runList.find(item => item.versionId === parent?.id && item.kind === 'review' && item.status === 'succeeded')
@@ -48,14 +51,36 @@ function WorkspaceDocument({id}: {id: string}) {
       return data
     }).catch((err: unknown) => {
       if (!signal?.aborted) setFault(errorText(err))
-      throw err
     })
   }
   useEffect(() => {
     const controller = new AbortController()
-    void refresh(controller.signal).catch(() => {})
+    void refresh(controller.signal)
     return () => controller.abort()
   }, [id])
+  async function updatePages(versionId: string, method: 'GET' | 'POST', signal?: AbortSignal) {
+    try {
+      const pages = await api<Page[]>('/versions/' + versionId + '/ocr', { method, signal })
+      if (!signal?.aborted) setDetail(old => old && {
+        ...old, versions: old.versions.map(item => item.id === versionId ? { ...item, pages } : item),
+      })
+    } catch (err) {
+      if (!signal?.aborted) setFault(errorText(err))
+    }
+  }
+  useEffect(() => {
+    if (!parsing || !currentVersion || retrying) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => void updatePages(currentVersion.id, 'GET', controller.signal), 1800)
+    return () => { window.clearTimeout(timer); controller.abort() }
+  }, [currentVersion, parsing, retrying])
+  async function retryOCR() {
+    if (!currentVersion) return
+    setRetrying(true)
+    setFault('')
+    await updatePages(currentVersion.id, 'POST')
+    setRetrying(false)
+  }
   function scrollToPreviewStart() {
     const pane = documentPane.current
     if (!pane) return
@@ -74,14 +99,16 @@ function WorkspaceDocument({id}: {id: string}) {
   }
   function settled(snapshot: Snapshot) {
     const autoCompare = snapshot.kind === 'revise' && snapshot.status === 'succeeded' && snapshot.resultVersionId
-    void refresh().then(() => {
+    void refresh().then(data => {
+      if (!data) return
+      setLocalRun(undefined)
       if (autoCompare) setVersion(autoCompare, true)
-    }).catch(() => {})
+    })
   }
-  const progress = useRun(chosenRun, id, chosenRun?.id === newID.current, settled)
-  const snapshot = progress.snapshot?.id === chosenRun?.id ? progress.snapshot : undefined
+  const progress = useRun(chosenRun, id, chosenRun === localRun, settled)
+  const snapshot = progress.snapshot
   const run = snapshot ?? chosenRun
-  const defaultContext = runs.find(item => item.kind === 'review')?.reviewContext ?? contextFromBaseline
+  const defaultContext = chosenRun?.reviewContext ?? contextFromBaseline
   const chosenContext = contextTouched ? context : defaultContext
   const findings = snapshot?.findings ?? []
   const annotations = annotationsFor(findings)
@@ -104,7 +131,6 @@ function WorkspaceDocument({id}: {id: string}) {
         reviewContext: (override ?? chosenContext).trim(), createdAt: new Date().toISOString(),
         sourceReviewRunId: kind === 'revise' ? run?.id : undefined,
       }
-      newID.current = uuid
       setLocalRun(record)
       setSelectedRun(uuid)
       setSelected('')
@@ -114,6 +140,7 @@ function WorkspaceDocument({id}: {id: string}) {
 
   function selectRun(runId: string) {
     setSelectedRun(runId)
+    setContextTouched(false)
     setSelected('')
     setFilter('all')
   }
@@ -143,7 +170,7 @@ function WorkspaceDocument({id}: {id: string}) {
   }
   if (!detail || !currentVersion) return <main className="shell workspace">
     <div className="workspace-loading-nav"><Link className="btn workspace-back" to="/"><ArrowLeft size={20} aria-hidden="true" />返回我的简历</Link></div>
-    <div className="panel loading-panel">{fault ? <><ErrorNote message={fault} /><button className="btn btn-quiet" onClick={() => void refresh().catch(() => {})}>重试</button></> : <Busy label="正在加载简历" />}</div>
+    <div className="panel loading-panel">{fault ? <><ErrorNote message={fault} /><button className="btn btn-quiet" onClick={() => void refresh()}>重试</button></> : <Busy label="正在加载简历" />}</div>
   </main>
   const comparison = !!(parent && comparing)
   return <main className="shell workspace">
@@ -169,20 +196,21 @@ function WorkspaceDocument({id}: {id: string}) {
             <a href="#review-controls" className="btn btn-quiet mobile-review"><Sparkles size={16} />评审</a>
           </div>
           <h1>{detail.title}</h1>
-          {fault && <ErrorNote message={fault} />}
+          {fault && <div className="retry-line"><ErrorNote message={fault} /><button className="btn btn-quiet" onClick={() => void refresh()}>刷新</button></div>}
         </header>
         <WorkspaceControls versions={detail.versions} current={currentVersion}
           hasAnnotations={!comparison && annotations.length > 0}
           showAnnotations={showAnnotations} onToggleAnnotations={() => setShowAnnotations(value => !value)}
           onVersion={setVersion} onUpload={() => setUpload(true)}
+          failedPages={failedPages} parsing={parsing} onRetry={retryOCR} retrying={retrying}
         />
-        <ReviewPanel run={run} snapshot={snapshot} stages={progress.stages} renders={progress.renders} connection={progress.connection} fault={progress.fault} message={message}
+        <ReviewPanel run={run} events={progress.events} parsing={parsing} blocked={failedPages.length > 0} snapshot={snapshot} stages={progress.stages} renders={progress.renders} connection={progress.connection} fault={progress.fault} message={message}
           runs={runs} selectRun={selectRun} context={chosenContext} setContext={value => {setContextTouched(true); setContext(value)}}
           startReview={() => void start('review')} startDraft={() => void start('revise')} reconnect={progress.reconnect}
           selected={selected} locate={locate} clearLocation={() => setSelected('')} filter={filter} setFilter={changeFilter}
           canDraft={run?.kind === 'review' && run.status === 'succeeded'}
           compare={comparison && baseline ? { baseline: baseline.scores, score: comparisonScore,
-            action: !comparisonScore && <button className="btn btn-subtle draft-action" disabled={isRunning(run?.status)} onClick={() => void start('review', contextFromBaseline)}>按原条件复评</button> } : undefined}
+            action: !comparisonScore && <button className="btn btn-subtle draft-action" disabled={isRunning(run?.status) || failedPages.length > 0} onClick={() => void start('review', contextFromBaseline)}>按原条件复评</button> } : undefined}
         />
       </aside>
     </div>
@@ -191,7 +219,7 @@ function WorkspaceDocument({id}: {id: string}) {
       setUpload(false)
       setDetail(old => old ? { ...old, versions: [version, ...old.versions] } : old)
       setVersion(version.id)
-      void refresh().catch(() => {})
+      void refresh()
     }} />}
   </main>
 }

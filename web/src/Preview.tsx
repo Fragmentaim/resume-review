@@ -7,8 +7,10 @@ import { Blank } from './ui'
 import { roleLabel, vlabel, type Box, type Page, type ReviewFilter, type ReviewRole, type Version } from './types'
 
 function DownloadResume({version, showVersion}: {version: Version; showVersion: boolean}) {
-  return <a className="btn btn-quiet document-download" aria-label={'下载 ' + vlabel(version) + ' PDF'} href={fileURL(version.id, undefined, true)}>
-    <Download size={16} aria-hidden="true" />{showVersion ? '下载 ' + vlabel(version) : '下载'}
+  const original = version.source === 'upload'
+  return <a className="btn btn-quiet document-download" title={version.originalName}
+    aria-label={'下载 ' + vlabel(version) + (original ? ' 原件' : ' PDF')} href={fileURL(version.id, undefined, original ? 'original' : 'pdf')}>
+    <Download size={16} aria-hidden="true" />{showVersion ? '下载 ' + vlabel(version) : original ? '下载原件' : '下载 PDF'}
   </a>
 }
 
@@ -37,7 +39,7 @@ function PageImage({version, page, id, eager, children}: {
 }) {
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
-  const url = fileURL(version.id, page.pageNo)
+  const url = fileURL(version.id, page.pageNo) + (page.ocrStatus === 'succeeded' ? '&parsed=1' : '')
   return <div id={id} className="paper" style={{ aspectRatio: page.width + '/' + page.height }}>
     {failed ? <Blank title="预览暂不可用" action={<button type="button" className="btn btn-quiet" onClick={() => {
       setFailed(false)
@@ -111,13 +113,12 @@ export function Preview({version, selected, annotations, onSelect}: {
       id={'resume-page-' + page.pageNo} eager={index === 0}>
       {groups.get(page.pageNo)?.map(({frame, marks}) => {
         const chosen = marks.find(mark => mark.id === selected)
-        const narrowed = chosen && chosen.id !== frame.id
         const previewed = openGroup?.frame.id === frame.id
         const findingCount = new Set(marks.map(mark => mark.findingId)).size
         return <Fragment key={frame.id}>
           <button type="button" id={'annotation-' + frame.id}
             className={'annotation mark-' + (chosen ?? frame).style + (chosen ? ' selected' : '') +
-              (narrowed ? ' narrowed' : '') + (previewed ? ' previewed' : '')}
+              (previewed ? ' previewed' : '')}
             style={boxStyle(frame.box)}
             aria-label={findingCount > 1 ? '此处有 ' + findingCount + ' 条评审意见' : '定位意见：' + frame.text}
             aria-describedby={previewed ? tooltipId : undefined}
@@ -144,7 +145,7 @@ export function Preview({version, selected, annotations, onSelect}: {
                 show(frame, event.currentTarget, true)
               }
             }}>
-            {narrowed && <span className="annotation-highlight" aria-hidden="true" style={boxStyle(relativeBox(frame.box, chosen.box))} />}
+            <Outline frame={frame.box} mark={chosen ?? frame} />
           </button>
           {marks.slice(1).map(mark => <span key={mark.id} id={'annotation-' + mark.id} className="annotation-target"
             style={boxStyle(mark.box)} aria-hidden="true" />)}
@@ -159,11 +160,13 @@ function boxStyle(box: Box) {
   return {left: box.x * 100 + '%', top: box.y * 100 + '%', width: box.width * 100 + '%', height: box.height * 100 + '%'}
 }
 
-function relativeBox(outer: Box, inner: Box): Box {
-  return {
-    x: (inner.x - outer.x) / outer.width, y: (inner.y - outer.y) / outer.height,
-    width: inner.width / outer.width, height: inner.height / outer.height,
-  }
+function Outline({frame, mark}: {frame: Box; mark: Annotation}) {
+  const {x, y, width, height} = mark.box
+  const vertices = mark.quad ?? [[x, y], [x + width, y], [x + width, y + height], [x, y + height]]
+  const points = vertices.map(([px, py]) => (px - frame.x) / frame.width + ',' + (py - frame.y) / frame.height)
+  return <svg aria-hidden="true" viewBox="0 0 1 1" preserveAspectRatio="none">
+    <polygon points={points.join(' ')} vectorEffect="non-scaling-stroke" />
+  </svg>
 }
 
 export function Compare({before, after}: {before: Version; after: Version}) {

@@ -15,6 +15,7 @@ import (
 	"github.com/Fragmentaim/resume-review/internal/account"
 	"github.com/Fragmentaim/resume-review/internal/agent"
 	"github.com/Fragmentaim/resume-review/internal/httpapi"
+	"github.com/Fragmentaim/resume-review/internal/ocr"
 	"github.com/Fragmentaim/resume-review/internal/postgres"
 	"github.com/Fragmentaim/resume-review/internal/render"
 	"github.com/Fragmentaim/resume-review/internal/resume"
@@ -50,22 +51,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	accounts := account.New(db, os.Getenv("SESSION_SECRET"))
-	switch env("AUTH_MODE", "password") {
-	case "password":
-		if err := accounts.SeedAdmin(ctx, os.Getenv("ADMIN_EMAIL"), os.Getenv("ADMIN_PASSWORD")); err != nil {
-			return err
-		}
-	case "email":
-		sender, err := account.NewSMTPCodeSender(os.Getenv("SMTP_ADDR"), os.Getenv("SMTP_EMAIL"), os.Getenv("SMTP_PASSWORD"))
-		if err != nil {
-			return err
-		}
-		if err := accounts.EnableEmailLogin(os.Getenv("EMAIL_ADMIN_EMAIL"), sender); err != nil {
-			return err
-		}
-	default:
-		return errors.New("AUTH_MODE 只支持 password 或 email")
+	sender, err := account.NewSMTPCodeSender(os.Getenv("SMTP_ADDR"), os.Getenv("SMTP_EMAIL"), os.Getenv("SMTP_PASSWORD"))
+	if err != nil {
+		return err
+	}
+	accounts, err := account.New(db, os.Getenv("SESSION_SECRET"), os.Getenv("EMAIL_ADMIN_EMAIL"), sender)
+	if err != nil {
+		return err
 	}
 	resumes := resume.New(db)
 	mode := env("MODEL_MODE", "live")
@@ -86,7 +78,14 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	workflows := workflow.New(db, resumes, store, engine)
+	var parser workflow.PageParser = ocr.Fixture{}
+	if mode == "live" {
+		parser, err = ocr.NewPaddle(os.Getenv("PADDLEOCR_ACCESS_TOKEN"))
+		if err != nil {
+			return err
+		}
+	}
+	workflows := workflow.New(db, resumes, store, engine, parser)
 	workers, err := strconv.Atoi(env("WORKERS", "2"))
 	if err != nil || workers < 1 || workers > 8 {
 		return errors.New("WORKERS 应为 1–8 之间的整数")

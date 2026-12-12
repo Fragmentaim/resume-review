@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/Fragmentaim/resume-review/internal/ocr"
 	"github.com/Fragmentaim/resume-review/internal/postgres"
 	"github.com/Fragmentaim/resume-review/internal/render"
 )
@@ -23,12 +24,17 @@ var (
 	ErrSource   = errors.New("请选择已完成评审的简历版本")
 )
 
-type Box = render.Box
+type Box struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
 
 type Location struct {
-	BlockID string `json:"blockId"`
-	PageNo  int    `json:"pageNo"`
-	BBox    Box    `json:"bbox"`
+	BlockID string   `json:"blockId"`
+	PageNo  int      `json:"pageNo"`
+	Quad    ocr.Quad `json:"quad"`
 }
 
 type Finding struct {
@@ -49,8 +55,7 @@ type Finding struct {
 type Evidence struct {
 	Source string `json:"source"`
 	Text   string `json:"text"`
-	PageNo int    `json:"pageNo,omitempty"`
-	BBox   *Box   `json:"bbox,omitempty"`
+	*Location
 }
 
 type Scores struct {
@@ -60,16 +65,21 @@ type Scores struct {
 	HasJD    bool     `json:"hasJD"`
 }
 
+type Paragraph struct {
+	Location
+	Text string
+}
+
 type Input struct {
 	RunID         string
 	Version       postgres.ResumeVersion
 	ReviewContext string
 	Findings      []postgres.ReviewFinding
 	Images        []string
-	TextBlocks    []render.TextBlock
+	Index         string
+	Paragraphs    map[string]Paragraph
+	Report        func(context.Context, Activity) error
 }
-
-const MaxFindingLocations = 8
 
 type Engine interface {
 	Review(ctx context.Context, agent string, input Input, submit func(context.Context, Finding) error) error
@@ -77,6 +87,9 @@ type Engine interface {
 }
 
 func (f Finding) Validate(agent string, pageCount int) error {
+	if len(f.Problem)+len(f.Suggestion)+len(f.Requirement)+len(f.Reason) > 20_000 {
+		return errors.New("单条意见太长，请精简")
+	}
 	if agent == Job {
 		switch f.Kind {
 		case "gate", "required", "standard", "preferred":
@@ -95,20 +108,6 @@ func (f Finding) Validate(agent string, pageCount int) error {
 		if strings.TrimSpace(f.Requirement) == "" || strings.TrimSpace(f.Reason) == "" {
 			return errors.New("请填写要求和理由")
 		}
-		if len(f.Evidence) > 8 {
-			return errors.New("每项要求最多引用 8 条证据")
-		}
-		for _, item := range f.Evidence {
-			if strings.TrimSpace(item.Text) == "" || (item.Source != "resume" && item.Source != "review_context") {
-				return errors.New("请填写有效的证据和来源")
-			}
-			if item.Source == "review_context" && (item.PageNo != 0 || item.BBox != nil) {
-				return errors.New("补充信息没有简历页码或坐标")
-			}
-			if item.PageNo < 0 || item.PageNo > pageCount || (item.BBox != nil && !validLocation(item.PageNo, item.BBox, pageCount)) {
-				return errors.New("无效的证据位置")
-			}
-		}
 		return nil
 	}
 	if strings.TrimSpace(f.Problem) == "" || (f.Priority != "high" && f.Priority != "normal") {
@@ -117,18 +116,13 @@ func (f Finding) Validate(agent string, pageCount int) error {
 	if f.DeductPoints == nil || math.IsNaN(*f.DeductPoints) || *f.DeductPoints < 0 || *f.DeductPoints > 10 {
 		return errors.New("扣分必须在 0 到 10 之间")
 	}
-	if len(f.Locations) > MaxFindingLocations {
-		return errors.New("同一条意见最多标注 8 处")
-	}
-	if len(f.Locations) > 0 {
-		for _, location := range f.Locations {
-			if !validLocation(location.PageNo, &location.BBox, pageCount) {
-				return errors.New("无效的文字标注位置")
-			}
+	if agent != Layout || len(f.Locations) > 0 {
+		if f.BBox != nil || f.PageNo != 0 {
+			return errors.New("仅纯视觉排版问题可单独填写 pageNo 和 bbox")
 		}
 		return nil
 	}
-	if (agent == Layout || f.PageNo != 0 || f.BBox != nil) && !validLocation(f.PageNo, f.BBox, pageCount) {
+	if !validLocation(f.PageNo, f.BBox, pageCount) {
 		return errors.New("请提供有效的页码和 0–1 的标注坐标")
 	}
 	return nil

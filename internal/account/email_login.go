@@ -20,33 +20,16 @@ const (
 	codeLifetime     = 5 * time.Minute
 	codeSendInterval = time.Minute
 	codeAttemptLimit = 5
-	codeSendLimit    = 20
-	emailSendLock    = 3826459051
 )
 
 var (
+	ErrSendFailed      = errors.New("验证码邮件发送失败，请 60 秒后重试")
 	ErrInvalidEmail    = errors.New("请输入有效邮箱")
 	ErrInvalidCode     = errors.New("验证码错误或已失效，请重新获取")
 	ErrCodeRateLimited = errors.New("验证码发送太频繁，请稍后再试")
 )
 
 type CodeSender func(ctx context.Context, email, code string) error
-
-type emailLogin struct {
-	admin    string
-	sendCode CodeSender
-}
-
-func (s *Service) EnableEmailLogin(admin string, sender CodeSender) error {
-	admin = normalizeEmail(admin)
-	if !validEmail(admin) {
-		return errors.New("EMAIL_ADMIN_EMAIL 必须是有效邮箱")
-	}
-	s.email = &emailLogin{admin: admin, sendCode: sender}
-	return nil
-}
-
-func (s *Service) EmailLoginEnabled() bool { return s.email != nil }
 
 func (s *Service) SendEmailCode(ctx context.Context, email string) error {
 	email = normalizeEmail(email)
@@ -58,42 +41,27 @@ func (s *Service) SendEmailCode(ctx context.Context, email string) error {
 		return err
 	}
 	code := fmt.Sprintf("%06d", number.Int64())
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Serialize issuance so concurrent requests share the same send limit.
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", emailSendLock).Error; err != nil {
-			return err
-		}
-		now := time.Now()
-		cutoff := now.Add(-codeSendInterval)
-		var recent int64
-		if err := tx.Model(&postgres.EmailLoginCode{}).Where("sent_at > ?", cutoff).Count(&recent).Error; err != nil {
-			return err
-		}
-		if recent >= codeSendLimit {
-			return ErrCodeRateLimited
-		}
-		record := postgres.EmailLoginCode{
-			Email: email, Digest: s.emailCodeDigest(email, code), SentAt: now, ExpiresAt: now.Add(codeLifetime),
-		}
-		result := tx.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "email"}},
-			DoUpdates: clause.AssignmentColumns([]string{"digest", "sent_at", "expires_at", "attempts"}),
-			Where: clause.Where{Exprs: []clause.Expression{
-				clause.Lte{Column: clause.Column{Table: "email_login_codes", Name: "sent_at"}, Value: cutoff},
-			}},
-		}).Create(&record)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return ErrCodeRateLimited
-		}
-		return nil
-	})
-	if err != nil {
-		return err
+	now := time.Now()
+	record := postgres.EmailLoginCode{
+		Email: email, Digest: s.emailCodeDigest(email, code), SentAt: now, ExpiresAt: now.Add(codeLifetime),
 	}
-	return s.email.sendCode(ctx, email, code)
+	result := s.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "email"}},
+		DoUpdates: clause.AssignmentColumns([]string{"digest", "sent_at", "expires_at", "attempts"}),
+		Where: clause.Where{Exprs: []clause.Expression{
+			clause.Lte{Column: clause.Column{Table: "email_login_codes", Name: "sent_at"}, Value: now.Add(-codeSendInterval)},
+		}},
+	}).Create(&record)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrCodeRateLimited
+	}
+	if err := s.sendCode(ctx, email, code); err != nil {
+		return fmt.Errorf("%w: %w", ErrSendFailed, err)
+	}
+	return nil
 }
 
 func (s *Service) LoginWithEmailCode(ctx context.Context, email, code string) (postgres.User, error) {
@@ -103,6 +71,7 @@ func (s *Service) LoginWithEmailCode(ctx context.Context, email, code string) (p
 	if !validEmail(email) || len(code) != 6 || strings.Trim(code, "0123456789") != "" {
 		return user, ErrInvalidCode
 	}
+	role := s.role(email)
 	verified := false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var record postgres.EmailLoginCode
@@ -123,7 +92,7 @@ func (s *Service) LoginWithEmailCode(ctx context.Context, email, code string) (p
 			return err
 		}
 		if err := tx.Where(&postgres.User{Email: email}).
-			Attrs(postgres.User{ID: uuid.NewString(), Role: "user", Enabled: true}).FirstOrCreate(&user).Error; err != nil {
+			Attrs(postgres.User{ID: uuid.NewString(), Role: role, Enabled: true}).FirstOrCreate(&user).Error; err != nil {
 			return err
 		}
 		verified = user.Enabled
@@ -135,7 +104,7 @@ func (s *Service) LoginWithEmailCode(ctx context.Context, email, code string) (p
 	if !verified {
 		return postgres.User{}, ErrInvalidCode
 	}
-	s.applyEmailRole(&user)
+	user.Role = role
 	return user, nil
 }
 

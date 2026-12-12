@@ -4,8 +4,8 @@ package HTTP {
 }
 package Domain {
   class "account.Service" as AccountService {
-    +Register()
-    +Login()
+    +SendEmailCode()
+    +LoginWithEmailCode()
     +User()
     +SetEnabled()
   }
@@ -13,6 +13,8 @@ package Domain {
     +List()
     +OwnedVersion()
     +AppendVersion()
+    +PageStates()
+    +RetryOCR()
   }
   class "workflow.Service" as WorkflowService {
     +Submit()
@@ -23,17 +25,28 @@ package Domain {
     +Review()
     +Revise()
   }
+  interface "workflow.PageParser" as PageParser {
+    +Submit()
+    +Wait()
+  }
+  class "ocr.Paddle" as Paddle
   class "agent.Engine" as EinoEngine
   class "render.Service" as Renderer {
     +Upload()
+    +RotatePhoto()
     +Draft()
   }
 }
 package Records {
   class User
+  class EmailLoginCode
   class ResumeDocument
   class ResumeVersion
-  class ResumePage
+  class ResumePage {
+    OCRStatus
+    OCRJobID
+    OCRBlocks
+  }
   class WorkflowRun
   class ReviewFinding
   class RunEvent
@@ -43,7 +56,11 @@ Server --> AccountService
 Server --> ResumeService
 Server --> WorkflowService
 Server --> Renderer
+AccountService ..> EmailLoginCode
+AccountService ..> User
 WorkflowService --> ResumeService
+WorkflowService --> PageParser
+Paddle ..|> PageParser
 WorkflowService --> Renderer
 WorkflowService --> Engine
 EinoEngine ..|> Engine

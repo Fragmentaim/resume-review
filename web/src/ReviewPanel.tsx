@@ -1,8 +1,9 @@
 import { ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Clock3, FilePenLine, Lightbulb, LocateFixed, ScanLine, Sparkles, Target, TextSelect } from 'lucide-react'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { findingLocations, findingText } from './annotations'
+import { RunTimeline } from './RunTimeline'
 import { Busy, ErrorNote, StatusChip } from './ui'
-import { isRunning, reviewRoles, roleLabel, timestamp, type Finding, type ReviewFilter, type Role, type Run, type Scores, type Snapshot } from './types'
+import { isRunning, reviewRoles, roleLabel, statusLabel, timestamp, type Event, type Finding, type ReviewFilter, type Role, type Run, type Scores, type Snapshot } from './types'
 
 const roleIcon = { layout: ScanLine, content: TextSelect, job: Target, revision: FilePenLine }
 const matchText = { met: '满足', partial: '部分满足', unknown: '证据不足', unmet: '未满足' }
@@ -103,14 +104,15 @@ function FindingCard({finding, selected, locate, clearLocation}: FindingSelectio
       <p>{suggestion}</p>
     </div>}
     {data.evidence?.map((item, index) => <div className="evidence" key={index}>
-      <span>{item.source === 'resume' ? (item.pageNo ? '简历第 ' + item.pageNo + ' 页' : '简历') : '补充信息'} · {item.text}</span>
-      {item.pageNo !== undefined && <button type="button" className="icon-btn" aria-label={'定位第 ' + item.pageNo + ' 页的证据'} onClick={() => locate(finding.id + '-e' + index, item.pageNo)}><LocateFixed size={15} /></button>}
+      <span>{item.source === 'resume' ? '简历第 ' + item.pageNo + ' 页' : '补充信息'} · {item.text}</span>
+      {item.source === 'resume' && <button type="button" className="icon-btn" aria-label={'定位第 ' + item.pageNo + ' 页的证据'} onClick={() => locate(finding.id + '-e' + index, item.pageNo)}><LocateFixed size={15} /></button>}
     </div>)}
     <FindingLocationControl finding={finding} selected={selected} locate={locate} clearLocation={clearLocation} />
   </article>
 }
 
 type Props = {
+  events: Event[]; parsing: boolean; blocked: boolean
   run?: Run; snapshot?: Snapshot; stages: Partial<Record<Role, 'active' | 'done'>>; renders: number;
   connection?: string; fault?: string; message?: string; runs: Run[];
   selectRun: (id: string) => void; context: string; setContext: (value: string) => void;
@@ -120,7 +122,7 @@ type Props = {
 } & FindingSelection
 
 export function ReviewPanel(props: Props) {
-  const {run, snapshot, stages, renders, connection, fault, message, runs, selectRun, context, setContext, startReview, startDraft, reconnect, selected, locate, clearLocation, filter, setFilter, compare, canDraft} = props
+  const {run, events, parsing, blocked, snapshot, stages, renders, connection, fault, message, runs, selectRun, context, setContext, startReview, startDraft, reconnect, selected, locate, clearLocation, filter, setFilter, compare, canDraft} = props
   const [showComparisonDetails, setShowComparisonDetails] = useState(false)
   const [editingRun, setEditingRun] = useState<string>()
   const compact = !!compare && run?.kind === 'review' && run.status === 'succeeded' && !showComparisonDetails
@@ -143,7 +145,7 @@ export function ReviewPanel(props: Props) {
           selectRun(event.target.value)
         }}>
           {!run && <option value="">选择任务</option>}
-          {runs.map(item => <option key={item.id} value={item.id}>{item.kind === 'review' ? '评审' : '改稿'}（{timestamp(item.createdAt)}）</option>)}
+          {runs.map(item => <option key={item.id} value={item.id}>{item.kind === 'review' ? '评审' : '改稿'} · {timestamp(item.createdAt, true)}{item.id !== run?.id && ' · ' + statusLabel[item.status]}</option>)}
         </select></label>
         {run && <div className="review-history-actions">
           <StatusChip status={run.status} />
@@ -157,7 +159,7 @@ export function ReviewPanel(props: Props) {
       <form id="review-request" hidden={!showForm} onSubmit={submit}>
         <label className="visually-hidden" htmlFor="review-context">岗位 JD 或补充信息（选填）</label>
         <textarea id="review-context" rows={3} maxLength={12000} value={context} onChange={event => setContext(event.target.value)} placeholder="粘贴岗位 JD，或写下你的背景和想重点检查的地方。" />
-        <button type="submit" className="btn btn-primary review-action" disabled={active}><Sparkles size={17} aria-hidden="true" />{run ? '开始重新评审' : '开始评审'}</button>
+        <button type="submit" className="btn btn-primary review-action" disabled={active || blocked}><Sparkles size={17} aria-hidden="true" />{parsing ? '解析完成后自动评审' : run ? '开始重新评审' : '开始评审'}</button>
       </form>
     </section>
     {compare && <section className="panel review-output compare-results">
@@ -167,12 +169,13 @@ export function ReviewPanel(props: Props) {
       {compare.score && <button className="text-button comparison-details" type="button" aria-expanded={showComparisonDetails} onClick={() => setShowComparisonDetails(value => !value)}>{showComparisonDetails ? '收起评审详情' : '查看评审详情'}</button>}
     </section>}
     {run && !compact && <section className="panel review-output" aria-label="评审结果">
-      <div className="side-head"><h2>{run.kind === 'revise' ? '改稿进度' : '评审结果'}</h2>{active && <Busy label="运行中" />}</div>
+      <div className="side-head"><h2>{run.kind === 'revise' ? '改稿进度' : '评审结果'}</h2>{active && <Busy label={parsing ? '等待解析' : '运行中'} />}</div>
       {connection && <p className="connection" role="status">{connection}</p>}
       {fault && <div className="retry-line"><ErrorNote message={fault} /><button className="btn btn-quiet" onClick={reconnect}>重连进度</button></div>}
       {run.errorMessage && <ErrorNote message={run.errorMessage} />}
       {run.kind === 'review' && !compare && <ScoreGrid scores={run.scores} />}
       {active && <StageRows run={run} stages={stages} />}
+      <RunTimeline key={run.id} events={events} active={active} />
       {run.kind === 'revise' && renders > 0 && active && <p className="render-state">已渲染 {renders} 次，正在检查实际页图。</p>}
       {run.kind === 'revise' && run.status === 'succeeded' && <p className="render-state"><CircleCheck size={16} />新版已保存到简历版本。</p>}
       {run.kind === 'review' && (findings.length > 0 || run.status === 'succeeded') && <>

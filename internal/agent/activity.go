@@ -1,0 +1,71 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"maps"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/Fragmentaim/resume-review/internal/workflow"
+	"github.com/cloudwego/eino/schema"
+)
+
+// MiniMax can include <think> sections in Content even when the SDK also
+// exposes a separate reasoning field. Only ordinary assistant prose is public.
+var thinking = regexp.MustCompile(`(?is)<think>.*?(</think>|$)`)
+var sourceCode = regexp.MustCompile("(?i)<[a-z!/][^>]*>|\x60\x60\x60|data:image/")
+
+func visibleText(raw string) string {
+	text := strings.TrimSpace(thinking.ReplaceAllString(raw, ""))
+	if sourceCode.MatchString(text) {
+		return ""
+	}
+	return text
+}
+
+func executeTool(ctx context.Context, input workflow.Input, role string, tool agentTool, call schema.ToolCall) (*schema.Message, *schema.Message, bool, error) {
+	started := time.Now()
+	activity := workflow.Activity{Agent: role, CallID: call.ID, Kind: "tool_started"}
+	var result toolResult
+	var err error
+	if tool.info == nil {
+		err = invalidArgs("工具不可用")
+	} else {
+		activity.Tool = tool.info.Name
+		if err := input.Report(ctx, activity); err != nil {
+			return nil, nil, false, err
+		}
+		result, err = tool.call(ctx, call.Function.Arguments)
+	}
+	activity.Kind = "tool_finished"
+	activity.Arguments = result.Arguments
+	activity.DurationMS = time.Since(started).Milliseconds()
+	var bad invalidArgs
+	if err != nil {
+		if errors.As(err, &bad) {
+			activity.Error = bad.Error()
+		} else {
+			activity.Error = "工具执行失败"
+		}
+	} else {
+		activity.Result = maps.Clone(result.Value)
+		delete(activity.Result, "content") // read_file returns the file only to the model.
+	}
+	if reportErr := input.Report(ctx, activity); reportErr != nil {
+		return nil, nil, false, errors.Join(err, reportErr)
+	}
+	if err != nil {
+		if bad == "" {
+			return nil, nil, false, err
+		}
+		result.Value = map[string]any{"accepted": false, "error": bad.Error()}
+	}
+	payload, err := json.Marshal(result.Value)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	return schema.ToolMessage(string(payload), call.ID), result.Preview, bad != "", nil
+}

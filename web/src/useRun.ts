@@ -1,92 +1,96 @@
 import { useEffect, useState } from 'react'
-import { api, errorText, readEvents, RequestError, resumeRun, startRun } from './api'
+import { errorText, readEvents, RequestError, resumeRun, startRun } from './api'
 import { isRunning, type Event, type Role, type Run, type Snapshot } from './types'
 
-type Stage = 'active' | 'done'
-type Progress = { snapshot?: Snapshot; stages: Partial<Record<Role, Stage>>; renders: number; connection?: string; fault?: string }
-
-function wait(ms: number, signal: AbortSignal) {
-  return new Promise<void>(resolve => {
-    const clear = () => { window.clearTimeout(timer); signal.removeEventListener('abort', clear); resolve() }
-    const timer = window.setTimeout(clear, ms)
-    signal.addEventListener('abort', clear, { once: true })
-  })
+type Progress = {
+  snapshot: Snapshot
+  stages: Partial<Record<Role, 'active' | 'done'>>
+  events: Event[]
+  renders: number
+  connection?: string
+  fault?: string
 }
 
+function applyEvent(state: Progress, event: Event, seq: number): Progress {
+  const snapshot = { ...state.snapshot, lastEventSeq: seq }
+  const next = { ...state, events: [...state.events, event], snapshot }
+  switch (event.type) {
+    case 'STEP_STARTED':
+    case 'STEP_FINISHED':
+      next.stages = { ...state.stages, [event.stepName]: event.type === 'STEP_STARTED' ? 'active' : 'done' }
+      if (isRunning(snapshot.status)) snapshot.status = 'running'
+      break
+    case 'CUSTOM':
+      if (event.name === 'resume.rendered') next.renders++
+      if (event.name === 'resume.finding') snapshot.findings = [...snapshot.findings, event.value]
+      break
+    case 'RUN_FINISHED':
+      snapshot.status = 'succeeded'
+      snapshot.scores = event.result?.scores
+      snapshot.resultVersionId = event.result?.versionId
+      break
+    case 'RUN_ERROR':
+      snapshot.status = event.code
+      snapshot.errorMessage = event.message
+      break
+  }
+  return next
+}
+
+const empty = { stages: {}, events: [], renders: 0 }
+
 export function useRun(run: Run | undefined, documentId: string, isNew: boolean, settled: (snapshot: Snapshot) => void) {
-  const [progress, setProgress] = useState<Progress>({ stages: {}, renders: 0 })
+  const [progress, setProgress] = useState<Progress>()
   const [attempt, setAttempt] = useState(0)
   const id = run?.id
   useEffect(() => {
+    if (!run) { setProgress(undefined); return }
+    const target = run
     const controller = new AbortController()
     const { signal } = controller
-    setProgress({ snapshot: run && { ...run, findings: [] }, stages: {}, renders: 0 })
-    if (!run) return () => controller.abort()
-    const target = run
+    let state: Progress = { ...empty, snapshot: { ...target, findings: [] } }
+    setProgress(state)
     let cursor = 0
+    let posted = !isNew
     let terminal = false
-    let posted = false
-    const update = (change: (state: Progress) => Progress) => {
-      if (!signal.aborted) setProgress(old => change(old))
+    function publish(next: Progress) {
+      state = next
+      if (!signal.aborted) setProgress(state)
     }
-    const receive = (event: Event, seq: number) => {
+    function receive(event: Event, seq: number) {
       if (seq <= cursor) return
       cursor = seq
-      if (event.type === 'RUN_FINISHED' || event.type === 'RUN_ERROR') terminal = true
-      update(state => {
-        const current = state.snapshot
-        if (!current) return state
-        switch (event.type) {
-          case 'RUN_STARTED': return { ...state, snapshot: { ...current, status: isRunning(current.status) ? 'running' : current.status } }
-          case 'STEP_STARTED':
-          case 'STEP_FINISHED': return { ...state, stages: { ...state.stages, [event.stepName]: event.type === 'STEP_FINISHED' ? 'done' : 'active' } }
-          case 'CUSTOM':
-            if (event.name === 'resume.rendered') return { ...state, renders: state.renders + 1 }
-            if (current.findings.some(item => item.id === event.value.id)) return state
-            return { ...state, snapshot: { ...current, findings: [...current.findings, event.value] } }
-          case 'RUN_FINISHED': return { ...state, snapshot: { ...current, status: 'succeeded', scores: event.result?.scores, resultVersionId: event.result?.versionId } }
-          case 'RUN_ERROR': return { ...state, snapshot: { ...current, status: 'failed', errorMessage: event.message } }
-        }
-      })
-    }
-    async function snapshot() {
-      return api<Snapshot>('/runs/' + target.id, { signal })
+      terminal = event.type === 'RUN_FINISHED' || event.type === 'RUN_ERROR'
+      publish(applyEvent(state, event, seq))
     }
     async function connect() {
-      if (!isNew) {
-        const initial = await snapshot()
-        update(state => ({ ...state, snapshot: initial }))
-        if (!isRunning(initial.status)) return
-        // Replay step events too. Finding IDs deduplicate items already in the snapshot.
-      }
-      let lastError: unknown
-      for (let retry = 0; retry < 5 && !signal.aborted; retry++) {
+      // Both live updates and history use the same ordered, persisted stream.
+      for (let retry = 0; !signal.aborted; retry++) {
         try {
-          const response = isNew && !posted
-            ? await startRun(target, documentId, signal)
-            : await resumeRun(target.id, cursor, signal)
+          const response = posted
+            ? await resumeRun(target.id, cursor, signal)
+            : await startRun(target, documentId, signal)
           posted = true
-          update(state => ({ ...state, connection: undefined }))
-          terminal = false
+          publish({ ...state, connection: undefined })
           await readEvents(response, receive)
-          if (signal.aborted) return
-          const final = await snapshot()
-          update(state => ({ ...state, snapshot: final }))
-          if (terminal || !isRunning(final.status)) { settled(final); return }
+          if (!terminal) throw new Error('进度连接已中断')
         } catch (err) {
           if (signal.aborted) return
-          if (err instanceof RequestError && err.status < 500 && err.status !== 429) throw err
-          lastError = err
+          if (!posted || retry >= 2 || (err instanceof RequestError && err.status < 500)) {
+            publish({ ...state, connection: undefined, fault: errorText(err) })
+            return
+          }
+          publish({ ...state, connection: '连接中断，正在恢复进度…' })
+          await new Promise(resolve => window.setTimeout(resolve, 600 * (retry + 1)))
+          continue
         }
-        update(state => ({ ...state, connection: '连接中断，正在恢复进度…' }))
-        await wait(350 * (retry + 1), signal)
+        if (!signal.aborted && isRunning(target.status)) settled(state.snapshot)
+        return
       }
-      if (!signal.aborted) throw lastError ?? new Error('进度连接未恢复，请重连')
     }
-    connect().catch((err: unknown) => update(state => ({
-      ...state, fault: errorText(err), connection: undefined,
-    })))
+    void connect()
     return () => controller.abort()
-  }, [id, isNew, documentId, attempt])
-  return { ...progress, reconnect: () => setAttempt(value => value + 1) }
+  }, [id, documentId, attempt])
+  const current = progress?.snapshot.id === id ? progress : undefined
+  return { ...empty, ...current, reconnect: () => setAttempt(value => value + 1) }
 }

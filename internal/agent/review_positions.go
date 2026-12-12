@@ -1,105 +1,136 @@
 package agent
 
 import (
+	"context"
 	"errors"
-	"fmt"
 	"strings"
 
-	"github.com/Fragmentaim/resume-review/internal/render"
 	"github.com/Fragmentaim/resume-review/internal/workflow"
 	"github.com/cloudwego/eino/schema"
 )
 
-type textAnchor struct {
-	BlockID string `json:"blockId"`
-	Quote   string `json:"quote"`
+type reviewArgs struct {
+	Priority     string        `json:"priority"`
+	Problem      string        `json:"problem"`
+	DeductPoints *float64      `json:"deductPoints"`
+	Suggestion   string        `json:"suggestion,omitempty"`
+	BlockIDs     []string      `json:"blockIds,omitempty"`
+	PageNo       int           `json:"pageNo,omitempty"`
+	BBox         *workflow.Box `json:"bbox,omitempty"`
 }
 
-type anchoredEvidence struct {
-	workflow.Evidence
-	Anchor *textAnchor `json:"anchor"`
+type jobArgs struct {
+	Requirement   string   `json:"requirement"`
+	Kind          string   `json:"kind"`
+	Status        string   `json:"status"`
+	Reason        string   `json:"reason"`
+	BlockIDs      []string `json:"blockIds,omitempty"`
+	ContextQuotes []string `json:"contextQuotes,omitempty"`
 }
 
-type reviewSubmission struct {
-	workflow.Finding
-	Anchors  []textAnchor       `json:"anchors"`
-	Evidence []anchoredEvidence `json:"evidence"`
-}
-
-func anchorParameter() *schema.ParameterInfo {
-	return &schema.ParameterInfo{Type: schema.Object, Desc: "索引中的文字位置，选整块时只给 blockId",
-		SubParams: map[string]*schema.ParameterInfo{
-			"blockId": param(schema.String, "原样复制定位索引中的编号", true),
-			"quote":   param(schema.String, "仅需标注块中一小段时，填写该块内唯一的连续原文", false),
-		},
-	}
-}
-
-func reviewTextIndex(blocks []render.TextBlock) (string, map[string]render.TextBlock) {
-	const maxIndexBytes = 48_000
-	var index strings.Builder
-	visible := make(map[string]render.TextBlock, len(blocks))
-	for _, block := range blocks {
-		line := block.ID + " " + strings.Join(strings.Fields(block.Text), " ") + "\n"
-		if index.Len()+len(line) > maxIndexBytes {
-			continue
-		}
-		index.WriteString(line)
-		visible[block.ID] = block
-	}
-	return index.String(), visible
-}
-
-func (a textAnchor) resolve(blocks map[string]render.TextBlock) (workflow.Location, error) {
-	id := strings.TrimSpace(a.BlockID)
-	block, ok := blocks[id]
-	if !ok {
-		return workflow.Location{}, fmt.Errorf("文字块编号 %q 不在定位索引中，请复制原编号", id)
-	}
-	bbox, err := block.Locate(a.Quote)
+func (a reviewArgs) finding(role string, input workflow.Input) (workflow.Finding, error) {
+	f := workflow.Finding{Problem: a.Problem, Priority: a.Priority, DeductPoints: a.DeductPoints, Suggestion: a.Suggestion, PageNo: a.PageNo, BBox: a.BBox}
+	blocks, err := resolveBlocks(input, a.BlockIDs, 0)
 	if err != nil {
-		return workflow.Location{}, err
+		return f, err
 	}
-	return workflow.Location{BlockID: id, PageNo: block.PageNo, BBox: bbox}, nil
+	for _, block := range blocks {
+		f.Locations = append(f.Locations, block.Location)
+	}
+	if role == workflow.Layout && f.Suggestion != "" {
+		return f, errors.New("排版工具只提交问题和位置")
+	}
+	return f, f.Validate(role, len(input.Version.Pages))
 }
 
-func (s reviewSubmission) finding(role string, blocks map[string]render.TextBlock) (workflow.Finding, error) {
-	finding := s.Finding
-	// Only coordinates resolved by the server are stored as text locations.
-	finding.Locations = nil
-	if role == workflow.Job {
-		for _, item := range s.Evidence {
-			evidence := item.Evidence
-			if item.Anchor != nil {
-				if evidence.Source != "resume" {
-					return finding, errors.New("只能给简历原文附加文字定位")
-				}
-				location, err := item.Anchor.resolve(blocks)
-				if err != nil {
-					return finding, err
-				}
-				evidence.PageNo, evidence.BBox = location.PageNo, &location.BBox
-			}
-			finding.Evidence = append(finding.Evidence, evidence)
+func (a jobArgs) finding(input workflow.Input) (workflow.Finding, error) {
+	f := workflow.Finding{Requirement: a.Requirement, Kind: a.Kind, Status: a.Status, Reason: a.Reason}
+	blocks, err := resolveBlocks(input, a.BlockIDs, len(a.ContextQuotes))
+	if err != nil {
+		return f, err
+	}
+	for _, block := range blocks {
+		f.Evidence = append(f.Evidence, workflow.Evidence{Source: "resume", Text: block.Text, Location: &block.Location})
+	}
+	for _, quote := range a.ContextQuotes {
+		quote = strings.TrimSpace(quote)
+		if quote == "" || !strings.Contains(input.ReviewContext, quote) {
+			return f, errors.New("contextQuotes 必须逐字引用用户补充信息")
 		}
-		return finding, nil
+		f.Evidence = append(f.Evidence, workflow.Evidence{Source: "review_context", Text: quote})
 	}
-	if len(s.Anchors) > workflow.MaxFindingLocations {
-		return finding, errors.New("一条意见最多选择 8 个文字位置")
+	return f, f.Validate(workflow.Job, len(input.Version.Pages))
+}
+
+func resolveBlocks(input workflow.Input, ids []string, quotes int) ([]workflow.Paragraph, error) {
+	if len(ids)+quotes > 8 {
+		return nil, errors.New("每项最多引用 8 处原文")
 	}
-	seen := make(map[workflow.Location]bool)
-	for _, item := range s.Anchors {
-		location, err := item.resolve(blocks)
+	blocks := make([]workflow.Paragraph, 0, len(ids))
+	seen := map[string]bool{}
+	for _, id := range ids {
+		b, ok := input.Paragraphs[id]
+		if !ok {
+			return nil, errors.New("blockIds 只能引用本次段落索引中的编号")
+		}
+		if !seen[id] {
+			blocks = append(blocks, b)
+			seen[id] = true
+		}
+	}
+	return blocks, nil
+}
+
+func reviewTool(role string, input workflow.Input, submit func(context.Context, workflow.Finding) error) agentTool {
+	seen := make(map[string]bool)
+	save := func(ctx context.Context, f workflow.Finding, err error) (toolResult, error) {
 		if err != nil {
-			return finding, err
+			return toolResult{}, invalidArgs(err.Error())
 		}
-		if !seen[location] {
-			finding.Locations = append(finding.Locations, location)
-			seen[location] = true
+		key := f.Problem
+		if role == workflow.Job {
+			key = f.Requirement
 		}
+		key = strings.TrimSpace(key)
+		if seen[key] {
+			return toolResult{Value: map[string]any{"accepted": true, "duplicate": true}}, nil
+		}
+		if len(seen) >= 30 {
+			return toolResult{}, invalidArgs("已达到单项审阅的 30 条上限，请结束")
+		}
+		if err := submit(ctx, f); err != nil {
+			return toolResult{}, err
+		}
+		seen[key] = true
+		return toolResult{Value: map[string]any{"accepted": true}}, nil
 	}
-	if len(finding.Locations) > 0 {
-		finding.PageNo, finding.BBox = 0, nil
+	params := map[string]*schema.ParameterInfo{"blockIds": stringsParam()}
+	if role == workflow.Job {
+		params["requirement"] = param(schema.String, true)
+		params["kind"] = choice("gate", "required", "standard", "preferred")
+		params["status"] = choice("met", "partial", "unknown", "unmet")
+		params["reason"] = param(schema.String, true)
+		params["contextQuotes"] = stringsParam()
+		return objectTool("add_job_match_result", params, func(ctx context.Context, a jobArgs) (toolResult, error) {
+			f, err := a.finding(input)
+			return save(ctx, f, err)
+		})
 	}
-	return finding, nil
+	params["priority"] = choice("high", "normal")
+	params["problem"] = param(schema.String, true)
+	params["deductPoints"] = param(schema.Number, true)
+	name := "add_content_finding"
+	if role == workflow.Layout {
+		name = "add_layout_finding"
+		params["pageNo"] = param(schema.Integer, false)
+		params["bbox"] = &schema.ParameterInfo{Type: schema.Object, SubParams: map[string]*schema.ParameterInfo{
+			"x": param(schema.Number, true), "y": param(schema.Number, true), "width": param(schema.Number, true), "height": param(schema.Number, true),
+		}}
+	} else {
+		params["suggestion"] = param(schema.String, false)
+	}
+	return objectTool(name, params, func(ctx context.Context, a reviewArgs) (toolResult, error) {
+		f, err := a.finding(role, input)
+		return save(ctx, f, err)
+	})
 }

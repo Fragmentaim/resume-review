@@ -24,10 +24,10 @@ export const json = (method: string, body: unknown): RequestInit => ({
   method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
 })
 
-export function fileURL(id: string, page?: number, download = false) {
+export function fileURL(id: string, page?: number, download?: 'original' | 'pdf') {
   const args = new URLSearchParams()
   if (page) args.set('pageNo', String(page))
-  if (download) args.set('download', '1')
+  if (download) args.set(download === 'original' ? 'original' : 'download', '1')
   return '/api/versions/' + id + '/file' + (args.size ? '?' + args.toString() : '')
 }
 

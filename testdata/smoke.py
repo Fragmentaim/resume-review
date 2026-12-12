@@ -2,11 +2,11 @@
 import argparse
 import json
 import os
-import time
 import uuid
 from pathlib import Path
 
 import requests
+from inbox import read_code
 
 
 def expect(response, status=200):
@@ -32,12 +32,18 @@ def stream(response):
     return frames
 
 
-def run(base, live, review_only=False):
+def login(base, email):
     session = requests.Session()
+    expect(session.post(base + "/api/auth/code", json={"email": email}), 204)
+    expect(session.post(base + "/api/auth/login", json={"email": email, "code": read_code(email)}))
+    assert expect(session.get(base + "/api/auth/me")).json()["email"] == email
+    return session
+
+
+def run(base, live, review_only=False):
     suffix = uuid.uuid4().hex[:8]
-    auth = {"email": f"smoke-{suffix}@example.test", "password": "local-smoke-2026"}
-    expect(session.post(base + "/api/auth/register", json=auth), 201)
-    assert expect(session.get(base + "/api/auth/me")).json()["email"] == auth["email"]
+    email = f"smoke-{suffix}@example.test"
+    session = login(base, email)
     source = Path(__file__).with_name("sample.pdf")
     with source.open("rb") as pdf:
         doc = expect(session.post(base + "/api/documents", files={"file": ("sample.pdf", pdf)}, data={"title": "合成简历 " + suffix}), 201).json()
@@ -45,11 +51,22 @@ def run(base, live, review_only=False):
     assert expect(session.get(base + "/api/documents")).json()[0]["versionCount"] == 1
     assert expect(session.get(base + f"/api/versions/{version}/file?pageNo=1")).content.startswith(b"\x89PNG")
     assert requests.get(base + "/api/versions/" + version + "/file").status_code == 401
-    stranger = requests.Session()
-    expect(stranger.post(base + "/api/auth/register", json={"email": f"stranger-{suffix}@example.test", "password": "local-smoke-2026"}), 201)
+    assert expect(session.get(base + f"/api/versions/{version}/file?original=1")).content == source.read_bytes()
+    stranger = login(base, f"stranger-{suffix}@example.test")
+    assert stranger.get(base + f"/api/versions/{version}/ocr").status_code == 404
+    assert stranger.post(base + f"/api/versions/{version}/ocr").status_code == 404
     assert stranger.get(base + "/api/documents/" + doc["id"]).status_code == 404
     assert stranger.get(base + "/api/versions/" + version + "/file?pageNo=1").status_code == 404
     assert stranger.get(base + "/api/admin/users").status_code == 403
+    versions_url = base + f"/api/documents/{doc['id']}/versions"
+    # These uploads must be rejected before the deliberately invalid file is rendered.
+    invalid = {"file": ("invalid.pdf", b"not-a-pdf")}
+    assert stranger.post(versions_url, files=invalid).status_code == 404
+    if not live:
+        other = expect(session.post(base + "/api/documents", files={"file": ("second.pdf", source.read_bytes())}), 201).json()
+        wrong_parent = {"parentVersionId": other["latestVersionId"]}
+        assert session.post(versions_url, data=wrong_parent, files=invalid).status_code == 404
+        assert session.post(versions_url, data={"parentVersionId": version}, files=invalid).status_code == 422
 
     def start(kind, props, drop=False):
         run_id = str(uuid.uuid4())
@@ -69,9 +86,14 @@ def run(base, live, review_only=False):
         assert frames[-1]["type"] == "RUN_FINISHED", snapshot.get("errorMessage")
         assert snapshot["status"] == "succeeded"
         assert stranger.get(base + f"/api/runs/{run_id}").status_code == 404
+        assert len(frames) == snapshot["lastEventSeq"]
+        assert stranger.get(base + f"/api/runs/{run_id}/events").status_code == 404
+        if not live and kind == "reviews":
+            activities = [frame["value"] for frame in frames if frame.get("name") == "resume.activity"]
+            assert {"tool_started", "tool_finished", "message"} <= {entry["kind"] for entry in activities}
         if drop:
             with expect(session.get(base + f"/api/runs/{run_id}/events?after=1", stream=True)) as response:
-                assert stream(response)[0]["type"] != "RUN_STARTED"
+                assert stream(response) == frames[1:]
             with expect(session.get(base + f"/api/runs/{run_id}/events?after={snapshot['lastEventSeq']}", stream=True)) as response:
                 assert list(response.iter_lines()) == []
         return snapshot
@@ -79,8 +101,14 @@ def run(base, live, review_only=False):
     context = "后端实习 JD：必需 Go 开发经验，熟悉 PostgreSQL。加分项：做过容器化部署。"
     review = start("reviews", {"versionId": version, "reviewContext": context}, drop=True)
     assert {"layout", "content"} <= set(review["scores"])
+    pages = expect(session.get(base + f"/api/versions/{version}/ocr")).json()
+    assert pages[0]["ocrStatus"] == "succeeded" and "ocrBlocks" not in pages[0]
+    assert expect(session.post(base + f"/api/versions/{version}/ocr")).json() == pages
     if not live:
         assert review["scores"] == {"layout": 9, "content": 9, "hasJD": True, "jobMatch": 100}
+        findings = {item["agent"]: item["payload"] for item in review["findings"]}
+        assert len(findings["layout"]["locations"][0]["quad"]) == 4
+        assert findings["job"]["evidence"][0]["blockId"] == "P1-B02"
     if review_only:
         return
     revised = start("drafts", {"sourceReviewRunId": review["id"]})
@@ -95,16 +123,12 @@ def run(base, live, review_only=False):
     followup = start("reviews", {"versionId": result, "reviewContext": context})
     if not live:
         assert followup["scores"]["layout"] == 10 and followup["scores"]["content"] == 10
-    admin = requests.Session()
-    expect(admin.post(base + "/api/auth/login", json={
-        "email": os.environ.get("SMOKE_ADMIN_EMAIL", "admin@example.test"),
-        "password": os.environ["SMOKE_ADMIN_PASSWORD"],
-    }))
+    admin = login(base, os.environ.get("SMOKE_ADMIN_EMAIL", "admin@example.test"))
     rows = expect(admin.get(base + f"/api/admin/model-calls?runId={review['id']}")).json()["items"]
     completed = {row["agent"] for row in rows if row["status"] == "succeeded"}
     assert {"layout", "content", "job"} <= completed
     assert all(row["errorCode"] and row["errorMessage"] for row in rows if row["status"] == "failed")
-    actor = expect(admin.get(base + "/api/admin/users", params={"q": auth["email"]})).json()["items"][0]
+    actor = expect(admin.get(base + "/api/admin/users", params={"q": email})).json()["items"][0]
     expect(admin.patch(base + f"/api/admin/users/{actor['id']}/status", json={"enabled": False}), 204)
     assert session.get(base + "/api/documents").status_code == 401
     expect(admin.patch(base + f"/api/admin/users/{actor['id']}/status", json={"enabled": True}), 204)

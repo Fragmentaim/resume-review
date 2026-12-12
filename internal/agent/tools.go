@@ -3,13 +3,21 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/cloudwego/eino/schema"
 )
 
+// Only argument errors are returned to the model for correction. Failures in
+// the database, filesystem and event stream interrupt the run.
+type invalidArgs string
+
+func (e invalidArgs) Error() string { return string(e) }
+
 type toolResult struct {
-	Value   any
-	Preview *schema.Message
+	Value     map[string]any
+	Arguments map[string]any
+	Preview   *schema.Message
 }
 
 type agentTool struct {
@@ -17,32 +25,54 @@ type agentTool struct {
 	call func(context.Context, string) (toolResult, error)
 }
 
-func objectTool(name, desc string, params map[string]*schema.ParameterInfo,
-	call func(context.Context, string) (toolResult, error)) agentTool {
-	return agentTool{info: &schema.ToolInfo{Name: name, Desc: desc, ParamsOneOf: schema.NewParamsOneOfByParams(params)}, call: call}
+type toolArgs interface {
+	summary() map[string]any
 }
 
-func param(typ schema.DataType, description string, required bool) *schema.ParameterInfo {
-	return &schema.ParameterInfo{Type: typ, Desc: description, Required: required}
-}
-
-func choice(description string, options ...string) *schema.ParameterInfo {
-	return &schema.ParameterInfo{Type: schema.String, Desc: description, Required: true, Enum: options}
-}
-
-func bounds(required bool) *schema.ParameterInfo {
-	return &schema.ParameterInfo{Type: schema.Object, Required: required, Desc: "左上角为原点，坐标和范围为整页比例 0–1",
-		SubParams: map[string]*schema.ParameterInfo{
-			"x":      param(schema.Number, "左边缘比例", true),
-			"y":      param(schema.Number, "上边缘比例", true),
-			"width":  param(schema.Number, "宽度比例", true),
-			"height": param(schema.Number, "高度比例", true),
-		},
+func objectTool[T toolArgs](name string, params map[string]*schema.ParameterInfo, call func(context.Context, T) (toolResult, error)) agentTool {
+	info := &schema.ToolInfo{Name: name, ParamsOneOf: schema.NewParamsOneOfByParams(params)}
+	invoke := func(ctx context.Context, raw string) (toolResult, error) {
+		var args T
+		decoder := json.NewDecoder(strings.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&args); err != nil || strings.TrimSpace(raw[decoder.InputOffset():]) != "" {
+			return toolResult{}, invalidArgs("参数格式不正确，请按当前工具的字段提交一个 JSON 对象")
+		}
+		result, err := call(ctx, args)
+		if err != nil {
+			return toolResult{}, err
+		}
+		// Expose only the fields of an accepted call. Rejected arguments may contain arbitrary text.
+		result.Arguments = args.summary()
+		return result, nil
 	}
+	return agentTool{info: info, call: invoke}
 }
 
-func decode[T any](data string) (T, error) {
-	var args T
-	err := json.Unmarshal([]byte(data), &args)
-	return args, err
+func (a reviewArgs) summary() map[string]any {
+	m := map[string]any{"priority": a.Priority, "deductPoints": a.DeductPoints}
+	if len(a.BlockIDs) > 0 {
+		m["blockIds"] = a.BlockIDs
+	}
+	if a.BBox != nil {
+		m["pageNo"] = a.PageNo
+		m["bbox"] = a.BBox
+	}
+	return m
+}
+
+func (a jobArgs) summary() map[string]any {
+	return map[string]any{"kind": a.Kind, "status": a.Status, "blockIds": a.BlockIDs, "contextQuoteCount": len(a.ContextQuotes)}
+}
+
+func param(typ schema.DataType, required bool) *schema.ParameterInfo {
+	return &schema.ParameterInfo{Type: typ, Required: required}
+}
+
+func stringsParam() *schema.ParameterInfo {
+	return &schema.ParameterInfo{Type: schema.Array, ElemInfo: param(schema.String, false)}
+}
+
+func choice(options ...string) *schema.ParameterInfo {
+	return &schema.ParameterInfo{Type: schema.String, Required: true, Enum: options}
 }

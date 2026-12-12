@@ -80,7 +80,7 @@ func (s *Service) Document(ctx context.Context, owner, id string) (postgres.Resu
 func (s *Service) Detail(ctx context.Context, doc postgres.ResumeDocument) (Detail, error) {
 	detail := Detail{ResumeDocument: doc, Versions: []postgres.ResumeVersion{}, Runs: []postgres.WorkflowRun{}}
 	db := s.db.WithContext(ctx)
-	if err := db.Preload("Pages", func(tx *gorm.DB) *gorm.DB { return tx.Order("page_no") }).
+	if err := db.Preload("Pages", pageSummary).
 		Where("document_id = ?", doc.ID).Order("version_no DESC").Find(&detail.Versions).Error; err != nil {
 		return detail, err
 	}
@@ -89,10 +89,15 @@ func (s *Service) Detail(ctx context.Context, doc postgres.ResumeDocument) (Deta
 	return detail, err
 }
 
+func (s *Service) ownedVersions(ctx context.Context, owner string) *gorm.DB {
+	db := s.db.WithContext(ctx)
+	owned := db.Model(&postgres.ResumeDocument{}).Select("id").Where("owner_id = ?", owner)
+	return db.Model(&postgres.ResumeVersion{}).Where("document_id IN (?)", owned)
+}
+
 func (s *Service) OwnedVersion(ctx context.Context, owner, id string) (postgres.ResumeVersion, error) {
 	var version postgres.ResumeVersion
-	owned := s.db.WithContext(ctx).Model(&postgres.ResumeDocument{}).Select("id").Where("owner_id = ?", owner)
-	err := s.db.WithContext(ctx).Where("id = ? AND document_id IN (?)", id, owned).Take(&version).Error
+	err := s.ownedVersions(ctx, owner).Where("id = ?", id).Take(&version).Error
 	return version, err
 }
 
@@ -105,13 +110,29 @@ func (s *Service) WithPages(ctx context.Context, id string) (postgres.ResumeVers
 
 func (s *Service) Page(ctx context.Context, id string, page int) (postgres.ResumePage, error) {
 	var result postgres.ResumePage
-	err := s.db.WithContext(ctx).Where("version_id = ? AND page_no = ?", id, page).Take(&result).Error
+	err := s.db.WithContext(ctx).Select("image_key").Where("version_id = ? AND page_no = ?", id, page).Take(&result).Error
 	return result, err
 }
 
-func (s *Service) PreparedParent(ctx context.Context, docID, requested string) (postgres.ResumeVersion, error) {
+func pageSummary(db *gorm.DB) *gorm.DB {
+	return db.Select("version_id", "page_no", "width", "height", "ocr_status").Order("page_no")
+}
+
+func (s *Service) PageStates(ctx context.Context, versionID string) ([]postgres.ResumePage, error) {
+	var pages []postgres.ResumePage
+	err := pageSummary(s.db.WithContext(ctx)).Where("version_id = ?", versionID).Find(&pages).Error
+	return pages, err
+}
+
+func (s *Service) RetryOCR(ctx context.Context, versionID string) error {
+	return s.db.WithContext(ctx).Model(&postgres.ResumePage{}).
+		Where("version_id = ? AND ocr_status = 'failed'", versionID).
+		Updates(map[string]any{"ocr_status": "queued", "ocr_job_id": ""}).Error
+}
+
+func (s *Service) UploadParent(ctx context.Context, owner, docID, requested string) (postgres.ResumeVersion, error) {
 	var version postgres.ResumeVersion
-	db := s.db.WithContext(ctx).Where("document_id = ?", docID)
+	db := s.ownedVersions(ctx, owner).Where("document_id = ?", docID)
 	if requested != "" {
 		db = db.Where("id = ?", requested)
 	}
@@ -119,10 +140,10 @@ func (s *Service) PreparedParent(ctx context.Context, docID, requested string) (
 	return version, err
 }
 
-func (s *Service) CreateUpload(ctx context.Context, owner, title, originalName string, asset render.Asset) (Summary, error) {
+func (s *Service) CreateUpload(ctx context.Context, owner, title string, asset render.Asset) (Summary, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
-		name := filepath.Base(strings.ReplaceAll(originalName, "\\", "/"))
+		name := asset.OriginalName
 		title = strings.TrimSpace(strings.TrimSuffix(name, filepath.Ext(name)))
 	}
 	if title == "" {
@@ -175,6 +196,7 @@ func versionFrom(asset render.Asset, documentID, source string, no int, parent, 
 		pages = append(pages, postgres.ResumePage{VersionID: id, PageNo: p.No, ImageKey: p.Key, Width: p.Width, Height: p.Height})
 	}
 	version := postgres.ResumeVersion{ID: id, DocumentID: documentID, VersionNo: no, ParentVersionID: parent, Source: source,
+		OriginalName: asset.OriginalName, OriginalKey: asset.OriginalKey,
 		PDFKey: asset.PDFKey, HTMLKey: asset.HTMLKey, CSSKey: asset.CSSKey, GeneratedByRunID: runID, Pages: pages}
 	if source == "ai" {
 		version.RenderID = asset.ID
