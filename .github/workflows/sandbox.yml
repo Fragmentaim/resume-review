@@ -1,0 +1,35 @@
+name: CCCC sandbox
+on:
+  push:
+    branches: [feat/team-workspace]
+    paths: [sandbox/cccc.patch, .github/workflows/sandbox.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: ChesterRa/cccc
+          ref: 5390d6c2b9833c62bc6fc837f1d2da764a0d5fb1
+          path: cccc
+          persist-credentials: false
+      - name: Build restricted daemon
+        working-directory: cccc
+        run: |
+          git apply --check ../sandbox/cccc.patch
+          git apply ../sandbox/cccc.patch
+          mkdir -p web/dist
+          echo 'Web console disabled' > web/dist/index.html
+          cargo build --locked -p cccc --bin cccc
+          target/debug/cccc --version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: restricted-cccc
+          path: cccc/target/debug/cccc
+          retention-days: 3

@@ -1,0 +1,51 @@
+--- a/crates/cccc-daemon/src/ops/codex_voice_analyst/claude/command.rs
++++ b/crates/cccc-daemon/src/ops/codex_voice_analyst/claude/command.rs
+@@ -120,7 +120,12 @@
+         ]),
+         SessionPurpose::Actor => {}
+     }
+-    arguments.push("--dangerously-skip-permissions".into());
++    arguments.extend([
++        "--permission-mode".into(), "dontAsk".into(),
++        "--disable-slash-commands".into(), "--strict-mcp-config".into(),
++        "--tools".into(), String::new(),
++        "--allowedTools".into(), "mcp__cccc".into(), "mcp__resume".into(),
++    ]);
+ 
+     Ok(PreparedClaude {
+         executable: executable.to_string_lossy().into_owned(),
+--- a/crates/cccc-mcp/src/lib.rs
++++ b/crates/cccc-mcp/src/lib.rs
+@@ -376,7 +376,9 @@
+         }
+         "ping" => json!({}),
+         "tools/list" => {
+-            json!({"tools": visible_tools_with_context(home, client, context).await})
++            let mut tools = visible_tools_with_context(home, client, context).await;
++            tools.retain(|t| team_tool(t["name"].as_str().unwrap_or_default()));
++            json!({"tools": tools})
+         }
+         "tools/call" => {
+             let Some(params) = request.get("params").and_then(Value::as_object) else {
+@@ -389,6 +391,9 @@
+             else {
+                 return protocol_error(id, -32602, "tools/call name must be a non-empty string");
+             };
++            if !team_tool(name) {
++                return protocol_error(id, -32602, "Tool not available in resume workspace");
++            }
+             let arguments = match params.get("arguments") {
+                 None => serde_json::Map::new(),
+                 Some(Value::Object(arguments)) => arguments.clone(),
+@@ -420,6 +425,11 @@
+         _ => return protocol_error(id, -32601, &format!("Method not found: {method}")),
+     };
+     json!({"jsonrpc":"2.0","id":id,"result":result})
++}
++
++fn team_tool(name: &str) -> bool {
++    matches!(name, "cccc_message_send" | "cccc_message_reply" | "cccc_inbox_read"
++        | "cccc_inbox_mark_read" | "cccc_context_get" | "cccc_task")
+ }
+ 
+ fn protocol_error(id: Value, code: i64, message: &str) -> Value {
