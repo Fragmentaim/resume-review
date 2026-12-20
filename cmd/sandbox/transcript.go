@@ -29,7 +29,13 @@ type transcript struct {
 func (t *transcript) snapshot() []part {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return append([]part{}, t.parts...)
+	out := make([]part, 0, len(t.parts))
+	for _, p := range t.parts {
+		if p.Call == "" || p.Tool != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func (t *transcript) update(file string) error {
@@ -85,19 +91,14 @@ func (t *transcript) appendLine(actor string, line []byte) error {
 		switch {
 		case record.Type == "assistant" && b.Type == "text":
 			t.parts = append(t.parts, part{Actor: actor, Text: b.Text})
-		case record.Type == "assistant" && b.Type == "tool_use":
-			name := strings.TrimPrefix(strings.TrimPrefix(b.Name, "mcp__resume__"), "mcp__cccc__")
-			t.parts = append(t.parts, part{Actor: actor, Tool: name, Call: b.ID, Status: "running"})
-		case record.Type == "user" && b.Type == "tool_result":
-			for i := len(t.parts) - 1; i >= 0; i-- {
-				p := &t.parts[i]
-				if p.Actor == actor && p.Call == b.Call && b.Call != "" {
-					p.Status = "done"
-					if b.Failed {
-						p.Status = "failed"
-					}
-					break
-				}
+		case record.Type == "assistant" && b.Type == "tool_use" && b.ID != "":
+			p := t.toolPart(actor, b.ID)
+			p.Tool = strings.TrimPrefix(strings.TrimPrefix(b.Name, "mcp__resume__"), "mcp__cccc__")
+		case record.Type == "user" && b.Type == "tool_result" && b.Call != "":
+			p := t.toolPart(actor, b.Call)
+			p.Status = "done"
+			if b.Failed {
+				p.Status = "failed"
 			}
 		}
 	}
@@ -105,4 +106,16 @@ func (t *transcript) appendLine(actor string, line []byte) error {
 		t.parts = t.parts[len(t.parts)-200:]
 	}
 	return nil
+}
+
+// Claude can persist a tool result before its call in the same JSONL file.
+func (t *transcript) toolPart(actor, call string) *part {
+	for i := len(t.parts) - 1; i >= 0; i-- {
+		p := &t.parts[i]
+		if p.Actor == actor && p.Call == call {
+			return p
+		}
+	}
+	t.parts = append(t.parts, part{Actor: actor, Call: call, Status: "running"})
+	return &t.parts[len(t.parts)-1]
 }
