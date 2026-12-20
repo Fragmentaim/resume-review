@@ -12,12 +12,7 @@ import (
 
 func (s *Server) withTeam(next func(http.ResponseWriter, *http.Request, *resume.Team)) http.HandlerFunc {
 	return s.withVersion(func(w http.ResponseWriter, r *http.Request, v postgres.ResumeVersion) {
-		t := s.resumes.Team
-		if !t.Bound(v.ID) {
-			serverError(w, gorm.ErrRecordNotFound)
-			return
-		}
-		next(w, r, t)
+		next(w, r, s.resumes.TeamFor(v))
 	})
 }
 
@@ -34,7 +29,7 @@ func (s *Server) teamEvents(w http.ResponseWriter, r *http.Request, t *resume.Te
 			}
 			return
 		}
-		if writeSnapshot(w, controller, "", data) != nil || !waitForUpdate(w, r, controller, updates, nil, nil) {
+		if writeSnapshot(w, controller, data) != nil || !waitForUpdate(w, r, controller, updates) {
 			return
 		}
 	}
@@ -82,7 +77,7 @@ func (s *Server) teamAction(w http.ResponseWriter, r *http.Request, t *resume.Te
 	case "commit":
 		version, saveErr := t.Commit(ctx, input.Revision)
 		if saveErr == nil {
-			if err := s.workflows.QueuePages(ctx, version.ID, len(version.Pages)); err != nil {
+			if err := s.pagesQueue.QueuePages(ctx, version.ID, len(version.Pages)); err != nil {
 				replyError(w, 503, "ocr_queue", "版本已保存，解析投递失败，请刷新后重试解析。")
 				return
 			}

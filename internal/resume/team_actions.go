@@ -82,7 +82,7 @@ func (s *Team) Commit(ctx context.Context, revision string) (postgres.ResumeVers
 
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
-		v, err = AppendVersion(tx, s.version, d.Preview, "ai")
+		v, err = appendVersion(tx, s.version, d.Preview, "ai")
 		return err
 	})
 	if err != nil {

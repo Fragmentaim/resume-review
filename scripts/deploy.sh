@@ -2,6 +2,7 @@
 set -euo pipefail
 
 image=${1:?Pass the application image reference}
+team_image=${2:?Pass the verified sandbox image}
 release_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 root_dir=$(cd -- "$release_dir/../.." && pwd)
 current="$root_dir/current"
@@ -38,14 +39,19 @@ printf '%s\n' "$image" > "$release_dir/image"
 sql() {
   compose "$release_dir" "$image" exec -T postgres psql -X -v ON_ERROR_STOP=1 -U resume -d resume "$@"
 }
-legacy=$(sql -Atc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='resume_versions' AND column_name='pdf_key'")
-if [[ "$legacy" == 1 ]]; then
+sudo -n bash "$release_dir/install-team.sh"
+docker image inspect "$team_image" >/dev/null
+printf '%s\n' "$team_image" > "$release_dir/team-image"
+legacy=$(sql -Atc "SELECT to_regclass('public.workflow_runs') IS NOT NULL")
+if [[ "$legacy" == t ]]; then
   compose "$release_dir" "$image" stop app
-  if ! sql < "$release_dir/version-storage.sql"; then
+  if ! sql < "$release_dir/teams.sql"; then
     compose "$release_dir" "$image" start app
     exit 1
   fi
 fi
+docker ps -q --filter label=app=jianping-team | xargs -r docker stop
+docker tag "$team_image" resume-team:live
 if start_app "$release_dir" "$image" && ln -sfn "$release_dir" "$current"; then
   echo "Health check passed for $image"
   exit 0
@@ -54,9 +60,8 @@ fi
 echo "Deploy failed for $image" >&2
 show_diagnostics
 if [[ -f "$current/image" ]]; then
-  if [[ "$legacy" == 1 ]]; then
-    compose "$release_dir" "$image" stop app
-    sql < "$release_dir/version-storage-down.sql"
+  if [[ -f "$current/team-image" ]]; then
+    docker tag "$(cat "$current/team-image")" resume-team:live
   fi
   previous=$(cat "$current/image")
   if start_app "$current" "$previous"; then

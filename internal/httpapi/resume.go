@@ -110,7 +110,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request, user postgres.Us
 		return
 	}
 	span.SetAttributes(attribute.String("version.id", versionID))
-	if err := s.workflows.QueuePages(r.Context(), versionID, len(asset.Pages)); err != nil {
+	if err := s.pagesQueue.QueuePages(r.Context(), versionID, len(asset.Pages)); err != nil {
 		replyError(w, 503, "ocr_queue", "文件已保存，解析投递失败。请从我的简历打开后重试失败页。")
 		return
 	}
@@ -164,7 +164,7 @@ func (s *Server) withVersion(next func(http.ResponseWriter, *http.Request, postg
 }
 
 func (s *Server) pageStates(w http.ResponseWriter, r *http.Request, version postgres.ResumeVersion) {
-	updates, cancel := s.workflows.Subscribe(version.ID)
+	updates, cancel := s.pagesQueue.Subscribe(version.ID)
 	defer cancel()
 	sseHeaders(w)
 	controller := http.NewResponseController(w)
@@ -176,17 +176,17 @@ func (s *Server) pageStates(w http.ResponseWriter, r *http.Request, version post
 		if err != nil {
 			return
 		}
-		if err := writeSnapshot(w, controller, "", states); err != nil {
+		if err := writeSnapshot(w, controller, states); err != nil {
 			return
 		}
-		if !slices.ContainsFunc(states, pending) || !waitForUpdate(w, r, controller, updates, nil, nil) {
+		if !slices.ContainsFunc(states, pending) || !waitForUpdate(w, r, controller, updates) {
 			return
 		}
 	}
 }
 
 func (s *Server) retryOCR(w http.ResponseWriter, r *http.Request, version postgres.ResumeVersion) {
-	if err := s.workflows.RetryOCR(r.Context(), version.ID); err != nil {
+	if err := s.pagesQueue.RetryOCR(r.Context(), version.ID); err != nil {
 		serverError(w, err)
 		return
 	}

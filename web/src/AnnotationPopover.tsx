@@ -28,16 +28,16 @@ export function AnnotationPopover({id, group, anchor, hold, release}: {
       top: clamp(top, inset, viewportHeight - height - inset),
     })
   }, [anchor, group])
-  const findings = [...new Map(group.marks.map(mark => [mark.findingId, mark])).values()]
+  const issues = [...new Map(group.marks.map(mark => [mark.annotationId, mark])).values()]
   return createPortal(
     <div id={id} ref={panel} className="annotation-popover" role="tooltip"
       style={position ?? {left: 0, top: 0, visibility: 'hidden'}}
       onPointerEnter={hold} onPointerLeave={release}>
-      {findings.map(mark => <div key={mark.findingId} className={'annotation-advice review-tone-' + mark.style}>
+      {issues.map(mark => <div key={mark.annotationId} className={'annotation-advice review-tone-' + mark.style}>
         <strong><span className="review-swatch" aria-hidden="true" />{roleLabel[mark.style]}
           {(mark.locationCount ?? 0) > 1 && <span className="annotation-location-count">共 {mark.locationCount} 处</span>}
         </strong>
-        <p>{mark.advice || mark.text}</p>
+        <p>{mark.text}</p>
       </div>)}
     </div>,
     document.body,

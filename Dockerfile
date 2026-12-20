@@ -13,7 +13,6 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
-COPY skills/ skills/
 RUN CGO_ENABLED=0 go build -trimpath -o /resume-server ./cmd/server
 
 FROM debian:bookworm-slim AS runtime

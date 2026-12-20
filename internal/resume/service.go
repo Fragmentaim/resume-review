@@ -14,8 +14,8 @@ import (
 )
 
 type Service struct {
-	db   *gorm.DB
-	Team *Team
+	db    *gorm.DB
+	teams teamRegistry
 }
 
 func New(db *gorm.DB) *Service { return &Service{db: db} }
@@ -26,10 +26,8 @@ type Summary struct {
 }
 
 type Detail struct {
-	TeamVersionID string `json:"teamVersionId,omitempty"`
 	postgres.ResumeDocument
 	Versions []postgres.ResumeVersion `json:"versions"`
-	Runs     []postgres.WorkflowRun   `json:"runs"`
 }
 
 func (s *Service) List(ctx context.Context, owner string) ([]Summary, error) {
@@ -52,18 +50,13 @@ func (s *Service) Document(ctx context.Context, owner, id string) (postgres.Resu
 }
 
 func (s *Service) Detail(ctx context.Context, doc postgres.ResumeDocument) (Detail, error) {
-	detail := Detail{ResumeDocument: doc, Versions: []postgres.ResumeVersion{}, Runs: []postgres.WorkflowRun{}}
+	detail := Detail{ResumeDocument: doc, Versions: []postgres.ResumeVersion{}}
 	db := s.db.WithContext(ctx)
-	if s.Team != nil && s.Team.version.DocumentID == doc.ID {
-		detail.TeamVersionID = s.Team.version.ID
-	}
 	if err := db.Preload("Pages", pageSummary).
 		Where("document_id = ?", doc.ID).Order("version_no DESC").Find(&detail.Versions).Error; err != nil {
 		return detail, err
 	}
-	ids := db.Model(&postgres.ResumeVersion{}).Select("id").Where("document_id = ?", doc.ID)
-	err := db.Where("version_id IN (?)", ids).Order("created_at DESC, id DESC").Find(&detail.Runs).Error
-	return detail, err
+	return detail, nil
 }
 
 func (s *Service) ownedVersions(ctx context.Context, owner string) *gorm.DB {
@@ -75,13 +68,6 @@ func (s *Service) ownedVersions(ctx context.Context, owner string) *gorm.DB {
 func (s *Service) OwnedVersion(ctx context.Context, owner, id string) (postgres.ResumeVersion, error) {
 	var version postgres.ResumeVersion
 	err := s.ownedVersions(ctx, owner).Where("id = ?", id).Take(&version).Error
-	return version, err
-}
-
-func (s *Service) WithPages(ctx context.Context, id string) (postgres.ResumeVersion, error) {
-	var version postgres.ResumeVersion
-	err := s.db.WithContext(ctx).Preload("Pages", func(tx *gorm.DB) *gorm.DB { return tx.Order("page_no") }).
-		Where("id = ?", id).Take(&version).Error
 	return version, err
 }
 
@@ -137,14 +123,13 @@ func (s *Service) CreateUpload(ctx context.Context, owner, title string, asset r
 
 func (s *Service) AddVersion(ctx context.Context, parent postgres.ResumeVersion, asset render.Asset) (result postgres.ResumeVersion, err error) {
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result, err = AppendVersion(tx, parent, asset, "upload")
+		result, err = appendVersion(tx, parent, asset, "upload")
 		return err
 	})
 	return
 }
 
-// AppendVersion runs in the caller's transaction so a revision and its run result commit together.
-func AppendVersion(tx *gorm.DB, parent postgres.ResumeVersion, asset render.Asset, source string) (postgres.ResumeVersion, error) {
+func appendVersion(tx *gorm.DB, parent postgres.ResumeVersion, asset render.Asset, source string) (postgres.ResumeVersion, error) {
 	var doc postgres.ResumeDocument
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", parent.DocumentID).Take(&doc).Error
 	if err != nil {

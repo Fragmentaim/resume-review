@@ -1,83 +1,44 @@
 @startuml
-package HTTP {
-  class Server
+hide empty members
+class User
+class EmailLoginCode
+class ResumeDocument {
+  currentVersionId
 }
-package Domain {
-  class "account.Service" as AccountService {
-    +SendEmailCode()
-    +LoginWithEmailCode()
-    +User()
-    +SetEnabled()
-  }
-  class "resume.Service" as ResumeService {
-    +List()
-    +OwnedVersion()
-    +AppendVersion()
-    +PageStates()
-    +Rename()
-  }
-  class "workflow.Service" as WorkflowService {
-    +Submit()
-    +QueuePages()
-    +RetryOCR()
-    +Snapshot()
-    +Subscribe()
-  }
-  interface "workflow.Engine" as Engine {
-    +Review()
-    +Revise()
-  }
-  interface "workflow.PageParser" as PageParser {
-    +Submit()
-    +Wait()
-  }
-  class "ocr.Paddle" as Paddle
-  class "agent.Engine" as EinoEngine
-  class "render.Service" as Renderer {
-    +Upload()
-    +RotatePhoto()
-    +Draft()
-  }
+class ResumeVersion {
+  parentVersionId
+  storageKey
 }
-package Records {
-  class User
-  class EmailLoginCode
-  class ResumeDocument
-  class ResumeVersion {
-    Name
-    StorageKey
-    ParentVersionID
-  }
-  class ResumePage {
-    OCRStatus
-    OCRJobID
-    OCRBlocks
-  }
-  class WorkflowRun
-  class ReviewFinding
-  class RunEvent
+class ResumePage {
+  pageNo
+  ocrStatus
+  ocrBlocks
 }
-Server --> AccountService
-Server --> ResumeService
-Server --> WorkflowService
-Server --> Renderer
-AccountService ..> EmailLoginCode
-AccountService ..> User
-class RabbitMQ
-WorkflowService --> RabbitMQ
-WorkflowService --> ResumeService
-WorkflowService --> PageParser
-Paddle ..|> PageParser
-WorkflowService --> Renderer
-WorkflowService --> Engine
-EinoEngine ..|> Engine
-EinoEngine --> Renderer
-User "1" -- "0..*" ResumeDocument : owns
-ResumeDocument "1" *-- "1..*" ResumeVersion
+class Annotation {
+  agentId
+  blockIds
+  problem
+  ignored
+}
+class JobMatch {
+  jobTitle
+  requirements
+}
+class Team {
+  Send()
+  Stop()
+  Snapshot()
+  Decide()
+  Commit()
+}
+User "1" -- "0..*" ResumeDocument
+User .. EmailLoginCode : email
+ResumeDocument "1" -- "1..*" ResumeVersion
 ResumeVersion "0..1" <-- "0..*" ResumeVersion : parent
-ResumeVersion "1" *-- "1..*" ResumePage
-ResumeVersion "1" -- "0..*" WorkflowRun : input
-WorkflowRun "0..1" --> "0..1" ResumeVersion : output
-WorkflowRun "1" *-- "0..*" ReviewFinding
-WorkflowRun "1" *-- "1..*" RunEvent
+ResumeVersion "1" -- "1..*" ResumePage
+ResumeVersion "1" -- "*" Annotation
+ResumeVersion "1" -- "*" JobMatch
+Team --> ResumeVersion : pinned to
+Team ..> Annotation
+Team ..> JobMatch
 @enduml

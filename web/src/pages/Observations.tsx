@@ -24,7 +24,6 @@ type Entry = {
   start: number
   duration: number
   model?: string
-  attempt?: number
   ttft?: number
   input?: number
   output?: number
@@ -40,7 +39,7 @@ type Run = {
   failed: boolean
   entries: Entry[] | null
 }
-type Payload = { context?: string; input: unknown; output: unknown; callId?: string }
+type Payload = { input: unknown; output: unknown; callId?: string }
 const time = (n: number) => new Date(n).toLocaleString('sv-SE').slice(5)
 const ms = (n: number) => (n >= 1000 ? (n / 1000).toFixed(2) + ' s' : n.toFixed(n < 10 ? 2 : 0) + ' ms')
 const fmt = (n: number) => n.toLocaleString('en-US')
@@ -48,16 +47,11 @@ const sum = (calls: Entry[], key: 'input' | 'output' | 'cached') =>
   calls.reduce((s, c) => s + (c[key] ?? 0), 0)
 const usage = (calls: Entry[]) => sum(calls, 'input') + sum(calls, 'output')
 const roles = Object.keys(roleLabel) as Role[]
-const kind = (run: Run) => (run.kind === 'review' ? '简历评审' : 'AI 改稿')
+const kind = (run: Run) => run.kind === 'model' ? '模型请求' : '业务工具'
 const tools: Record<string, string> = {
-  add_layout_finding: '提交排版意见',
-  add_content_finding: '提交内容意见',
-  add_job_match_result: '核对岗位要求',
-  read_file: '读取草稿',
-  write_file: '写入草稿',
-  edit_file: '修改草稿',
-  render_resume: '渲染简历',
-  select_render: '选定改稿',
+  view_resume: '查看简历', get_ocr_blocks: '读取段落', add_annotation: '添加批注',
+  list_annotations: '查看批注', show_job_match: '岗位匹配', read_draft: '读取草稿',
+  write_draft: '修改草稿', render_draft: '渲染候选稿', submit_draft: '交付候选稿',
 }
 const label = (e: Entry) => e.model || tools[e.name] || e.name
 
@@ -68,7 +62,7 @@ function Stats({ runs }: { runs: Run[] }) {
   const failed = runs.filter((r) => r.failed).length
   const samples = calls.filter((e) => e.ttft !== undefined)
   const cards = [
-    { icon: Layers3, title: '任务总数', value: fmt(runs.length), hint: failed + ' 次失败' },
+    { icon: Layers3, title: '调用总数', value: fmt(runs.length), hint: failed + ' 次失败' },
     {
       icon: Activity,
       title: '成功率',
@@ -134,7 +128,7 @@ function Stats({ runs }: { runs: Run[] }) {
       <div className="obs-panels">
         <section>
           <h3>
-            任务趋势 <small>近 7 个自然日</small>
+            调用趋势 <small>近 7 个自然日</small>
           </h3>
           <div className="obs-chart">
             {bins.map((b) => (
@@ -229,7 +223,6 @@ function Inspector({ run, entry, close }: { run: Run; entry: Entry; close: () =>
             <span>
               TTFT <b>{entry.ttft ? ms(entry.ttft) : '—'}</b>
             </span>
-            <span>第 {entry.attempt} 次尝试</span>
             <span>
               输入 <b>{fmt(entry.input ?? 0)}</b>
             </span>
@@ -254,12 +247,6 @@ function Inspector({ run, entry, close }: { run: Run; entry: Entry; close: () =>
         <ErrorNote message={fault} />
       ) : payload ? (
         <div className="obs-json">
-          {tab === 'input' && payload.context && (
-            <details open>
-              <summary>用户补充信息</summary>
-              <pre>{payload.context}</pre>
-            </details>
-          )}
           <JsonBlock data={payload[tab]} />
         </div>
       ) : (
@@ -346,7 +333,6 @@ function Trace({ run, back }: { run: Run; back: () => void }) {
               </div>
             )
           })}
-          {!entries.length && <p className="muted">任务没有产生模型或工具调用。</p>}
         </section>
         {entry && <Inspector key={entry.id} entry={entry} run={run} close={() => select(undefined)} />}
       </div>
@@ -393,27 +379,27 @@ export function Observations() {
               刷新
             </button>
           </div>
-          <p className="muted">阿里云 ARMS · 近 7 天最新 1,000 个 Span 内的评审与改稿 · 本地时间</p>
+          <p className="muted">阿里云 ARMS · 近 7 天最新 1,000 个 Span 内的模型与工具调用 · 本地时间</p>
           {fault && <ErrorNote message={fault} />}
           {!runs && !fault && <Busy />}
           {runs && runs.length > 0 && <Stats runs={runs} />}
           <section className="obs-list">
             <div className="obs-head">
-              <h3>任务记录</h3>
+              <h3>调用记录</h3>
               <label>
                 <Search size={15} />
                 <input
                   value={filter}
                   onChange={(e) => change(e.target.value)}
-                  placeholder="任务 ID、Trace ID 或模型"
+                  placeholder="调用 ID、Trace ID 或模型"
                 />
               </label>
-              <select aria-label="任务类型" value={kindFilter} onChange={(e) => setKind(e.target.value)}>
+              <select aria-label="调用类型" value={kindFilter} onChange={(e) => setKind(e.target.value)}>
                 <option value="">全部类型</option>
-                <option value="review">简历评审</option>
-                <option value="revise">AI 改稿</option>
+                <option value="model">模型请求</option>
+                <option value="tool">业务工具</option>
               </select>
-              <select aria-label="任务状态" value={state} onChange={(e) => setState(e.target.value)}>
+              <select aria-label="调用状态" value={state} onChange={(e) => setState(e.target.value)}>
                 <option value="">全部状态</option>
                 <option value="ok">成功</option>
                 <option value="failed">失败</option>
@@ -423,7 +409,7 @@ export function Observations() {
               <table>
                 <thead>
                   <tr>
-                    {['任务 / Run ID', '开始时间', '状态', '模型请求', 'Token', '耗时', ''].map((h) => (
+                    {['调用 / ID', '开始时间', '状态', '模型请求', 'Token', '耗时', ''].map((h) => (
                       <th key={h}>{h}</th>
                     ))}
                   </tr>
@@ -453,7 +439,7 @@ export function Observations() {
                 </tbody>
               </table>
             </div>
-            {visible?.length === 0 && <p className="muted">暂无符合条件的任务</p>}
+            {visible?.length === 0 && <p className="muted">暂无符合条件的调用</p>}
           </section>
         </>
       )}

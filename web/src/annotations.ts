@@ -1,48 +1,16 @@
-import type { Box, Finding, Quad, ReviewRole } from './types'
+import type { Box, Quad, ReviewRole } from './types'
 
 export type Annotation = {
-  id: string; findingId: string; pageNo: number; box: Box; quad?: Quad; style: ReviewRole; text: string; advice: string;
+  id: string; annotationId: string; pageNo: number; box: Box; quad: Quad; style: ReviewRole; text: string;
   locationCount?: number;
 }
 export type AnnotationGroup = { frame: Annotation; marks: Annotation[] }
 
-export function findingText(finding: Finding) {
-  const data = finding.payload
-  const match = finding.agent === 'job'
-  const combined = !match && !data.suggestion ? data.problem?.match(/^(.*?[。！？；\n])\s*(建议.+)$/su) : undefined
-  return {
-    problem: match ? data.requirement : combined?.[1] ?? data.problem,
-    suggestion: data.suggestion ?? combined?.[2].replace(/^建议[：:]?\s*/u, ''),
-  }
-}
-
-export function findingLocations(finding: Finding) {
-  return (finding.payload.locations ?? [])
-    .map((location, index) => ({...location, id: finding.id + '-l' + index}))
-}
-
-function bounds(quad: Quad): Box {
+export function bounds(quad: Quad): Box {
   const xs = quad.map(point => point[0])
   const ys = quad.map(point => point[1])
   const x = Math.min(...xs), y = Math.min(...ys)
   return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y }
-}
-
-export function annotationsFor(findings: Finding[]): Annotation[] {
-  return findings.flatMap(finding => {
-    const data = finding.payload
-    const {problem, suggestion} = findingText(finding)
-    const shared = {findingId: finding.id, style: finding.agent, advice: suggestion || data.reason || problem || ''}
-    const text = data.problem ?? ''
-    if (data.locations?.length) return findingLocations(finding).map(location => ({
-      ...shared, id: location.id, pageNo: location.pageNo, box: bounds(location.quad), quad: location.quad, text, locationCount: data.locations?.length,
-    }))
-    if (data.bbox && data.pageNo) return [{...shared, id: finding.id, pageNo: data.pageNo, box: data.bbox, text}]
-    return (data.evidence ?? []).flatMap((item, index) => item.source === 'resume' ? [{
-      ...shared, id: finding.id + '-e' + index, pageNo: item.pageNo, box: bounds(item.quad), quad: item.quad, text: item.text,
-      advice: shared.advice || item.text,
-    }] : [])
-  })
 }
 
 function contains(outer: Box, inner: Box) {

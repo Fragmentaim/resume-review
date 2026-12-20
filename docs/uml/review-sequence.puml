@@ -1,77 +1,35 @@
 @startuml
-actor "求职者" as User
+actor 用户
 participant React
-participant "Go HTTP API" as API
-queue RabbitMQ as MQ
-participant "页解析线程" as Parser
-participant "飞桨 OCR" as OCR
-participant "评审线程" as Worker
+participant "Go HTTP" as API
 database PostgreSQL as DB
-participant "Eino Agents" as Agents
-participant "LibreOffice / Poppler / Chromium" as Render
-User -> React : 上传文档或图片
+queue RabbitMQ as MQ
+participant "OCR Worker" as OCR
+participant "systemd 启动器" as Launcher
+participant "CCCC 沙箱" as Team
+用户 -> React : 上传简历
 React -> API : POST /api/documents
-API -> Render : 保存原件并生成 PNG 页图
-API -> DB : 写入 document、version、pages
-API -> MQ : 版本 ID 和页码
-API --> React : 简历 ID 和 V1
-par 后台逐页解析
-  MQ -> Parser : resume.pages
-  Parser -> DB : queued 更新为 processing
-  Parser -> OCR : 提交单页 PNG
-  OCR --> Parser : 任务 ID
-  Parser -> DB : 保存任务 ID
-  Parser -> OCR : 查询并下载结果
-  Parser -> DB : 保存段落、四边形与状态
-  Parser -> API : 通知版本状态变化
-  API --> React : SSE 页状态
-else 用户预览并申请评审
-User -> React : 填补充内容并发起评审
-React -> API : POST /api/reviews/run
-API -> DB : 事务写入 queued 和 RUN_STARTED
-API --> React : SSE RUN_STARTED
-end
-API -> MQ : 解析结束后投递任务 ID（提交或末页完成时）
-MQ -> Worker : resume.runs
-Worker -> DB : queued 更新为 processing，读取段落和页图
-alt 有页面解析失败
-  Worker -> DB : 保存 RUN_ERROR
-  API --> React : 提示失败页码和重试入口
-else 解析成功
-par 布局检查
-  Worker -> Agents : 页图 + 段落索引 + 排版 Skill
-else 内容检查
-  Worker -> Agents : 页图 + 段落索引 + 内容 Skill
-else 提供补充信息时核对 JD
-  Worker -> Agents : 页图 + 段落索引 + 岗位 Skill
-end
-loop 独立意见逐条提交
-  Agents -> Worker : 公开回复与工具调用
-  Worker -> API : 进程内更新各角色文字
-  API --> React : SSE preview
-  Worker -> DB : 保存 resume.activity
-  Worker -> DB : 事务保存意见及事件
-  DB --> API : 已提交事件
-  API --> React : CUSTOM resume.activity / resume.finding
-end
-Worker -> DB : 保存分数及结束事件
-API --> React : RUN_FINISHED
-React -> API : GET /api/runs/{id}/events?after=0
-API --> React : 按序回放历史事件
-User -> React : 请求改版
-React -> API : POST /api/drafts/run
-API -> DB : 保存改稿任务
-API -> MQ : 改稿任务 ID
-MQ -> Worker : resume.runs
-Worker -> Agents : 原页图 + 段落索引 + 补充信息 + 已保存意见
-loop 生成及检查工作区版本
-  Agents -> Render : 通过工具写入 HTML/CSS 并渲染
-  Render --> Agents : PDF 页图与 renderId
-end
-Agents -> Worker : 选择已渲染的版本
-Worker -> DB : 事务保存新版本并完成改稿任务
-API --> React : RUN_FINISHED + result version
-Worker -> MQ : 新版本逐页投递
-React --> User : 原版和改版对比
-end
+API -> API : 渲染页图
+API -> DB : 保存文档、版本和页面
+API -> MQ : 逐页投递
+API --> React : 当前版本
+MQ -> OCR : 消费页面
+OCR -> DB : 保存段落与坐标
+React -> API : GET team/events
+API --> React : 当前快照
+用户 -> React : 请评审项目经历
+React -> API : POST team/send
+API -> API : 确认所有权并绑定版本
+API -> Launcher : 版本 UUID
+Launcher -> Team : 按需启动
+API -> Team : 发给顾问
+Team -> Team : 顾问派发给编辑师
+Team -> API : MCP get_ocr_blocks
+API -> DB : 读取本版本段落
+API --> Team : 段落编号和原文
+Team -> API : MCP add_annotation
+API -> DB : 保存问题和段落编号
+API --> React : SSE 批注快照
+Team -> API : 更新会话快照并通知
+API --> React : SSE 公开回复和执行过程
 @enduml

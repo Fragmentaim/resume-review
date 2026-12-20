@@ -1,10 +1,5 @@
 name: CCCC sandbox
 on:
-  push:
-    branches: [feat/managed-team]
-    paths: ['sandbox/**', 'cmd/sandbox/**', '.github/workflows/sandbox.yml']
-  pull_request:
-    paths: ['sandbox/**', 'cmd/sandbox/**', 'internal/resume/team_*.go', '.github/workflows/sandbox.yml']
   workflow_call:
   workflow_dispatch:
 permissions:

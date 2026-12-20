@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// Fixture matches the synthetic resume used by the offline agent.
+// Fixture matches the synthetic resume used in integration tests.
 type Fixture struct{}
 
 func (Fixture) Submit(context.Context, string, bool) (string, error) {

@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"encoding/json"
 	"time"
 
 	"github.com/Fragmentaim/resume-review/internal/ocr"
@@ -62,43 +61,6 @@ type ResumePage struct {
 	OCRBlocks []ocr.Block `gorm:"type:jsonb;serializer:json" json:"-"`
 }
 
-type WorkflowRun struct {
-	ID                string          `gorm:"type:uuid;primaryKey" json:"id"`
-	VersionID         string          `gorm:"type:uuid;not null;index" json:"versionId"`
-	Version           *ResumeVersion  `json:"-"`
-	Kind              string          `gorm:"not null" json:"kind"`
-	SourceReviewRunID *string         `gorm:"type:uuid;index" json:"sourceReviewRunId,omitempty"`
-	SourceReviewRun   *WorkflowRun    `json:"-"`
-	ReviewContext     string          `json:"reviewContext,omitempty"`
-	Status            string          `gorm:"not null;index" json:"status"`
-	Scores            json.RawMessage `gorm:"type:jsonb;serializer:json" json:"scores,omitempty"`
-	ErrorMessage      string          `json:"errorMessage,omitempty"`
-	LastEventSeq      int64           `gorm:"not null" json:"lastEventSeq"`
-	ResultVersionID   *string         `gorm:"type:uuid;uniqueIndex" json:"resultVersionId,omitempty"`
-	CreatedAt         time.Time       `json:"createdAt"`
-	StartedAt         *time.Time      `json:"startedAt,omitempty"`
-	FinishedAt        *time.Time      `json:"finishedAt,omitempty"`
-}
-
-type ReviewFinding struct {
-	ID           string          `gorm:"type:uuid;primaryKey" json:"id"`
-	RunID        string          `gorm:"type:uuid;not null;index" json:"runId"`
-	Run          *WorkflowRun    `json:"-"`
-	Agent        string          `gorm:"not null" json:"agent"`
-	DeductPoints *float64        `json:"deductPoints,omitempty"`
-	Payload      json.RawMessage `gorm:"type:jsonb;serializer:json;not null" json:"payload"`
-	CreatedAt    time.Time       `json:"createdAt"`
-}
-
-type RunEvent struct {
-	RunID     string          `gorm:"type:uuid;primaryKey" json:"-"`
-	Run       *WorkflowRun    `json:"-"`
-	Seq       int64           `gorm:"primaryKey;autoIncrement:false" json:"-"`
-	EventType string          `gorm:"not null" json:"-"`
-	Payload   json.RawMessage `gorm:"type:jsonb;serializer:json;not null" json:"-"`
-	CreatedAt time.Time       `json:"-"`
-}
-
 func Open(dsn string) (*gorm.DB, error) {
 	db, err := gorm.Open(pg.Open(dsn), &gorm.Config{TranslateError: true, Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
@@ -111,13 +73,7 @@ func Open(dsn string) (*gorm.DB, error) {
 	pool.SetMaxOpenConns(20)
 	pool.SetMaxIdleConns(8)
 	pool.SetConnMaxLifetime(30 * time.Minute)
-	if err := db.AutoMigrate(&User{}, &EmailLoginCode{}, &ResumeDocument{}, &ResumeVersion{}, &ResumePage{}, &WorkflowRun{}, &ReviewFinding{}, &RunEvent{}); err != nil {
-		_ = pool.Close()
-		return nil, err
-	}
-	if err := db.Exec(`UPDATE resume_documents d SET current_version_id = (
- SELECT id FROM resume_versions WHERE document_id = d.id ORDER BY version_no DESC LIMIT 1
- ) WHERE current_version_id IS NULL`).Error; err != nil {
+	if err := db.AutoMigrate(&User{}, &EmailLoginCode{}, &ResumeDocument{}, &ResumeVersion{}, &ResumePage{}); err != nil {
 		_ = pool.Close()
 		return nil, err
 	}

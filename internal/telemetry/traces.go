@@ -26,7 +26,6 @@ type Entry struct {
 	Start    float64 `json:"start"`
 	Duration float64 `json:"duration"`
 	Model    string  `json:"model,omitempty"`
-	Attempt  int     `json:"attempt,omitempty"`
 	TTFT     float64 `json:"ttft,omitempty"`
 	Input    int     `json:"input,omitempty"`
 	Output   int     `json:"output,omitempty"`
@@ -47,55 +46,36 @@ func (a *Archive) Recent() ([]Run, error) {
 }
 
 // ARMS stores nanosecond timestamps and string-valued OTel attributes.
-// Match by trace and parent span, independent of export order.
 func assemble(logs []map[string]string) ([]Run, error) {
-	runs := map[string]*Run{}
-	agents := map[string]string{}
+	out := make([]Run, 0, len(logs))
 	for _, row := range logs {
-		name, id := row["spanName"], row["traceId"]
-		if role, ok := strings.CutPrefix(name, "agent."); ok {
-			agents[row["spanId"]] = role
-		}
-		if name != "workflow.review" && name != "workflow.revise" {
-			continue
-		}
-		var attrs map[string]string
-		if err := json.Unmarshal([]byte(row["attributes"]), &attrs); err != nil {
-			return nil, err
-		}
-		start, duration, err := timing(row)
-		if err != nil {
-			return nil, err
-		}
-		wait, err := strconv.ParseFloat(attrs["workflow.wait_seconds"], 64)
-		if err != nil {
-			return nil, err
-		}
-		runs[id] = &Run{ID: attrs["run.id"], Trace: id, Kind: attrs["kind"], Start: start - wait*1000, Duration: duration + wait*1000, Failed: row["statusCode"] == "2"}
-	}
-	for _, row := range logs {
-		run := runs[row["traceId"]]
 		name := row["spanName"]
-		if run == nil || (name != "llm.chat" && !strings.HasPrefix(name, "tool.")) {
+		if name != "llm.chat" && !strings.HasPrefix(name, "tool.") {
 			continue
 		}
 		var attrs map[string]string
 		if err := json.Unmarshal([]byte(row["attributes"]), &attrs); err != nil {
 			return nil, err
 		}
+		if attrs["run.id"] == "" {
+			continue
+		}
 		start, duration, err := timing(row)
 		if err != nil {
 			return nil, err
 		}
-		role := attrs["agent"]
-		if role == "" {
-			role = agents[row["parentSpanId"]]
+		kind := "tool"
+		if name == "llm.chat" {
+			kind = "model"
 		}
+		run := &Run{ID: attrs["run.id"], Trace: row["traceId"], Kind: kind, Start: start, Duration: duration, Failed: row["statusCode"] == "2"}
+
+		role := attrs["agent"]
 		entry := Entry{ID: row["spanId"], Role: role, Name: strings.TrimPrefix(name, "tool."), Start: start, Duration: duration, Model: attrs["model"], Error: attrs["error.type"]}
 		if row["statusCode"] == "2" && entry.Error == "" {
 			entry.Error = "执行失败"
 		}
-		for key, target := range map[string]*int{"attempt": &entry.Attempt, "llm.tokens.input": &entry.Input, "llm.tokens.output": &entry.Output, "llm.tokens.cached": &entry.Cached} {
+		for key, target := range map[string]*int{"llm.tokens.input": &entry.Input, "llm.tokens.output": &entry.Output, "llm.tokens.cached": &entry.Cached} {
 			if v, ok := attrs[key]; ok {
 				*target, err = strconv.Atoi(v)
 				if err != nil {
@@ -110,15 +90,13 @@ func assemble(logs []map[string]string) ([]Run, error) {
 			}
 			entry.TTFT = seconds * 1000
 		}
-		run.Entries = append(run.Entries, entry)
+		run.Entries = []Entry{entry}
+		out = append(out, *run)
 	}
-	out := make([]Run, 0, len(runs))
-	for _, r := range runs {
-		sort.SliceStable(r.Entries, func(i, j int) bool { return r.Entries[i].Start < r.Entries[j].Start })
-		out = append(out, *r)
-	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Start > out[j].Start })
 	return out, nil
 }
+
 func timing(row map[string]string) (float64, float64, error) {
 	t, err := strconv.ParseInt(row["startTime"], 10, 64)
 	if err != nil {
