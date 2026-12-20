@@ -10,7 +10,6 @@ import (
 	"github.com/Fragmentaim/resume-review/internal/ocr"
 	"github.com/Fragmentaim/resume-review/internal/postgres"
 	"github.com/Fragmentaim/resume-review/internal/render"
-	"gorm.io/gorm"
 )
 
 type PageParser interface {
@@ -63,36 +62,22 @@ func (s *Service) enqueue(ctx context.Context, id string, numbers []int) error {
 	return nil
 }
 
-func (s *Service) claimPage(ctx context.Context, job pageJob) (pageTask, error) {
-	var task pageTask
-	q := s.db.WithContext(ctx).Raw(`UPDATE resume_pages p SET ocr_status='processing'
- FROM resume_versions v WHERE p.version_id=v.id AND p.version_id=? AND p.page_no=? AND p.ocr_status='queued'
- RETURNING p.*,v.storage_key,v.original_name`, job.VersionID, job.PageNo).Scan(&task)
-	if q.Error != nil {
-		return task, q.Error
-	}
-	if q.RowsAffected == 0 {
-		return task, gorm.ErrRecordNotFound
-	}
-	return task, nil
-}
-
 func (s *Service) handlePage(ctx context.Context, body []byte) error {
 	var job pageJob
 	if err := json.Unmarshal(body, &job); err != nil {
 		return err
 	}
-	task, err := s.claimPage(ctx, job)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
+	var task pageTask
+	q := s.db.WithContext(ctx).Raw(`UPDATE resume_pages p SET ocr_status='processing'
+ FROM resume_versions v WHERE p.version_id=v.id AND p.version_id=? AND p.page_no=? AND p.ocr_status='queued'
+ RETURNING p.*,v.storage_key,v.original_name`, job.VersionID, job.PageNo).Scan(&task)
+	if q.Error != nil || q.RowsAffected == 0 {
+		return q.Error
 	}
 	timed, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	page := &task.ResumePage
-	err = s.parsePage(timed, page, render.PageKey(task.StorageKey, page.PageNo), render.IsPhoto(task.OriginalName))
+	err := s.parsePage(timed, page, render.PageKey(task.StorageKey, page.PageNo), render.IsPhoto(task.OriginalName))
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

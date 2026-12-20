@@ -1,16 +1,14 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"mime"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/Fragmentaim/resume-review/internal/postgres"
@@ -158,40 +156,21 @@ func (s *Server) withVersion(next func(http.ResponseWriter, *http.Request, postg
 func (s *Server) pageStates(w http.ResponseWriter, r *http.Request, version postgres.ResumeVersion) {
 	updates, cancel := s.workflows.Subscribe(version.ID)
 	defer cancel()
-	heartbeat := time.NewTicker(15 * time.Second)
-	defer heartbeat.Stop()
 	sseHeaders(w)
 	controller := http.NewResponseController(w)
+	pending := func(page postgres.ResumePage) bool {
+		return page.OCRStatus == "queued" || page.OCRStatus == "processing"
+	}
 	for {
-		pages, err := s.resumes.PageStates(r.Context(), version.ID)
+		states, err := s.resumes.PageStates(r.Context(), version.ID)
 		if err != nil {
 			return
 		}
-		data, err := json.Marshal(pages)
-		if err != nil {
+		if err := writeSnapshot(w, controller, "", states); err != nil {
 			return
 		}
-		if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
+		if !slices.ContainsFunc(states, pending) || !waitForUpdate(w, r, controller, updates, nil, nil) {
 			return
-		}
-		if controller.Flush() != nil {
-			return
-		}
-		pending := false
-		for _, page := range pages {
-			if page.OCRStatus == "queued" || page.OCRStatus == "processing" {
-				pending = true
-				break
-			}
-		}
-		if !pending {
-			return
-		}
-		select {
-		case <-r.Context().Done():
-			return
-		case <-updates:
-		case <-heartbeat.C:
 		}
 	}
 }

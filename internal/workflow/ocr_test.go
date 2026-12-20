@@ -113,7 +113,8 @@ func TestOCRQueue(t *testing.T) {
 		t.Fatal("expected delayed retry")
 	}
 	parser.transient = false
-	if _, err := s.claimPage(ctx, retry); err != nil {
+	// Simulate a process exiting after claim but before completing the provider job.
+	if err := db.Model(&postgres.ResumePage{}).Where("version_id=? AND page_no=?", retry.VersionID, retry.PageNo).Update("ocr_status", "processing").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := s.recoverTasks(ctx); err != nil {
