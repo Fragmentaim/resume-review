@@ -40,3 +40,9 @@ sudo bash scripts/install-team.sh
 ## 成员权限
 
 四个角色都能调用 view_resume、get_ocr_blocks 和 list_annotations。编辑师与设计师能标注、写候选稿。只有编辑师能提交岗位卡片。只有审查员能提交候选稿。审查员没有修改权限，顾问通过 CCCC 传达需求。用户直接指定成员时，消息只发给该成员。
+
+## 成员执行
+
+CCCC 以 custom 运行时托管成员。每个成员由 sandbox member 接收 CCCC 终端消息，实际消息带 event_id。成员从 CCCC 获得群组和角色身份，启动一次 Claude Code 非交互进程，启用受限的 CCCC 和简评 MCP。通过各自的 CLAUDE_CONFIG_DIR 存放 JSONL，后续轮次使用 --continue 恢复该角色的会话。成员不能直接访问通用命令行和文件工具。
+
+同一沙箱用 turn.lock 排队，单次 Claude 退出后释放。成员可以互相派发，接收方会等当前轮次结束再执行。这个约束只适用于一份简历版本，多个版本仍共享服务器资源。页面快照展示最近 200 条聊天和 200 条活动。停止团队不删除聊天、批注或已写入的稿件。

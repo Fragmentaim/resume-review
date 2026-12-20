@@ -27,6 +27,12 @@ var roles = [...]struct{ id, title string }{
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "member" {
+		if err := member(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		log.Fatal(err)
 	}
@@ -162,19 +168,8 @@ func provision() (string, error) {
 		if err := os.MkdirAll(home, 0700); err != nil {
 			return "", err
 		}
-		// /work is empty, read-only and part of the image. Uploaded files are never mounted.
-		config := home + "/.claude.json"
-		if _, err := os.Stat(config); os.IsNotExist(err) {
-			if err = os.WriteFile(config, []byte(`{"hasCompletedOnboarding":true,"projects":{"/work":{"hasTrustDialogAccepted":true}}}`), 0600); err != nil {
-				return "", err
-			}
-		} else if err != nil {
-			return "", err
-		}
-		mcp := `{"mcpServers":{"resume":{"type":"http","url":"` + local + `/mcp/` + role.id + `"}}}`
-		cmd := []string{"claude", "--model", os.Getenv("MODEL_NAME"), "--mcp-config", mcp, "--append-system-prompt-file", "/roles/" + role.id + ".md"}
-		env := fields{"CLAUDE_CONFIG_DIR": home, "ANTHROPIC_AUTH_TOKEN": "workspace", "ANTHROPIC_BASE_URL": local + "/model/" + role.id, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1", "ENABLE_TOOL_SEARCH": "false"}
-		if err := request("actor_add", fields{"group_id": group.ID, "actor_id": role.id, "title": role.title, "runtime": "claude", "command": cmd, "env": env, "by": "user"}, nil); err != nil {
+		cmd := []string{"/usr/local/bin/sandbox", "member"}
+		if err := request("actor_add", fields{"group_id": group.ID, "actor_id": role.id, "title": role.title, "runtime": "custom", "command": cmd, "by": "user"}, nil); err != nil {
 			return "", err
 		}
 	}
