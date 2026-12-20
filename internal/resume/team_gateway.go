@@ -125,16 +125,18 @@ func (s *Team) command(ctx context.Context, action string, payload any) error {
 	return nil
 }
 
-type Message struct{ Role, Text, Reply string }
+type Message struct{ Role, Text, Reply, Option string }
 
 func (s *Team) Send(ctx context.Context, m Message) error {
-	if !slices.Contains(all, m.Role) || strings.TrimSpace(m.Text) == "" {
-		return problem("请选择成员并输入消息")
+	text := strings.TrimSpace(m.Text) != "" && m.Option == ""
+	choice := m.Option != "" && m.Reply != "" && m.Text == ""
+	if !slices.Contains(all, m.Role) || !(text || choice) {
+		return problem("请选择成员并输入消息或选择答案")
 	}
 	if err := s.wake(ctx); err != nil {
 		return err
 	}
-	return s.command(ctx, "send", object{"id": uuid.NewString(), "role": m.Role, "text": m.Text, "reply": m.Reply})
+	return s.command(ctx, "send", object{"id": uuid.NewString(), "role": m.Role, "text": m.Text, "reply": m.Reply, "option": m.Option})
 }
 
 func (s *Team) Stop(ctx context.Context) error {
@@ -151,7 +153,10 @@ func (s *Team) Stop(ctx context.Context) error {
 }
 
 func (s *Team) Snapshot(ctx context.Context) (object, error) {
-	history := struct{ Messages, Activity json.RawMessage }{json.RawMessage("[]"), json.RawMessage("[]")}
+	history := struct {
+		Messages, Activity json.RawMessage
+		Working            []string
+	}{json.RawMessage("[]"), json.RawMessage("[]"), nil}
 	file, err := os.OpenInRoot(s.dir, "history.json")
 	if err == nil {
 		defer file.Close()
@@ -180,7 +185,7 @@ func (s *Team) Snapshot(ctx context.Context) (object, error) {
 		return nil, err
 	}
 	return object{
-		"messages": history.Messages, "activity": history.Activity,
+		"messages": history.Messages, "activity": history.Activity, "working": history.Working,
 		"annotations": marks, "jobs": jobs, "locations": locations(pages),
 		"revision": d.Revision, "submitted": d.Submitted, "pages": len(d.Preview.Pages), "accepted": d.accepted,
 	}, nil

@@ -19,10 +19,25 @@ import (
 type message struct {
 	ID   string `json:"id"`
 	By   string `json:"by"`
+	TS   string `json:"ts"`
 	Data struct {
-		Text string   `json:"text"`
-		To   []string `json:"to"`
-		Mode string   `json:"message_mode"`
+		Text     string   `json:"text"`
+		To       []string `json:"to"`
+		Mode     string   `json:"message_mode"`
+		Reply    string   `json:"reply_to,omitempty"`
+		Question *struct {
+			Context string `json:"context,omitempty"`
+			Prompt  string `json:"prompt"`
+			Options []struct {
+				ID          string `json:"id"`
+				Label       string `json:"label"`
+				Consequence string `json:"consequence,omitempty"`
+			} `json:"options,omitempty"`
+		} `json:"question,omitempty"`
+		Answer *struct {
+			Option string `json:"option_id,omitempty"`
+			Text   string `json:"text,omitempty"`
+		} `json:"answer,omitempty"`
 	} `json:"data"`
 }
 
@@ -31,7 +46,28 @@ func messages(id string) ([]message, error) {
 		Events []message `json:"events"`
 	}
 	err := request("ledger_search", fields{"group_id": id, "kind": "chat", "limit": 200}, &page)
+	for i := range page.Events {
+		d := &page.Events[i].Data
+		if d.Question != nil {
+			d.Text = d.Question.Prompt
+		}
+	}
 	return page.Events, err
+}
+
+type member struct {
+	ID      string `json:"id"`
+	Running bool   `json:"running"`
+	Enabled bool   `json:"enabled"`
+	State   string `json:"effective_working_state"`
+}
+
+func members(id string) ([]member, error) {
+	var result struct {
+		Actors []member `json:"actors"`
+	}
+	err := request("actor_list", fields{"group_id": id}, &result)
+	return result.Actors, err
 }
 
 func saveHistory(id string, history *transcript) error {
@@ -39,7 +75,17 @@ func saveHistory(id string, history *transcript) error {
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(fields{"messages": chat, "activity": history.snapshot()})
+	actors, err := members(id)
+	if err != nil {
+		return err
+	}
+	working := []string{}
+	for _, a := range actors {
+		if a.Running && a.State == "working" {
+			working = append(working, a.ID)
+		}
+	}
+	data, err := json.Marshal(fields{"messages": chat, "activity": history.snapshot(), "working": working})
 	if err != nil {
 		return err
 	}
@@ -95,18 +141,12 @@ func control(ctx context.Context, id string) error {
 		}
 	})
 	mux.HandleFunc("GET /members", func(w http.ResponseWriter, r *http.Request) {
-		var result struct {
-			Actors []struct {
-				ID      string `json:"id"`
-				Running bool   `json:"running"`
-				Enabled bool   `json:"enabled"`
-			} `json:"actors"`
-		}
-		if err := request("actor_list", fields{"group_id": id}, &result); err != nil {
+		actors, err := members(id)
+		if err != nil {
 			http.Error(w, err.Error(), 502)
 			return
 		}
-		if err := json.NewEncoder(w).Encode(result.Actors); err != nil {
+		if err := json.NewEncoder(w).Encode(actors); err != nil {
 			log.Print(err)
 		}
 	})
@@ -122,7 +162,7 @@ func control(ctx context.Context, id string) error {
 		}
 	})
 	mux.HandleFunc("POST /send", func(w http.ResponseWriter, r *http.Request) {
-		var m struct{ Role, ID, Text, Reply string }
+		var m struct{ Role, ID, Text, Reply, Option string }
 		if err := json.NewDecoder(r.Body).Decode(&m); err != nil {
 			http.Error(w, "invalid message", 400)
 			return
@@ -132,7 +172,11 @@ func control(ctx context.Context, id string) error {
 		if m.Reply != "" {
 			op = "reply_request_answer"
 			args["source_event_id"] = m.Reply
-			args["answer"] = fields{"v": 1, "text": m.Text}
+			if m.Option != "" {
+				args["answer"] = fields{"v": 1, "option_id": m.Option}
+			} else {
+				args["answer"] = fields{"v": 1, "text": m.Text}
+			}
 		} else {
 			args["text"] = m.Text
 			args["to"] = []string{m.Role}
