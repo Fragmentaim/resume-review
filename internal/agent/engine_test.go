@@ -106,7 +106,7 @@ func TestEinoReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := workflow.New(db, docs, store, engine, ocr.Fixture{}, nil)
-	run := postgres.WorkflowRun{ID: uuid.NewString(), Kind: "review", ReviewContext: "JD 要求 Go", VersionID: doc.LatestVersionID}
+	run := postgres.WorkflowRun{ID: uuid.NewString(), Kind: "review", ReviewContext: "JD 要求 Go", VersionID: doc.CurrentVersionID}
 	if err := service.Start(ctx, 2, url, cancel); err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestEinoReview(t *testing.T) {
 	if err := service.Submit(ctx, run, doc.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.QueuePages(ctx, run.VersionID, []render.Page{{No: 1}}); err != nil {
+	if err := service.QueuePages(ctx, run.VersionID, 1); err != nil {
 		t.Fatal(err)
 	}
 	for {

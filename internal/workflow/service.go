@@ -263,7 +263,7 @@ func (s *Service) revise(ctx context.Context, run postgres.WorkflowRun, input In
 	}
 	var created postgres.ResumeVersion
 	err = s.change(ctx, run.ID, func(tx *gorm.DB, stored *postgres.WorkflowRun) error {
-		created, err = s.resumes.AppendVersion(tx, input.Version, asset, "ai")
+		created, err = resume.AppendVersion(tx, input.Version, asset, "ai")
 		if err != nil {
 			return err
 		}
@@ -279,7 +279,7 @@ func (s *Service) revise(ctx context.Context, run postgres.WorkflowRun, input In
 	}
 	// The version and its successful run are already committed. A rejected
 	// page is shown as retryable on the new version.
-	if err := s.QueuePages(ctx, created.ID, asset.Pages); err != nil {
+	if err := s.QueuePages(ctx, created.ID, len(asset.Pages)); err != nil {
 		slog.Error("改稿解析投递失败", "versionId", created.ID, "error", err)
 	}
 	return nil

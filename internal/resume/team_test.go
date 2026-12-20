@@ -1,0 +1,197 @@
+package resume
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/Fragmentaim/resume-review/internal/ocr"
+	"github.com/Fragmentaim/resume-review/internal/postgres"
+	"github.com/Fragmentaim/resume-review/internal/render"
+	"github.com/Fragmentaim/resume-review/internal/testdb"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+)
+
+func TestTeamPermissions(t *testing.T) {
+	team := Team{changed: make(chan struct{}), version: postgres.ResumeVersion{ID: uuid.NewString(), Pages: []postgres.ResumePage{{PageNo: 1, OCRStatus: "failed"}}}}
+	for _, tc := range []struct{ role, tool, params, expected string }{
+		{"advisor", "write_draft", "{}", "没有此工具权限"},
+		{"reviewer", "write_draft", "{}", "没有此工具权限"},
+		{"designer", "submit_draft", "{}", "没有此工具权限"},
+		{"editor", "submit_draft", "{}", "没有此工具权限"},
+		{"designer", "show_job_match", "{}", "没有此工具权限"},
+		{"advisor", "add_annotation", "{}", "没有此工具权限"},
+		{"editor", "get_ocr_blocks", `{"version_id":"foreign"}`, "按工具定义"},
+		{"editor", "get_ocr_blocks", `{"page_no":2}`, "页码超出范围"},
+		{"editor", "get_ocr_blocks", "{}", "failed"},
+		{"editor", "add_annotation", `{"block_ids":["P1-B98"],"problem":"未定位"}`, "段落编号无效"},
+		{"editor", "show_job_match", `{"job_title":"Go","requirements":[{"requirement":"Go","reason":"缺少证据"}]}`, "是否满足"},
+	} {
+		t.Run(tc.role+"_"+tc.tool, func(t *testing.T) {
+			data, err := json.Marshal(object{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": object{"name": tc.tool, "arguments": json.RawMessage(tc.params)}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest("POST", "/mcp/"+tc.role, bytes.NewReader(data))
+			req.SetPathValue("role", tc.role)
+			w := httptest.NewRecorder()
+			team.mcp(w, req)
+			if !strings.Contains(w.Body.String(), tc.expected) {
+				t.Fatal(w.Body.String())
+			}
+		})
+	}
+}
+
+func TestVersionBinding(t *testing.T) {
+	db := testdb.Open(t)
+	ctx := t.Context()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	owner := postgres.User{ID: uuid.NewString(), Email: "test@example.test", Role: "user", Enabled: true}
+	check(db.Create(&owner).Error)
+	store, err := render.New(t.TempDir(), os.Getenv("CHROME_PATH"))
+	check(err)
+	docs := New(db)
+	asset := func() render.Asset {
+		return render.Asset{ID: uuid.NewString(), Pages: []render.Page{{No: 1, Width: 400, Height: 600}}}
+	}
+	doc, err := docs.CreateUpload(ctx, owner.ID, "后端", asset())
+	check(err)
+	v1, err := docs.OwnedVersion(ctx, owner.ID, doc.CurrentVersionID)
+	check(err)
+	_, err = docs.OwnedVersion(ctx, uuid.NewString(), v1.ID)
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatal("cross-owner version accessible", err)
+	}
+	blocks, err := (ocr.Fixture{}).Wait(ctx, "", 1)
+	check(err)
+	page := postgres.ResumePage{VersionID: v1.ID, PageNo: 1, OCRStatus: "succeeded", OCRBlocks: blocks.Blocks}
+	check(db.Model(&page).Select("OCRStatus", "OCRBlocks").Updates(&page).Error)
+	dir, err := os.MkdirTemp("/tmp", "jp-")
+	check(err)
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	check(docs.StartTeam(ctx, store, v1.ID, dir, "https://example.test", "local"))
+	team := docs.Team
+	v2, err := docs.AddVersion(ctx, v1, asset())
+	check(err)
+	if team.Bound(v2.ID) {
+		t.Fatal("session followed a version switch")
+	}
+	_, err = team.annotate(ctx, "editor", []string{"P1-B01"}, "表达不清")
+	check(err)
+	marks, err := team.annotations(ctx)
+	check(err)
+	if len(marks) != 1 || marks[0].VersionID != v1.ID {
+		t.Fatal(marks)
+	}
+	check(team.Ignore(ctx, marks[0].ID, true))
+	check(docs.SelectVersion(ctx, v1))
+	list, err := docs.List(ctx, owner.ID)
+	check(err)
+	if len(list) != 1 || list[0].VersionCount != 2 || list[0].CurrentVersionID != v1.ID {
+		t.Fatal(list)
+	}
+	check(docs.SelectVersion(ctx, v2))
+	check(db.Transaction(func(tx *gorm.DB) error {
+		_, err := AppendVersion(tx, v1, asset(), "ai")
+		return err
+	}))
+	latest, err := docs.Document(ctx, owner.ID, doc.ID)
+	check(err)
+	if latest.CurrentVersionID != v2.ID {
+		t.Fatal("late task overwrote selection")
+	}
+	exerciseDraft(t, team)
+}
+
+func exerciseDraft(t *testing.T, team *Team) {
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	d, err := team.read()
+	check(err)
+	d.HTML = "<p>Go</p>"
+	d.CSS = "p {color: navy}"
+	if _, err = team.write("editor", d); !IsInvalid(err) {
+		t.Fatal("CSS permission", err)
+	}
+	_, err = team.write("designer", d)
+	check(err)
+	if _, err = team.write("designer", d); !IsInvalid(err) {
+		t.Fatal("stale edit accepted")
+	}
+	d, err = team.read()
+	check(err)
+	if _, err = team.write("editor", change{Revision: d.Revision, HTML: "<p style='display:none'>Go</p>"}); !IsInvalid(err) {
+		t.Fatal("inline CSS change accepted")
+	}
+	if _, err = team.submit(); !IsInvalid(err) {
+		t.Fatal("unreviewed draft accepted")
+	}
+	if os.Getenv("CHROME_PATH") == "" {
+		return
+	}
+	_, err = team.render(t.Context(), "reviewer")
+	check(err)
+	d, err = team.read()
+	check(err)
+	d.HTML = "<p>Go 后端实习</p>"
+	d.CSS = ""
+	_, err = team.write("editor", d)
+	check(err)
+	_, err = team.render(t.Context(), "designer")
+	check(err)
+	if _, err = team.submit(); !IsInvalid(err) {
+		t.Fatal("newer render had no independent check")
+	}
+	_, err = team.render(t.Context(), "reviewer")
+	check(err)
+	_, err = team.submit()
+	check(err)
+	d, err = team.read()
+	check(err)
+	if _, err = team.Commit(t.Context(), d.Revision); !IsInvalid(err) {
+		t.Fatal("user has not accepted yet")
+	}
+	check(team.Decide(d.Revision, true))
+	manifest, err := os.ReadFile(team.path("current"))
+	check(err)
+	newVersion, err := team.Commit(t.Context(), d.Revision)
+	check(err)
+	if newVersion.ParentVersionID == nil || *newVersion.ParentVersionID != team.version.ID || newVersion.VersionNo != 4 {
+		t.Fatal(newVersion)
+	}
+	// Recreate the committed pointer left by a failed unlink.
+	check(os.WriteFile(team.path("current"), manifest, 0600))
+	if _, err = team.Commit(t.Context(), d.Revision); !IsInvalid(err) {
+		t.Fatal("draft committed twice")
+	}
+	next, err := team.read()
+	check(err)
+	if next.Revision != team.version.ID {
+		t.Fatal("published asset loaded as a draft")
+	}
+	next.HTML = "<p>另一版</p>"
+	_, err = team.write("designer", next)
+	check(err)
+	_, err = team.render(t.Context(), "reviewer")
+	check(err)
+	pending, err := team.submit()
+	check(err)
+	check(team.Decide(pending["revision"].(string), true))
+	_, err = os.Stat(team.store.Path(render.PageKey(newVersion.StorageKey, 1)))
+	check(err)
+}

@@ -99,7 +99,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request, user postgres.Us
 	var versionID string
 	if parent.ID == "" {
 		doc, createErr := s.resumes.CreateUpload(r.Context(), user.ID, r.FormValue("title"), asset)
-		result, versionID, err = doc, doc.LatestVersionID, createErr
+		result, versionID, err = doc, doc.CurrentVersionID, createErr
 	} else {
 		version, addErr := s.resumes.AddVersion(r.Context(), parent, asset)
 		result, versionID, err = version, version.ID, addErr
@@ -110,7 +110,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request, user postgres.Us
 		return
 	}
 	span.SetAttributes(attribute.String("version.id", versionID))
-	if err := s.workflows.QueuePages(r.Context(), versionID, asset.Pages); err != nil {
+	if err := s.workflows.QueuePages(r.Context(), versionID, len(asset.Pages)); err != nil {
 		replyError(w, 503, "ocr_queue", "文件已保存，解析投递失败。请从我的简历打开后重试失败页。")
 		return
 	}
@@ -249,4 +249,12 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request, version postgres.R
 	// Revalidation avoids downloading immutable images again while checking ownership on every request.
 	w.Header().Set("Cache-Control", "private, max-age=0, must-revalidate")
 	http.ServeFile(w, r, s.renderer.Path(key))
+}
+
+func (s *Server) selectVersion(w http.ResponseWriter, r *http.Request, v postgres.ResumeVersion) {
+	if err := s.resumes.SelectVersion(r.Context(), v); err != nil {
+		serverError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

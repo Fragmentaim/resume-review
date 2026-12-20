@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(mktemp -d)
+name=jp-test-$$
+cleanup() {
+  docker logs "$name" 2>&1 | tail -15
+  docker rm -fv "$name"
+  kill "$provider"
+  grep -E "MCP |TOOLS |UNEXPECTED" "$root/provider.log" || cat "$root/provider.log"
+  rm -rf "$root"
+}
+trap cleanup EXIT
+mkdir "$root/bridge" "$root/state"
+python3 -u sandbox/test/provider.py "$root/bridge" >"$root/provider.log" 2>&1 &
+provider=$!
+
+docker run -d --name "$name" --user "$(id -u):$(id -g)" --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 400 --memory 1500m --cpus 2 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=96m --mount type=bind,src="$root/bridge",dst=/bridge --mount type=bind,src="$root/state",dst=/state resume-team:local
+ready() {
+  for i in {1..30}; do test -S "$root/bridge/control.sock" && return; sleep 1; done
+  return 1
+}
+ready
+control() {
+  curl --fail --silent --show-error --unix-socket "$root/bridge/control.sock" "http://localhost/$1" "${@:2}"
+}
+control members | jq -e '[.[]|select(.enabled and (.running|not))]|length==4'
+control send -d '{"id":"fixture-1","role":"advisor","text":"请查看原文"}'
+check_calls() {
+  control activity | jq -e '[.[] | select(.tool=="view_resume" and .status=="done") | .actor] | unique == ["advisor","designer"]'
+}
+for i in {1..30}; do
+  if check_calls >/dev/null; then break; fi
+  sleep 1
+done
+check_calls
+control messages | jq -e 'any(.[];.by=="advisor" and .data.to==["designer"])'
+grep -q 'MCP /mcp/advisor tools/call' "$root/provider.log"
+grep -q 'MCP /mcp/designer tools/call' "$root/provider.log"
+if grep -Eq 'UNEXPECTED TOOL|MCP /mcp/(editor|reviewer)' "$root/provider.log"; then exit 1; fi
+control members | jq -e 'all(.[];.enabled and (.id=="advisor" or .id=="designer" or (.running|not)))'
+docker stats --no-stream "$name"
+control stop -X POST
+docker restart --timeout 25 "$name"
+ready
+check_calls
+control messages | jq -e 'any(.[];.by=="advisor" and .data.to==["designer"])'
+control members | jq -e 'length==4 and all(.[];.enabled and (.running|not))'

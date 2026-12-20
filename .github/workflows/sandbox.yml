@@ -1,0 +1,44 @@
+name: CCCC sandbox
+on:
+  pull_request:
+    paths: ['sandbox/**', 'cmd/sandbox/**', 'internal/resume/team_*.go', '.github/workflows/sandbox.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cccc-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: ChesterRa/cccc
+          ref: 5390d6c2b9833c62bc6fc837f1d2da764a0d5fb1
+          path: cccc
+          persist-credentials: false
+      - uses: actions/cache@v5
+        id: daemon
+        with:
+          path: cccc/target/debug/cccc
+          key: cccc-ubuntu-24.04-5390d6c2-${{ hashFiles('sandbox/cccc.patch') }}
+      - name: Build restricted daemon
+        if: steps.daemon.outputs.cache-hit != 'true'
+        working-directory: cccc
+        run: |
+          git apply --check ../sandbox/cccc.patch
+          git apply ../sandbox/cccc.patch
+          mkdir -p web/dist
+          echo 'Web console disabled' > web/dist/index.html
+          cargo build --locked -p cccc --bin cccc
+          target/debug/cccc --version
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: bash sandbox/build.sh cccc/target/debug/cccc
+      - run: bash sandbox/test/check.sh

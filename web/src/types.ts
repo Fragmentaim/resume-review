@@ -1,6 +1,6 @@
 export type User = { id: string; email: string; role: 'admin' | 'user'; enabled: boolean; createdAt: string }
-export type Doc = { id: string; title: string; updatedAt: string; createdAt: string }
-export type DocSummary = Doc & { latestVersionId: string; versionCount: number }
+export type Doc = { id: string; currentVersionId: string; title: string; updatedAt: string; createdAt: string }
+export type DocSummary = Doc & { versionCount: number }
 export type Page = { pageNo: number; width: number; height: number; ocrStatus: Status }
 export type Version = { id: string; documentId: string; versionNo: number; parentVersionId?: string; source: 'ai' | 'upload'; originalName?: string; name: string; pages?: Page[]; createdAt: string }
 export type Role = 'layout' | 'content' | 'job' | 'revision'
@@ -24,7 +24,7 @@ export type Finding = { id: string; agent: Exclude<Role, 'revision'>; payload: {
   status?: 'met' | 'partial' | 'unknown' | 'unmet'; reason?: string; evidence?: Evidence[]
 }}
 export type Snapshot = Run & { findings: Finding[] }
-export type Detail = Doc & { versions: Version[]; runs: Run[] }
+export type Detail = Doc & { teamVersionId?: string; versions: Version[]; runs: Run[] }
 export type Activity = {
   agent: Role; kind: 'message' | 'tool_started' | 'tool_finished' | 'model_error'
   text?: string; model?: string; tool?: string; callId?: string; arguments?: Record<string, unknown>

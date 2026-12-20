@@ -93,3 +93,7 @@ npm --prefix web run build
 ## 观测配置
 
 在服务端环境配置 OTEL_SERVICE_NAME=resume-review，分别设置 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT 和 OTEL_EXPORTER_OTLP_METRICS_ENDPOINT（完整 HTTP URL），鉴权使用 OTEL_EXPORTER_OTLP_HEADERS。支持仅配置一个信号。使用同一接收端时也可设置 OTEL_EXPORTER_OTLP_ENDPOINT 基址。管理后台的「运行观测」另需 SLS 读写配置，启用后会上传简历文本、模型与工具输入输出。详见[可观测性](docs/architecture.md#可观测性)。
+
+## 团队试运行
+
+[CCCC 沙箱和角色权限](docs/team.md)可对指定版本单独验证，默认关闭。简历列表和工作区记住上次选择的版本，切换使用 `PUT /api/versions/{id}/selection`。

@@ -4,7 +4,6 @@ import (
 	"context"
 	"path/filepath"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/Fragmentaim/resume-review/internal/postgres"
@@ -14,60 +13,36 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-type Service struct{ db *gorm.DB }
+type Service struct {
+	db   *gorm.DB
+	Team *Team
+}
 
 func New(db *gorm.DB) *Service { return &Service{db: db} }
 
 type Summary struct {
 	postgres.ResumeDocument
-	LatestVersionID string `json:"latestVersionId"`
-	VersionCount    int64  `json:"versionCount"`
+	VersionCount int64 `json:"versionCount"`
 }
 
 type Detail struct {
+	TeamVersionID string `json:"teamVersionId,omitempty"`
 	postgres.ResumeDocument
 	Versions []postgres.ResumeVersion `json:"versions"`
 	Runs     []postgres.WorkflowRun   `json:"runs"`
 }
 
 func (s *Service) List(ctx context.Context, owner string) ([]Summary, error) {
-	docs := []postgres.ResumeDocument{}
-	db := s.db.WithContext(ctx)
-	if err := db.Where("owner_id = ?", owner).Order("updated_at DESC, id DESC").Find(&docs).Error; err != nil {
-		return nil, err
-	}
-	result := make([]Summary, len(docs))
-	if len(docs) == 0 {
-		return result, nil
-	}
-	ids := make([]string, len(docs))
-	indexes := make(map[string]int, len(docs))
-	for i, doc := range docs {
-		result[i].ResumeDocument = doc
-		ids[i] = doc.ID
-		indexes[doc.ID] = i
-	}
-	var aggregates []struct {
-		DocumentID   string
-		VersionCount int64
-	}
-	if err := db.Model(&postgres.ResumeVersion{}).Select("document_id, COUNT(*) AS version_count").Where("document_id IN ?", ids).Group("document_id").Scan(&aggregates).Error; err != nil {
-		return nil, err
-	}
-	for _, row := range aggregates {
-		result[indexes[row.DocumentID]].VersionCount = row.VersionCount
-	}
-	var latest []postgres.ResumeVersion
-	maxima := db.Model(&postgres.ResumeVersion{}).Select("document_id, MAX(version_no) AS version_no").Where("document_id IN ?", ids).Group("document_id")
-	if err := db.Model(&postgres.ResumeVersion{}).
-		Select("resume_versions.id, resume_versions.document_id").
-		Joins("JOIN (?) AS latest ON latest.document_id = resume_versions.document_id AND latest.version_no = resume_versions.version_no", maxima).Scan(&latest).Error; err != nil {
-		return nil, err
-	}
-	for _, row := range latest {
-		result[indexes[row.DocumentID]].LatestVersionID = row.ID
-	}
-	return result, nil
+	docs := []Summary{}
+	err := s.db.WithContext(ctx).Table("resume_documents AS d").
+		Select("d.*, count(v.id) AS version_count").
+		Joins("LEFT JOIN resume_versions v ON v.document_id = d.id").
+		Where("d.owner_id = ?", owner).Group("d.id").Order("d.updated_at DESC,d.id DESC").Scan(&docs).Error
+	return docs, err
+}
+
+func (s *Service) SelectVersion(ctx context.Context, v postgres.ResumeVersion) error {
+	return s.db.WithContext(ctx).Model(&postgres.ResumeDocument{}).Where("id = ?", v.DocumentID).Update("current_version_id", v.ID).Error
 }
 
 func (s *Service) Document(ctx context.Context, owner, id string) (postgres.ResumeDocument, error) {
@@ -79,6 +54,9 @@ func (s *Service) Document(ctx context.Context, owner, id string) (postgres.Resu
 func (s *Service) Detail(ctx context.Context, doc postgres.ResumeDocument) (Detail, error) {
 	detail := Detail{ResumeDocument: doc, Versions: []postgres.ResumeVersion{}, Runs: []postgres.WorkflowRun{}}
 	db := s.db.WithContext(ctx)
+	if s.Team != nil && s.Team.version.DocumentID == doc.ID {
+		detail.TeamVersionID = s.Team.version.ID
+	}
 	if err := db.Preload("Pages", pageSummary).
 		Where("document_id = ?", doc.ID).Order("version_no DESC").Find(&detail.Versions).Error; err != nil {
 		return detail, err
@@ -126,8 +104,10 @@ func (s *Service) UploadParent(ctx context.Context, owner, docID, requested stri
 	db := s.ownedVersions(ctx, owner).Where("document_id = ?", docID)
 	if requested != "" {
 		db = db.Where("id = ?", requested)
+	} else {
+		db = db.Where("id = (SELECT current_version_id FROM resume_documents WHERE id = ?)", docID)
 	}
-	err := db.Order("version_no DESC").Take(&version).Error
+	err := db.Take(&version).Error
 	return version, err
 }
 
@@ -145,25 +125,26 @@ func (s *Service) CreateUpload(ctx context.Context, owner, title string, asset r
 	}
 	doc := postgres.ResumeDocument{ID: uuid.NewString(), OwnerID: owner, Title: title}
 	version := versionFrom(asset, doc.ID, "upload", 1, nil)
+	doc.CurrentVersionID = version.ID
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&doc).Error; err != nil {
 			return err
 		}
 		return createVersion(tx, &version)
 	})
-	return Summary{ResumeDocument: doc, LatestVersionID: version.ID, VersionCount: 1}, err
+	return Summary{ResumeDocument: doc, VersionCount: 1}, err
 }
 
 func (s *Service) AddVersion(ctx context.Context, parent postgres.ResumeVersion, asset render.Asset) (result postgres.ResumeVersion, err error) {
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result, err = s.AppendVersion(tx, parent, asset, "upload")
+		result, err = AppendVersion(tx, parent, asset, "upload")
 		return err
 	})
 	return
 }
 
 // AppendVersion runs in the caller's transaction so a revision and its run result commit together.
-func (s *Service) AppendVersion(tx *gorm.DB, parent postgres.ResumeVersion, asset render.Asset, source string) (postgres.ResumeVersion, error) {
+func AppendVersion(tx *gorm.DB, parent postgres.ResumeVersion, asset render.Asset, source string) (postgres.ResumeVersion, error) {
 	var doc postgres.ResumeDocument
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", parent.DocumentID).Take(&doc).Error
 	if err != nil {
@@ -177,7 +158,11 @@ func (s *Service) AppendVersion(tx *gorm.DB, parent postgres.ResumeVersion, asse
 	if err := createVersion(tx, &version); err != nil {
 		return postgres.ResumeVersion{}, err
 	}
-	return version, tx.Model(&doc).Update("updated_at", time.Now()).Error
+	update := tx.Model(&doc)
+	if source == "ai" {
+		update = update.Where("current_version_id = ?", parent.ID)
+	}
+	return version, update.Update("current_version_id", version.ID).Error
 }
 
 func versionFrom(asset render.Asset, documentID, source string, no int, parent *string) postgres.ResumeVersion {
