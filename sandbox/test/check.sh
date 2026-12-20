@@ -33,7 +33,7 @@ for i in {1..45}; do
 done
 grep -q 'MCP /mcp/advisor tools/call' "$root/provider.log"
 grep -q 'MCP /mcp/designer tools/call' "$root/provider.log"
-! grep -q 'UNEXPECTED TOOL' "$root/provider.log"
+if grep -q 'UNEXPECTED TOOL' "$root/provider.log"; then exit 1; fi
 docker stats --no-stream "$name"
 ipc actor_list '{}' | jq -e '[.actors[]|select(.running)|.id]|sort==["advisor","designer"]'
 ipc group_stop '{}' | jq -e '.running == false'
