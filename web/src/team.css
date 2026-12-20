@@ -22,3 +22,8 @@
 .team-panel textarea { resize: vertical; flex: 1; min-width: 0; border: 0; padding: 4px; background: transparent; color: inherit; font: inherit; font-size: 16px; }
 .team-panel form button { border-radius: 50%; color: #fff; background: #1d1d1f; }
 @media (max-width: 920px) { .team-panel [role=group] button { padding-inline: 5px; font-size: 12px; } }
+@media (min-width: 721px) {
+  .workspace-sidebar:has(.team-panel) { display: flex; flex-direction: column; }
+  .team-panel { display: flex; flex-direction: column; flex: 1; min-height: 360px; }
+  .team-feed { flex: 1; align-content: start; overflow-y: auto; scrollbar-width: thin; }
+}
