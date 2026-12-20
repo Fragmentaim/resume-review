@@ -44,7 +44,19 @@ go run ./cmd/server
 
 ### GitHub Actions 发布
 
-PR 运行 Go 检查和前端构建。`main` 更新后，Actions 将 Linux amd64 应用镜像按提交 SHA 发布到 GitHub Container Registry，再用镜像 digest 部署。首次部署从同一仓库拉取同步的PostgreSQL 16 和 RabbitMQ 4 镜像。
+PR 并行执行后端测试、静态检查与前端构建。`main` 在同一次工作流中打包已通过检查的 Linux amd64 二进制和前端 dist。BuildKit 通过名为 go 和 web 的构建上下文替代 Dockerfile 中的同名阶段。本地 Compose 仍从源码构建。镜像按提交 SHA 命名，部署固定到 digest。
+
+**切换到阿里云 ACR**。在深圳创建私有镜像仓库，给发布账号该仓库的推拉权限，给部署账号仅拉取权限。以下均在 GitHub 仓库 Settings → Secrets and variables → Actions 配置。
+
+| 类型 | 名称 | 值 |
+|---|---|---|
+| Secrets | `ACR_USERNAME`、`ACR_PASSWORD` | 发布账号的 Registry 用户名、访问密码 |
+| Secrets | `ACR_PULL_USERNAME`、`ACR_PULL_PASSWORD` | 只读账号的 Registry 用户名、访问密码 |
+| Variable | `ACR_IMAGE` | 控制台复制的公网仓库地址，格式为 `域名/命名空间/仓库`，不带协议、标签或摘要 |
+
+最后设置 `ACR_IMAGE`，在 Actions 的 CI and release 页面选择 main 手动运行一次。核对日志中的目标仓库、镜像摘要、拉取耗时及健康检查。未配置该变量时使用 GHCR。已选择 ACR 后，鉴权或推拉失败会终止发布。要切回 GHCR，移除变量并重新执行 main 工作流。服务器通过 SSH 标准输入接收拉取密码，临时 Docker 配置随命令结束删除。
+
+每个仓库首次发布会补齐缺少的 `postgres-16` 和 `rabbitmq-4-alpine` 镜像。升级依赖时显式更新这些标签和服务器本地镜像。
 
 Chromium、Poppler、LibreOffice 和字体放在按 Dockerfile 内容标识的运行时镜像里。发布时固定 Go 二进制和前端产物所在镜像层的文件时间戳。服务器按层摘要复用已有内容，应用产物内容变化时才需要下载对应的新层。修改 Dockerfile 会生成新的运行时镜像。
 

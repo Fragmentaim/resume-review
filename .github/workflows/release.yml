@@ -1,6 +1,7 @@
 name: CI and release
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main]
   push:
@@ -11,11 +12,13 @@ permissions:
 
 concurrency:
   group: resume-review-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: "0"
     services:
       rabbitmq:
         image: rabbitmq:4-alpine
@@ -47,11 +50,6 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: web/package-lock.json
       - name: Check Go
         env:
           TEST_AMQP_URL: amqp://resume:ci-test-password@127.0.0.1:5672/
@@ -59,14 +57,40 @@ jobs:
         run: |
           go test ./...
           go vet ./...
+      - name: Build server
+        run: go build -buildvcs=false -ldflags="-s -w" -o bin/resume-server ./cmd/server
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request'
+        with:
+          name: server
+          path: bin/resume-server
+          retention-days: 1
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
       - name: Build web
         run: |
           npm --prefix web ci
           npm --prefix web run build
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request'
+        with:
+          name: web
+          path: web/dist/
+          retention-days: 1
 
   publish:
-    if: github.event_name == 'push'
-    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [test, web]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -77,30 +101,57 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: server
+          path: ${{ runner.temp }}/server
+      - uses: actions/download-artifact@v8
+        with:
+          name: web
+          path: ${{ runner.temp }}/frontend/src/web/dist
       - name: Build and publish image
         id: image
         env:
-          REGISTRY_TOKEN: ${{ github.token }}
+          ACR_IMAGE: ${{ vars.ACR_IMAGE }}
+          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          printf '%s\n' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          chmod 755 "$RUNNER_TEMP/server/resume-server"
+          if [[ -n "$ACR_IMAGE" ]]; then
+            image="$ACR_IMAGE"
+            printf '%s\n' "${ACR_PASSWORD:?Missing ACR_PASSWORD}" | docker login "${image%%/*}" -u "${ACR_USERNAME:?Missing ACR_USERNAME}" --password-stdin
+          else
+            image="ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+            printf '%s\n' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          fi
           # Timestamp rewriting requires a builder that can push without unpacking.
           docker buildx create --name release-builder --driver docker-container --use
           runtime_version=$(sha256sum Dockerfile | cut -d ' ' -f 1)
           runtime_tag="$image:runtime-$runtime_version"
           runtime_error="$RUNNER_TEMP/runtime-inspect-error"
-          if runtime_digest=$(docker buildx imagetools inspect "$runtime_tag" --format '{{ .Manifest.Digest }}' 2>"$runtime_error"); then
+          inspect_digest() {
+            docker buildx imagetools inspect "$1" --format '{{ .Manifest.Digest }}' 2>"$runtime_error"
+          }
+          require_missing_tag() {
+            if ! grep -Eiq ': not found|manifest unknown' "$runtime_error"; then
+              cat "$runtime_error" >&2
+              exit 1
+            fi
+          }
+          if runtime_digest=$(inspect_digest "$runtime_tag"); then
             echo "Reusing runtime image $image@$runtime_digest"
-          elif grep -Eiq ': not found|manifest unknown' "$runtime_error"; then
+          else
+            require_missing_tag
             docker buildx build --platform linux/amd64 --target runtime --push \
               --tag "$runtime_tag" --metadata-file "$RUNNER_TEMP/runtime.json" .
             runtime_digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/runtime.json")
             echo "Published runtime image $image@$runtime_digest"
-          else
-            cat "$runtime_error" >&2
-            exit 1
           fi
+          # Named contexts replace the Dockerfile build stages with the tested outputs.
           docker buildx build --platform linux/amd64 \
+            --build-context go="$RUNNER_TEMP/server" \
+            --build-context web="$RUNNER_TEMP/frontend" \
             --output type=image,push=true,rewrite-timestamp=true \
             --build-arg SOURCE_DATE_EPOCH=0 \
             --build-arg "RUNTIME_IMAGE=$image@$runtime_digest" \
@@ -111,12 +162,16 @@ jobs:
           digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")
           echo "Published $image@$digest for $GITHUB_SHA"
           echo "ref=$image@$digest" >> "$GITHUB_OUTPUT"
-          docker pull --platform linux/amd64 postgres:16
-          docker tag postgres:16 "$image:postgres-16"
-          docker push "$image:postgres-16"
-          docker pull --platform linux/amd64 rabbitmq:4-alpine
-          docker tag rabbitmq:4-alpine "$image:rabbitmq-4-alpine"
-          docker push "$image:rabbitmq-4-alpine"
+          # Seed a new registry once. Routine releases only update the application.
+          for dep in postgres:16 rabbitmq:4-alpine; do
+            tag="$image:${dep/:/-}"
+            if ! inspect_digest "$tag" >/dev/null; then
+              require_missing_tag
+              docker pull --platform linux/amd64 "$dep"
+              docker tag "$dep" "$tag"
+              docker push "$tag"
+            fi
+          done
 
   deploy:
     if: vars.DEPLOY_HOST != ''
@@ -136,6 +191,8 @@ jobs:
           SSH_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           IMAGE_REF: ${{ needs.publish.outputs.image }}
+          ACR_PULL_USERNAME: ${{ secrets.ACR_PULL_USERNAME }}
+          ACR_PULL_PASSWORD: ${{ secrets.ACR_PULL_PASSWORD }}
           GH_TOKEN: ${{ github.token }}
         run: |
           : "${DEPLOY_USER:?Set DEPLOY_USER}" "${SSH_KNOWN_HOSTS:?Set DEPLOY_KNOWN_HOSTS}" "${SSH_KEY:?Set DEPLOY_SSH_KEY}"
@@ -159,7 +216,7 @@ jobs:
             set -e
             auth_dir=$(mktemp -d)
             trap "rm -rf \"$auth_dir\"" EXIT
-            docker --config "$auth_dir" login ghcr.io --username "$1" --password-stdin
+            docker --config "$auth_dir" login "${2%%/*}" --username "$1" --password-stdin
             started=$SECONDS
             docker --config "$auth_dir" pull "$2"
             echo "Application image pull took $((SECONDS - started))s"
@@ -174,8 +231,15 @@ jobs:
               docker tag "$postgres_image" postgres:16
             fi
           '
-          printf -v command 'bash -c %q _ %q %q' "$remote_pull" "$GITHUB_ACTOR" "$IMAGE_REF"
-          printf '%s\n' "$GH_TOKEN" | ssh "${ssh_options[@]}" "$target" "$command"
+          if [[ "$IMAGE_REF" == ghcr.io/* ]]; then
+            username=$GITHUB_ACTOR
+            password=$GH_TOKEN
+          else
+            username=${ACR_PULL_USERNAME:?Missing ACR_PULL_USERNAME}
+            password=${ACR_PULL_PASSWORD:?Missing ACR_PULL_PASSWORD}
+          fi
+          printf -v command 'bash -c %q _ %q %q' "$remote_pull" "$username" "$IMAGE_REF"
+          printf '%s\n' "$password" | ssh "${ssh_options[@]}" "$target" "$command"
           echo "Deploying $GITHUB_SHA as $IMAGE_REF"
           printf -v command 'bash %q %q' "$release/deploy.sh" "$IMAGE_REF"
           ssh "${ssh_options[@]}" "$target" "$command"
