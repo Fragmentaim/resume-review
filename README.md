@@ -46,12 +46,12 @@ go run ./cmd/server
 
 PR 并行执行后端测试、静态检查与前端构建。`main` 在同一次工作流中打包已通过检查的 Linux amd64 二进制和前端 dist。BuildKit 通过名为 go 和 web 的构建上下文替代 Dockerfile 中的同名阶段。本地 Compose 仍从源码构建。镜像按提交 SHA 命名，部署固定到 digest。
 
-**切换到阿里云 ACR**。在深圳创建私有镜像仓库，给发布账号该仓库的推拉权限，给部署账号仅拉取权限。以下均在 GitHub 仓库 Settings → Secrets and variables → Actions 配置。
+**切换到阿里云 ACR**。在深圳创建私有镜像仓库，给简评账号该仓库的推拉权限。发布与部署共用该账号，部署期间服务器也具有推送权限。以下均在 GitHub 仓库 Settings → Secrets and variables → Actions 配置。
 
 | 类型 | 名称 | 值 |
 |---|---|---|
-| Secrets | `ACR_USERNAME`、`ACR_PASSWORD` | 发布账号的 Registry 用户名、访问密码 |
-| Secrets | `ACR_PULL_USERNAME`、`ACR_PULL_PASSWORD` | 只读账号的 Registry 用户名、访问密码 |
+| Secrets | `ACR_USERNAME`、`ACR_PASSWORD` | 简评账号的 Registry 用户名、访问密码 |
+| Variable | `ACR_PULL_HOST` | 可选。服务器能访问专有网络时填写控制台提供的内网域名，仅填域名。留空使用公网。 |
 | Variable | `ACR_IMAGE` | 控制台复制的公网仓库地址，格式为 `域名/命名空间/仓库`，不带协议、标签或摘要 |
 
 最后设置 `ACR_IMAGE`，在 Actions 的 CI and release 页面选择 main 手动运行一次。核对日志中的目标仓库、镜像摘要、拉取耗时及健康检查。未配置该变量时使用 GHCR。已选择 ACR 后，鉴权或推拉失败会终止发布。要切回 GHCR，移除变量并重新执行 main 工作流。服务器通过 SSH 标准输入接收拉取密码，临时 Docker 配置随命令结束删除。
