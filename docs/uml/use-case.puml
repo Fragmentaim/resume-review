@@ -20,7 +20,6 @@ rectangle "简历多智能体评审系统" {
   usecase "对比原版与改版" as Compare
   usecase "按原条件复评" as Recheck
   usecase "管理用户账号" as Users
-  usecase "查看模型调用结果" as Calls
 }
 Applicant --> Login
 Applicant --> Upload
@@ -38,7 +37,6 @@ Applicant --> Compare
 Applicant --> Recheck
 Admin --> Login
 Admin --> Users
-Admin --> Calls
 Context ..> Review : <<extend>>
 Revise ..> Render : <<include>>
 Recheck ..> Review : <<include>>

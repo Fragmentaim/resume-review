@@ -138,10 +138,7 @@ def run(base, live, review_only=False):
     if not live:
         assert followup["scores"]["layout"] == 10 and followup["scores"]["content"] == 10
     admin = login(base, os.environ.get("SMOKE_ADMIN_EMAIL", "admin@example.test"))
-    rows = expect(admin.get(base + f"/api/admin/model-calls?runId={review['id']}")).json()["items"]
-    completed = {row["agent"] for row in rows if row["status"] == "succeeded"}
-    assert {"layout", "content", "job"} <= completed
-    assert all(row["errorCode"] and row["errorMessage"] for row in rows if row["status"] == "failed")
+    expect(admin.get(base + "/api/admin/model-calls"), 404)
     actor = expect(admin.get(base + "/api/admin/users", params={"q": email})).json()["items"][0]
     expect(admin.patch(base + f"/api/admin/users/{actor['id']}/status", json={"enabled": False}), 204)
     assert session.get(base + "/api/documents").status_code == 401

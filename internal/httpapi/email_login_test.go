@@ -32,7 +32,7 @@ func TestEmailLogin(t *testing.T) {
 	if err := db.Create(&postgres.User{ID: uuid.NewString(), Email: adminEmail, Role: "admin", Enabled: true}).Error; err != nil {
 		t.Fatal(err)
 	}
-	handler := New(accounts, nil, nil, nil, db, false, t.TempDir())
+	handler := New(accounts, nil, nil, nil, false, t.TempDir())
 
 	request := func(method, path string, body map[string]string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
 		t.Helper()

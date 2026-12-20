@@ -9,8 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Fragmentaim/resume-review/internal/telemetry"
 	"github.com/Fragmentaim/resume-review/internal/workflow"
 	"github.com/cloudwego/eino/schema"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // MiniMax can include <think> sections in Content even when the SDK also
@@ -38,7 +41,11 @@ func executeTool(ctx context.Context, input workflow.Input, role string, tool ag
 		if err := input.Report(ctx, activity); err != nil {
 			return nil, nil, false, err
 		}
-		result, err = tool.call(ctx, call.Function.Arguments)
+		label := attribute.String("tool", activity.Tool)
+		toolCtx, span := telemetry.Tracer.Start(ctx, "tool."+activity.Tool, trace.WithAttributes(label))
+		start := time.Now()
+		result, err = tool.call(toolCtx, call.Function.Arguments)
+		telemetry.Finish(toolCtx, span, start, "tool", err != nil, label)
 	}
 	activity.Kind = "tool_finished"
 	activity.Arguments = result.Arguments

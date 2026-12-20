@@ -56,7 +56,6 @@ package Records {
   class WorkflowRun
   class ReviewFinding
   class RunEvent
-  class ModelCall
 }
 Server --> AccountService
 Server --> ResumeService
@@ -81,5 +80,4 @@ ResumeVersion "1" -- "0..*" WorkflowRun : input
 WorkflowRun "0..1" --> "0..1" ResumeVersion : output
 WorkflowRun "1" *-- "0..*" ReviewFinding
 WorkflowRun "1" *-- "1..*" RunEvent
-WorkflowRun "1" *-- "0..*" ModelCall
 @enduml

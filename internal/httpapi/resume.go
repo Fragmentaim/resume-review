@@ -9,10 +9,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Fragmentaim/resume-review/internal/postgres"
 	"github.com/Fragmentaim/resume-review/internal/render"
+	"github.com/Fragmentaim/resume-review/internal/telemetry"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 func (s *Server) documents(w http.ResponseWriter, r *http.Request, user postgres.User) {
@@ -77,7 +80,13 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request, user postgres.Us
 		}
 	}
 
-	asset, err := s.renderer.Upload(r.Context(), name, data)
+	ctx, span := telemetry.Tracer.Start(r.Context(), "document.upload")
+	defer span.End()
+	r = r.WithContext(ctx)
+	renderCtx, renderSpan := telemetry.Tracer.Start(ctx, "document.render")
+	start := time.Now()
+	asset, err := s.renderer.Upload(renderCtx, name, data)
+	telemetry.Finish(renderCtx, renderSpan, start, "document.render", err != nil)
 	if errors.Is(err, render.ErrPDF) || errors.Is(err, render.ErrPages) || errors.Is(err, render.ErrUpload) || errors.Is(err, render.ErrConvert) {
 		replyError(w, 422, "invalid_file", err.Error())
 		return
@@ -100,6 +109,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request, user postgres.Us
 		serverError(w, err)
 		return
 	}
+	span.SetAttributes(attribute.String("version.id", versionID))
 	if err := s.workflows.QueuePages(r.Context(), versionID, asset.Pages); err != nil {
 		replyError(w, 503, "ocr_queue", "文件已保存，解析投递失败。请从我的简历打开后重试失败页。")
 		return

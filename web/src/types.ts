@@ -39,7 +39,6 @@ export type Event = { timestamp: number } & (
   | { type: 'RUN_FINISHED'; result?: { scores?: Scores; versionId?: string; versionNo?: number } }
   | { type: 'RUN_ERROR'; message: string; code: 'failed' }
 )
-export type Call = { id: string; runId: string; agent: Role; model: string; provider: string; status: 'running' | 'succeeded' | 'failed'; startedAt: string; latencyMs: number; errorCode?: string; errorMessage?: string }
 export type Result<T> = { items: T[]; total: number }
 
 export const roleLabel: Record<Role, string> = { layout: '排版审阅', content: '内容审阅', job: '岗位匹配', revision: '改稿' }

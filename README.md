@@ -1,6 +1,6 @@
 # 简评 · 简历多智能体评审系统
 
-上传简历文件后，用户可以看简历预览、提交可选的岗位 JD 或背景信息、实时接收评审意见，并查看原版、AI 改稿和复评分数。每份简历独立保留版本历史。管理员可以启停用户账号，按模型、角色和状态查看调用记录。
+上传简历文件后，用户可以看简历预览、提交可选的岗位 JD 或背景信息、实时接收评审意见，并查看原版、AI 改稿和复评分数。每份简历独立保留版本历史。管理员可以启停用户账号。模型调用在 OTel 后台查看。
 
 ## 运行
 
@@ -22,7 +22,11 @@ docker compose up --build
 
 打开 <http://127.0.0.1:8080>，输入邮箱并获取 6 位验证码。每个邮箱 60 秒可以发一次，验证码 5 分钟有效，连续输错 5 次后失效。发信失败会显示错误，冷却结束后自行重发。
 
-新账号默认是普通用户。管理员由数据库授权，管理员邮箱完成首次登录后执行以下 SQL，替换示例邮箱即可。\n\n    UPDATE users SET role = 'admin' WHERE email = 'admin@example.test';\n\nPostgreSQL、RabbitMQ 和简历文件各自保存在 Compose 卷中。旧开发库如有 `users.password_hash`，切换前先备份，再执行一次 [drop-password.sql](scripts/drop-password.sql)。脚本会删除密码摘要。新库不需要执行。旧版本目录的升级和回退见 [部署说明](docs/architecture.md#升级与运行)。演示数据和真实数据请使用独立数据库及存储目录。
+新账号默认是普通用户。管理员由数据库授权，管理员邮箱完成首次登录后执行以下 SQL，替换示例邮箱即可。
+
+    UPDATE users SET role = 'admin' WHERE email = 'admin@example.test';
+
+PostgreSQL、RabbitMQ 和简历文件各自保存在 Compose 卷中。旧开发库如有 `users.password_hash`，切换前先备份，再执行一次 [drop-password.sql](scripts/drop-password.sql)。脚本会删除密码摘要。新库不需要执行。旧版本目录的升级和回退见 [部署说明](docs/architecture.md#升级与运行)。演示数据和真实数据请使用独立数据库及存储目录。
 
 远程部署时使用 HTTPS，设置 `COOKIE_SECURE=true`，关闭反向代理对 SSE 的响应缓冲。密钥只写入服务端环境。
 
@@ -73,3 +77,7 @@ npm --prefix web run build
 ```
 
 [本地端到端测试](testdata/README.md)覆盖邮件验证码、上传、流式评审与回放、改稿、复评、访问权限及手机布局。
+
+## 观测配置
+
+在服务端环境配置 OTEL_SERVICE_NAME=resume-review，分别设置 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT 和 OTEL_EXPORTER_OTLP_METRICS_ENDPOINT（完整 HTTP URL），鉴权使用 OTEL_EXPORTER_OTLP_HEADERS。支持仅配置一个信号。使用同一接收端时也可设置 OTEL_EXPORTER_OTLP_ENDPOINT 基址。详见[可观测性](docs/architecture.md#可观测性)。

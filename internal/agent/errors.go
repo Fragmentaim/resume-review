@@ -5,17 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"net"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/Fragmentaim/resume-review/internal/postgres"
 	einoopenai "github.com/cloudwego/eino-ext/components/model/openai"
-	"github.com/google/uuid"
 	openaisdk "github.com/meguminnnnnnnnn/go-openai"
-	"gorm.io/gorm"
 )
 
 type callError struct {
@@ -74,50 +69,4 @@ func classify(err error) *callError {
 		return &callError{"invalid_response", "模型服务返回了无法解析的响应，可以重试。", true}
 	}
 	return &callError{"model_error", "模型服务未能完成这次调用。", true}
-}
-
-func (e *Engine) startCall(ctx context.Context, runID, role string) (postgres.ModelCall, error) {
-	row := postgres.ModelCall{ID: uuid.NewString(), RunID: runID, Agent: role, Model: e.modelID(role), Status: "running", Provider: e.provider, StartedAt: time.Now()}
-	err := e.db.WithContext(ctx).Create(&row).Error
-	return row, err
-}
-
-func (e *Engine) finishCall(row postgres.ModelCall, failure *callError) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
-	changes := map[string]any{"status": "succeeded", "latency_ms": time.Since(row.StartedAt).Milliseconds()}
-	if failure != nil {
-		changes["status"] = "failed"
-		changes["error_code"] = failure.code
-		changes["error_message"] = failure.reason
-	}
-	slog.Info("model_call", "run_id", row.RunID, "call_id", row.ID, "agent", row.Agent,
-		"provider", row.Provider, "model", row.Model, "status", changes["status"],
-		"latency_ms", changes["latency_ms"], "error_code", changes["error_code"])
-	if err := e.db.WithContext(ctx).Model(&row).Updates(changes).Error; err != nil {
-		slog.Error("保存模型调用状态", "id", row.ID, "error", err)
-	}
-}
-
-func ListCalls(ctx context.Context, db *gorm.DB, role, status, query, runID string, offset, limit int) ([]postgres.ModelCall, int64, error) {
-	calls := []postgres.ModelCall{}
-	q := db.WithContext(ctx).Model(&postgres.ModelCall{})
-	if role != "" {
-		q = q.Where("agent = ?", role)
-	}
-	if status != "" {
-		q = q.Where("status = ?", status)
-	}
-	if query != "" {
-		q = q.Where("model ILIKE ?", "%"+query+"%")
-	}
-	if runID != "" {
-		q = q.Where("run_id = ?", runID)
-	}
-	var total int64
-	if err := q.Count(&total).Error; err != nil {
-		return nil, 0, err
-	}
-	err := q.Order("started_at DESC, id DESC").Offset(offset).Limit(limit).Find(&calls).Error
-	return calls, total, err
 }

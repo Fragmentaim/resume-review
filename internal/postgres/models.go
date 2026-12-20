@@ -98,20 +98,6 @@ type RunEvent struct {
 	CreatedAt time.Time       `json:"-"`
 }
 
-type ModelCall struct {
-	ID           string       `gorm:"type:uuid;primaryKey" json:"id"`
-	RunID        string       `gorm:"type:uuid;not null;index" json:"runId"`
-	Run          *WorkflowRun `json:"-"`
-	Agent        string       `gorm:"not null" json:"agent"`
-	Provider     string       `gorm:"not null" json:"provider"`
-	Model        string       `gorm:"not null" json:"model"`
-	Status       string       `gorm:"not null;index" json:"status"`
-	StartedAt    time.Time    `gorm:"index" json:"startedAt"`
-	LatencyMS    int64        `json:"latencyMs"`
-	ErrorCode    string       `json:"errorCode,omitempty"`
-	ErrorMessage string       `json:"errorMessage,omitempty"`
-}
-
 func Open(dsn string) (*gorm.DB, error) {
 	db, err := gorm.Open(pg.Open(dsn), &gorm.Config{TranslateError: true, Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
@@ -124,7 +110,7 @@ func Open(dsn string) (*gorm.DB, error) {
 	pool.SetMaxOpenConns(20)
 	pool.SetMaxIdleConns(8)
 	pool.SetConnMaxLifetime(30 * time.Minute)
-	if err := db.AutoMigrate(&User{}, &EmailLoginCode{}, &ResumeDocument{}, &ResumeVersion{}, &ResumePage{}, &WorkflowRun{}, &ReviewFinding{}, &RunEvent{}, &ModelCall{}); err != nil {
+	if err := db.AutoMigrate(&User{}, &EmailLoginCode{}, &ResumeDocument{}, &ResumeVersion{}, &ResumePage{}, &WorkflowRun{}, &ReviewFinding{}, &RunEvent{}); err != nil {
 		_ = pool.Close()
 		return nil, err
 	}

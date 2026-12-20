@@ -9,12 +9,14 @@ import (
 	"time"
 
 	"github.com/Fragmentaim/resume-review/internal/render"
+	"github.com/Fragmentaim/resume-review/internal/telemetry"
 	"github.com/Fragmentaim/resume-review/internal/workflow"
 	"github.com/Fragmentaim/resume-review/skills"
 	"github.com/cloudwego/eino-ext/components/model/openai"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
-	"gorm.io/gorm"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type Config struct {
@@ -24,30 +26,27 @@ type Config struct {
 }
 
 type Engine struct {
-	db                     *gorm.DB
-	renderer               *render.Service
-	provider, defaultModel string
-	names                  map[string]string
-	models                 map[string]model.ToolCallingChatModel
-	prompts                *skills.Prompts
-	fixture                bool
+	renderer     *render.Service
+	defaultModel string
+	names        map[string]string
+	models       map[string]model.ToolCallingChatModel
+	prompts      *skills.Prompts
+	fixture      bool
 }
 
-func New(ctx context.Context, db *gorm.DB, renderer *render.Service, cfg Config) (*Engine, error) {
+func New(ctx context.Context, renderer *render.Service, cfg Config) (*Engine, error) {
 	prompts, err := skills.Load()
 	if err != nil {
 		return nil, err
 	}
-	result := &Engine{db: db, renderer: renderer, prompts: prompts, fixture: cfg.Mode == "fixture"}
+	result := &Engine{renderer: renderer, prompts: prompts, fixture: cfg.Mode == "fixture"}
 	if result.fixture {
-		result.provider = "fixture"
 		result.defaultModel = "local-fixture"
 		return result, nil
 	}
 	if cfg.APIKey == "" || cfg.DefaultModel == "" {
 		return nil, errors.New("请配置 MODEL_API_KEY 和 MODEL_NAME，或设置 MODEL_MODE=fixture 运行本地演示")
 	}
-	result.provider = "openai-compatible"
 	result.defaultModel = cfg.DefaultModel
 	result.names = cfg.RoleModels
 	result.models = make(map[string]model.ToolCallingChatModel)
@@ -84,7 +83,11 @@ func (e *Engine) modelID(role string) string {
 	return e.defaultModel
 }
 
-func (e *Engine) Review(ctx context.Context, role string, input workflow.Input, submit func(context.Context, workflow.Finding) error) error {
+func (e *Engine) Review(ctx context.Context, role string, input workflow.Input, submit func(context.Context, workflow.Finding) error) (err error) {
+	labels := []attribute.KeyValue{attribute.String("agent", role)}
+	ctx, span := telemetry.Tracer.Start(ctx, "agent."+role, trace.WithAttributes(labels...))
+	start := time.Now()
+	defer func() { telemetry.Finish(ctx, span, start, "agent", err != nil, labels...) }()
 	tool := reviewTool(role, input, submit)
 	if e.fixture {
 		return e.fixtureReview(ctx, role, input, tool)
@@ -186,14 +189,21 @@ func (e *Engine) run(ctx context.Context, input workflow.Input, role string, his
 
 func (e *Engine) generate(ctx context.Context, input workflow.Input, role string, model model.ToolCallingChatModel, history []*schema.Message, options ...model.Option) (*schema.Message, error) {
 	for attempt := 0; attempt < 2; attempt++ {
-		row, err := e.startCall(ctx, input.RunID, role)
-		if err != nil {
-			return nil, err
-		}
-		reader, err := model.Stream(ctx, history, options...)
+		start := time.Now()
+		name := e.modelID(role)
+		labels := []attribute.KeyValue{attribute.String("agent", role), attribute.String("model", name)}
+		call, span := telemetry.Tracer.Start(ctx, "llm.chat", trace.WithAttributes(labels...))
+		span.SetAttributes(attribute.Int("attempt", attempt+1))
+		reader, err := model.Stream(call, history, options...)
 		var message *schema.Message
 		if err == nil {
-			message, err = readReply(reader, func(text string) { input.Preview(role, text) })
+			message, err = readReply(reader, func(text string) { input.Preview(role, text) }, func() { telemetry.FirstToken(call, start, labels...) })
+		}
+		if message != nil && message.ResponseMeta != nil && message.ResponseMeta.Usage != nil {
+			u := message.ResponseMeta.Usage
+			telemetry.Tokens(call, "input", u.PromptTokens, labels...)
+			telemetry.Tokens(call, "output", u.CompletionTokens, labels...)
+			span.SetAttributes(attribute.Int("llm.tokens.cached", u.PromptTokenDetails.CachedTokens))
 		}
 		var failure *callError
 		switch {
@@ -203,13 +213,16 @@ func (e *Engine) generate(ctx context.Context, input workflow.Input, role string
 			failure = &callError{"output_limit", "模型在输出上限前未完成本轮回复，可以重试。", true}
 		case message == nil || (message.Content == "" && len(message.ToolCalls) == 0):
 			failure = &callError{"empty_response", "模型服务未返回可用结果，可以重试。", true}
-		default:
-			e.finishCall(row, nil)
+		}
+		if failure != nil {
+			span.SetAttributes(attribute.String("error.type", failure.code))
+		}
+		telemetry.Finish(call, span, start, "llm.chat", failure != nil, labels...)
+		if failure == nil {
 			return message, nil
 		}
-		e.finishCall(row, failure)
 		if err := input.Report(ctx, workflow.Activity{
-			Kind: "model_error", Agent: role, Model: row.Model, Error: failure.reason, DurationMS: time.Since(row.StartedAt).Milliseconds(),
+			Kind: "model_error", Agent: role, Model: name, Error: failure.reason, DurationMS: time.Since(start).Milliseconds(),
 		}); err != nil {
 			return nil, err
 		}
@@ -225,7 +238,7 @@ func (e *Engine) generate(ctx context.Context, input workflow.Input, role string
 	return nil, errors.New("模型未返回结果")
 }
 
-func readReply(reader *schema.StreamReader[*schema.Message], preview func(string)) (*schema.Message, error) {
+func readReply(reader *schema.StreamReader[*schema.Message], preview func(string), first func()) (*schema.Message, error) {
 	defer reader.Close()
 	var chunks []*schema.Message
 	var raw strings.Builder
@@ -243,6 +256,10 @@ func readReply(reader *schema.StreamReader[*schema.Message], preview func(string
 		}
 		if err != nil {
 			return nil, err
+		}
+		if first != nil && (chunk.Content != "" || chunk.ReasoningContent != "" || len(chunk.ToolCalls) > 0) {
+			first()
+			first = nil
 		}
 		chunks = append(chunks, chunk)
 		if chunk.Content == "" {

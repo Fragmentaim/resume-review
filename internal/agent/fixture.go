@@ -13,17 +13,11 @@ import (
 )
 
 func (e *Engine) fixtureReview(ctx context.Context, role string, input workflow.Input, tool agentTool) error {
-	call, err := e.startCall(ctx, input.RunID, role)
-	if err != nil {
-		return err
-	}
 	select {
 	case <-ctx.Done():
-		e.finishCall(call, classify(ctx.Err()))
 		return ctx.Err()
 	case <-time.After(300 * time.Millisecond):
 	}
-	e.finishCall(call, nil)
 	if input.Version.Source == "ai" && role != workflow.Job {
 		return nil
 	}
@@ -39,22 +33,17 @@ func (e *Engine) fixtureReview(ctx context.Context, role string, input workflow.
 		}
 		raw = `{"requirement":"具备 Go 开发经验","kind":"required","status":"met","reason":"示例项目使用 Go 实现库存台账。","blockIds":["P1-B02"]}`
 	}
-	_, _, rejected, err := executeTool(ctx, input, role, tool, schema.ToolCall{ID: call.ID, Function: schema.FunctionCall{Name: tool.info.Name, Arguments: raw}})
+	_, _, rejected, err := executeTool(ctx, input, role, tool, schema.ToolCall{ID: uuid.NewString(), Function: schema.FunctionCall{Name: tool.info.Name, Arguments: raw}})
 	if err != nil {
 		return err
 	}
 	if rejected {
 		return errors.New("演示评审参数无效")
 	}
-	return input.Report(ctx, workflow.Activity{Agent: role, Kind: "message", Model: call.Model, Text: "本地演示已提交一条示例意见。"})
+	return input.Report(ctx, workflow.Activity{Agent: role, Kind: "message", Model: e.modelID(role), Text: "本地演示已提交一条示例意见。"})
 }
 
 func (e *Engine) fixtureRevise(ctx context.Context, input workflow.Input, w *workspace, tools []agentTool) error {
-	call, err := e.startCall(ctx, input.RunID, workflow.Revision)
-	if err != nil {
-		return err
-	}
-	e.finishCall(call, nil)
 	byName := make(map[string]agentTool, len(tools))
 	for _, tool := range tools {
 		byName[tool.info.Name] = tool
