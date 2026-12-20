@@ -11,7 +11,7 @@
 +        "--tools".into(), String::new(),
 +        "--allowedTools".into(), "mcp__cccc".into(), "mcp__resume".into(),
 +    ]);
- 
+
      Ok(PreparedClaude {
          executable: executable.to_string_lossy().into_owned(),
 --- a/crates/cccc-mcp/src/lib.rs
@@ -50,5 +50,5 @@
 +    matches!(name, "cccc_message_send" | "cccc_message_reply" | "cccc_inbox_read"
 +        | "cccc_inbox_mark_read" | "cccc_context_get" | "cccc_task")
  }
- 
+
  fn protocol_error(id: Value, code: i64, message: &str) -> Value {

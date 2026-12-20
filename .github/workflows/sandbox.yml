@@ -1,10 +1,13 @@
 name: CCCC sandbox
 on:
   pull_request:
-    paths: ['sandbox/**', 'cmd/sandbox/**', 'internal/team/**', '.github/workflows/sandbox.yml']
+    paths: ['sandbox/**', 'cmd/sandbox/**', 'internal/resume/team_*.go', '.github/workflows/sandbox.yml']
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: cccc-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   verify:
     runs-on: ubuntu-24.04
@@ -19,7 +22,13 @@ jobs:
           ref: 5390d6c2b9833c62bc6fc837f1d2da764a0d5fb1
           path: cccc
           persist-credentials: false
+      - uses: actions/cache@v5
+        id: daemon
+        with:
+          path: cccc/target/debug/cccc
+          key: cccc-ubuntu-24.04-5390d6c2-${{ hashFiles('sandbox/cccc.patch') }}
       - name: Build restricted daemon
+        if: steps.daemon.outputs.cache-hit != 'true'
         working-directory: cccc
         run: |
           git apply --check ../sandbox/cccc.patch

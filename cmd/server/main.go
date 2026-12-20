@@ -19,6 +19,7 @@ import (
 	"github.com/Fragmentaim/resume-review/internal/postgres"
 	"github.com/Fragmentaim/resume-review/internal/render"
 	"github.com/Fragmentaim/resume-review/internal/resume"
+
 	"github.com/Fragmentaim/resume-review/internal/telemetry"
 	"github.com/Fragmentaim/resume-review/internal/workflow"
 	"github.com/joho/godotenv"
@@ -105,6 +106,11 @@ func run() error {
 				slog.Error("SLS flush failed", "error", err)
 			}
 		}()
+	}
+	if id := os.Getenv("TEAM_VERSION_ID"); id != "" {
+		if err := resumes.StartTeam(ctx, store, id, env("TEAM_BRIDGE_DIR", "/bridge"), env("TEAM_MODEL_URL", "https://api.deepseek.com/anthropic"), os.Getenv("MODEL_API_KEY")); err != nil {
+			return err
+		}
 	}
 	workflows := workflow.New(db, resumes, store, engine, parser, archive)
 	workers, err := strconv.Atoi(env("WORKERS", "2"))

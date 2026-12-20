@@ -16,6 +16,7 @@ import (
 	"github.com/Fragmentaim/resume-review/internal/postgres"
 	"github.com/Fragmentaim/resume-review/internal/render"
 	"github.com/Fragmentaim/resume-review/internal/resume"
+
 	"github.com/Fragmentaim/resume-review/internal/telemetry"
 	"github.com/Fragmentaim/resume-review/internal/workflow"
 	"github.com/google/uuid"
@@ -43,8 +44,12 @@ func New(accounts *account.Service, resumes *resume.Service, workflows *workflow
 	mux.HandleFunc("GET /api/documents", server.auth(false, server.documents))
 	mux.HandleFunc("GET /api/documents/{id}", server.auth(false, server.document))
 	mux.HandleFunc("POST /api/documents/{id}/versions", server.auth(false, server.upload))
+	mux.HandleFunc("GET /api/versions/{id}/team/events", server.withTeam(server.teamEvents))
+	mux.HandleFunc("GET /api/versions/{id}/team/preview", server.withTeam(server.teamPreview))
+	mux.HandleFunc("POST /api/versions/{id}/team/{action}", server.withTeam(server.teamAction))
 	mux.HandleFunc("GET /api/versions/{id}/ocr", server.withVersion(server.pageStates))
 	mux.HandleFunc("POST /api/versions/{id}/ocr", server.withVersion(server.retryOCR))
+	mux.HandleFunc("PUT /api/versions/{id}/selection", server.withVersion(server.selectVersion))
 	mux.HandleFunc("PATCH /api/versions/{id}", server.withVersion(server.renameVersion))
 	mux.HandleFunc("GET /api/versions/{id}/file", server.withVersion(server.file))
 	mux.HandleFunc("POST /api/reviews/run", server.auth(false, server.start("review")))

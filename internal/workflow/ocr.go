@@ -33,10 +33,10 @@ type pageTask struct {
 	OriginalName string
 }
 
-func (s *Service) QueuePages(ctx context.Context, id string, rendered []render.Page) error {
-	numbers := make([]int, len(rendered))
-	for i, p := range rendered {
-		numbers[i] = p.No
+func (s *Service) QueuePages(ctx context.Context, id string, pageCount int) error {
+	numbers := make([]int, pageCount)
+	for i := range numbers {
+		numbers[i] = i + 1
 	}
 	return s.enqueue(ctx, id, numbers)
 }

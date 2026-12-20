@@ -51,7 +51,7 @@ def run(base, live, review_only=False):
     source = Path(__file__).with_name("sample.pdf")
     with source.open("rb") as pdf:
         doc = expect(session.post(base + "/api/documents", files={"file": ("sample.pdf", pdf)}, data={"title": "合成简历 " + suffix}), 201).json()
-    version = doc["latestVersionId"]
+    version = doc["currentVersionId"]
     assert expect(session.get(base + "/api/documents")).json()[0]["versionCount"] == 1
     assert expect(session.get(base + f"/api/versions/{version}/file?pageNo=1")).content.startswith(b"\x89PNG")
     assert requests.get(base + "/api/versions/" + version + "/file").status_code == 401
@@ -68,7 +68,7 @@ def run(base, live, review_only=False):
     assert stranger.post(versions_url, files=invalid).status_code == 404
     if not live:
         other = expect(session.post(base + "/api/documents", files={"file": ("second.pdf", source.read_bytes())}), 201).json()
-        wrong_parent = {"parentVersionId": other["latestVersionId"]}
+        wrong_parent = {"parentVersionId": other["currentVersionId"]}
         assert session.post(versions_url, data=wrong_parent, files=invalid).status_code == 404
         assert session.post(versions_url, data={"parentVersionId": version}, files=invalid).status_code == 422
 

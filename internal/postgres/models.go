@@ -28,12 +28,13 @@ type EmailLoginCode struct {
 }
 
 type ResumeDocument struct {
-	ID        string    `gorm:"type:uuid;primaryKey" json:"id"`
-	OwnerID   string    `gorm:"type:uuid;not null;index" json:"-"`
-	Owner     *User     `json:"-"`
-	Title     string    `gorm:"not null" json:"title"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `gorm:"index" json:"updatedAt"`
+	ID               string    `gorm:"type:uuid;primaryKey" json:"id"`
+	OwnerID          string    `gorm:"type:uuid;not null;index" json:"-"`
+	Owner            *User     `json:"-"`
+	Title            string    `gorm:"not null" json:"title"`
+	CurrentVersionID string    `gorm:"type:uuid" json:"currentVersionId"`
+	CreatedAt        time.Time `json:"createdAt"`
+	UpdatedAt        time.Time `gorm:"index" json:"updatedAt"`
 }
 
 type ResumeVersion struct {
@@ -111,6 +112,12 @@ func Open(dsn string) (*gorm.DB, error) {
 	pool.SetMaxIdleConns(8)
 	pool.SetConnMaxLifetime(30 * time.Minute)
 	if err := db.AutoMigrate(&User{}, &EmailLoginCode{}, &ResumeDocument{}, &ResumeVersion{}, &ResumePage{}, &WorkflowRun{}, &ReviewFinding{}, &RunEvent{}); err != nil {
+		_ = pool.Close()
+		return nil, err
+	}
+	if err := db.Exec(`UPDATE resume_documents d SET current_version_id = (
+ SELECT id FROM resume_versions WHERE document_id = d.id ORDER BY version_no DESC LIMIT 1
+ ) WHERE current_version_id IS NULL`).Error; err != nil {
 		_ = pool.Close()
 		return nil, err
 	}

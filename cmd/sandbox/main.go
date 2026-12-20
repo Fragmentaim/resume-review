@@ -31,18 +31,8 @@ func main() {
 		log.Fatal(err)
 	}
 }
+
 func run() error {
-	if len(os.Args) > 1 {
-		var req json.RawMessage
-		if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
-			return err
-		}
-		body, err := call(req)
-		if err != nil {
-			return err
-		}
-		return json.NewEncoder(os.Stdout).Encode(body)
-	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer cancel()
 	listener, err := net.Listen("tcp", "127.0.0.1:9741")

@@ -54,7 +54,7 @@ func TestOCRQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := postgres.WorkflowRun{ID: uuid.NewString(), VersionID: doc.LatestVersionID, Kind: "review"}
+	run := postgres.WorkflowRun{ID: uuid.NewString(), VersionID: doc.CurrentVersionID, Kind: "review"}
 	if err := s.Submit(ctx, run, doc.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestOCRQueue(t *testing.T) {
 		}
 		return nil
 	}
-	if err := s.QueuePages(ctx, run.VersionID, []render.Page{{No: 1}, {No: 2}}); err != nil {
+	if err := s.QueuePages(ctx, run.VersionID, 2); err != nil {
 		t.Fatal(err)
 	}
 	if len(ready) != 0 || len(pending) != 2 {

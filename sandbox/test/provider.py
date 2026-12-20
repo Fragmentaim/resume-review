@@ -2,6 +2,7 @@ import http.server
 import json
 import os
 import socketserver
+import sys
 import uuid
 
 
@@ -72,12 +73,17 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
         } | {"mcp__resume__view_resume"}
         if set(tools) - allowed:
             print("UNEXPECTED TOOL", tools, flush=True)
-        history = str(b["messages"])
-        call = "tool_result" not in history and "mcp__resume__view_resume" in tools
+        calls = [
+            part["name"]
+            for msg in b["messages"]
+            if msg["role"] == "assistant"
+            for part in msg["content"]
+            if isinstance(part, dict) and part["type"] == "tool_use"
+        ]
+        call = not calls and "mcp__resume__view_resume" in tools
         send = (
-            "tool_result" in history
-            and "请查看原文" in history
-            and "mcp__cccc__cccc_message_send" not in history
+            calls == ["mcp__resume__view_resume"]
+            and "请查看原文" in str(b["messages"])
             and "mcp__cccc__cccc_message_send" in tools
         )
         call = call or send
@@ -132,7 +138,12 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
                 delta=dict(
                     type="input_json_delta",
                     partial_json=json.dumps(
-                        {"to": ["designer"], "text": "请检查版式", "mode": "send"}
+                        {
+                            "to": ["designer"],
+                            "text": "请检查版式",
+                            "insight": "页首信息过密，请核对原图中联系方式与求职意向是否应该分行。",
+                            "mode": "send",
+                        }
                         if send
                         else {}
                     ),
@@ -151,8 +162,6 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
     def address_string(self):
         return "local"
 
-
-import sys
 
 p = sys.argv[1] + "/team.sock"
 if os.path.exists(p):

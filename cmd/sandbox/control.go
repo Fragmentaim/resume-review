@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -43,7 +44,49 @@ func control(ctx context.Context, id string) error {
 	if err = watch.Add(os.Getenv("CCCC_HOME") + "/groups/" + id); err != nil {
 		return err
 	}
+	history := transcript{offsets: make(map[string]int64)}
+	for _, role := range roles {
+		dir := filepath.Join("/state", role.id, "projects", "-work")
+		if err = os.MkdirAll(dir, 0700); err != nil {
+			return err
+		}
+		if err = watch.Add(dir); err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), ".jsonl") {
+				if err = history.update(filepath.Join(dir, e.Name())); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /activity", func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewEncoder(w).Encode(history.snapshot()); err != nil {
+			log.Print(err)
+		}
+	})
+	mux.HandleFunc("GET /members", func(w http.ResponseWriter, r *http.Request) {
+		var result struct {
+			Actors []struct {
+				ID      string `json:"id"`
+				Running bool   `json:"running"`
+				Enabled bool   `json:"enabled"`
+			} `json:"actors"`
+		}
+		if err := request("actor_list", fields{"group_id": id}, &result); err != nil {
+			http.Error(w, err.Error(), 502)
+			return
+		}
+		if err := json.NewEncoder(w).Encode(result.Actors); err != nil {
+			log.Print(err)
+		}
+	})
 	mux.HandleFunc("GET /messages", func(w http.ResponseWriter, r *http.Request) {
 		var page struct {
 			Events []message `json:"events"`
@@ -101,8 +144,14 @@ func control(ctx context.Context, id string) error {
 		case err := <-watch.Errors:
 			return fmt.Errorf("ledger: %w", err)
 		case event := <-watch.Events:
-			if !strings.HasSuffix(event.Name, "/ledger.jsonl") {
+			if !event.Has(fsnotify.Write) || !strings.HasSuffix(event.Name, ".jsonl") {
 				continue
+			}
+			if filepath.Base(event.Name) != "ledger.jsonl" {
+				if err = history.update(event.Name); err != nil {
+					log.Print(err)
+					continue
+				}
 			}
 			resp, err := client.Post(local+"/changed", "application/json", nil)
 			if err != nil {
