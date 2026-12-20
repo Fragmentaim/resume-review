@@ -204,3 +204,16 @@ func exerciseDraft(t *testing.T, team *Team) {
 	_, err = os.Stat(team.store.Path(render.PageKey(newVersion.StorageKey, 1)))
 	check(err)
 }
+
+func TestRejectInvalidAnswerBeforeLaunch(t *testing.T) {
+	team := new(Team)
+	for _, m := range []Message{
+		{Role: "advisor", Option: "A"},
+		{Role: "advisor", Reply: "q1", Option: "B", Text: "另一个回答"},
+		{Role: "editor", Reply: "q2", Text: "  "},
+	} {
+		if err := team.Send(t.Context(), m); !IsInvalid(err) {
+			t.Errorf("expected invalid answer: %v", err)
+		}
+	}
+}

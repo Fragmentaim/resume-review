@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, Check, CircleDashed, Square } from 'lucide-react'
+import { ArrowUp, Check, CircleDashed, Square, UsersRound, ChevronRight, MessageCircle, PencilLine, ScanSearch, X, ArrowDown } from 'lucide-react'
 import { api, errorText, json } from './api'
 import { ErrorNote } from './ui'
 import { roleLabel as people, type Role as Member, type Location, type Version } from './types'
 import { bounds, type Annotation } from './annotations'
+import { Avatar, From, Prose, Tool, chinese, receipt, type Choice, type Chat, type Part } from './TeamActivity'
 import './team.css'
 
-type Chat = {id: string; by: Member | 'user'; data: {text: string; to: string[] | null; message_mode: string}}
-type Mark = {id: string; agentId: 'editor' | 'designer'; problem: string; blockIds: string[]; ignored: boolean}
-type Match = {id: string; jobTitle: string; requirements: {requirement: string; matched: boolean; reason: string}[]}
-type Part = {actor: Member; text?: string; tool?: string; call?: string; status?: 'running' | 'done' | 'failed'}
+type Mark = {createdAt: string; id: string; agentId: 'editor' | 'designer'; problem: string; blockIds: string[]; ignored: boolean}
+type Match = {createdAt: string; id: string; jobTitle: string; requirements: {requirement: string; matched: boolean; reason: string}[]}
 type State = {
+  working?: Member[]
   activity: Part[]
   messages: Chat[]; annotations: Mark[]; locations: Record<string, Location>; jobs: Match[]
   revision: string; pages: number; submitted: boolean; accepted: boolean
@@ -45,38 +45,134 @@ export function useTeam(id?: string) {
   return {state, offline, annotations}
 }
 
-function visible(message: Chat, member: Member) {
-  const {by, data} = message
-  if (member === 'advisor') return by === 'user' || data.to?.includes('user')
-  return by === member || data.to?.includes(member)
-}
-
 type Props = {
   id: string; state?: State; offline: boolean; selected: string
   locate: (mark: string) => void; saved: (id: string) => void
 }
 
+type View = Member | 'team'
+const members = Object.keys(people) as Member[]
+const starter = [
+  {icon: ScanSearch, title: '评审简历', prompt: '帮我评审这份简历，标出原文问题'},
+  {icon: PencilLine, title: '优化表达', prompt: '帮我优化这份简历，保留原排版'},
+  {icon: MessageCircle, title: '模拟面试', prompt: '请根据我的项目经历，逐个向我提问'},
+]
+const intro = {
+  team: '想先从哪里开始？', advisor: '这次想投什么岗位？', editor: '哪段经历最想写好？',
+  designer: '一起看看简历的排版？', reviewer: '需要核实哪处表述？',
+}
+function optionLabel(option: Choice) {
+  return chinese(option.label).replace(/^[A-D][.．、：:)）]\s*/, '').replace(/\s*[（(]recommended[）)]/ig, '')
+}
+function Question({message, answer, disabled, choose, write}: {
+  message: Chat; answer?: Chat; disabled: boolean; choose: (choice: Choice) => void; write: () => void
+}) {
+  const q = message.data.question
+  return <div className="ask-card">
+    <div className="ask-caption">{answer ? '已回答' : '需要你确认'}</div>
+    {q?.context && <Prose text={q.context}/>}
+    <strong>{chinese(q?.prompt ?? message.data.text)}</strong>
+    {q?.options?.map(option => {
+      const chosen = answer?.data.answer?.option_id === option.id
+      return <button className={'answer-option' + (chosen ? ' chosen' : '')} key={option.id} disabled={disabled || !!answer}
+        onClick={() => choose(option)}>
+        <span>{optionLabel(option)}{option.consequence && <small>{chinese(option.consequence)}</small>}</span>
+        {chosen ? <Check size={17}/> : !answer && <ChevronRight size={15}/>}
+      </button>
+    })}
+    {!answer && <button className="own-answer" onClick={write} disabled={disabled}><PencilLine size={14}/>自己填写</button>}
+  </div>
+}
+
+function timeline(state: State | undefined, view: View) {
+  const messages = state?.messages ?? []
+  const tools = new Map<string, Part>()
+  const items: {key: string; at: number; chat?: Chat; part?: Part; mark?: Mark; job?: Match}[] = []
+  const at = (ts: string) => Date.parse(ts) || 0
+  for (const [i,part] of (state?.activity ?? []).entries()) {
+    const id = receipt(part)?.id
+    if (id && messages.some(m => m.id === id)) {
+      tools.set(id,part)
+      continue
+    }
+    if (view !== 'team' && view !== part.actor) continue
+    if (part.text && messages.some(m => m.by === part.actor && m.data.text.trim() === part.text?.trim())) continue
+    items.push({key: part.actor + (part.call ?? part.ts + i), at: at(part.ts), part})
+  }
+  for (const chat of messages) {
+    if (view === 'team' || chat.by === view || chat.data.to?.includes(view)) {
+      items.push({key: chat.id, at: at(chat.ts), chat, part: tools.get(chat.id)})
+    }
+  }
+  for (const mark of state?.annotations ?? []) {
+    if (view === 'team' || view === mark.agentId) items.push({key:mark.id, at:at(mark.createdAt), mark})
+  }
+  for (const job of state?.jobs ?? []) {
+    if (view === 'team' || view === 'editor') items.push({key:job.id, at:at(job.createdAt), job})
+  }
+  return items.sort((a,b) => a.at-b.at)
+}
+
+type Sending = {role: Member; text: string; previous?: string}
 export function TeamPanel({id, state, offline, selected, locate, saved}: Props) {
-  const [member, setMember] = useState<Member>('advisor')
+  const [view, setView] = useState<View>('team')
   const [text, setText] = useState('')
-  const [reply, setReply] = useState('')
+  const [reply, setReply] = useState<Chat>()
   const [fault, setFault] = useState('')
   const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState<Sending>()
+  const [away, setAway] = useState(false)
   const feed = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
+  const composing = useRef(false)
+  const follow = useRef(true)
   const route = '/versions/' + id + '/team/'
-  const messages = state?.messages?.filter(m => visible(m, member)) ?? []
-  const activity = state?.activity?.filter(item => item.actor === member) ?? []
-  const marks = state?.annotations?.filter(m => member === 'advisor' || member === m.agentId) ?? []
+  const member = view === 'team' ? 'advisor' : view
+  const recipient = reply && reply.by !== 'user' ? reply.by : member
+  const messages = state?.messages ?? []
+  const items = timeline(state, view)
+  const lastUser = messages.filter(m => m.by === 'user').at(-1)
+  const echoed = pending && lastUser && lastUser.id !== pending.previous
+  const working = state?.working ?? []
+  const active = working.filter(actor => view === 'team' || actor === view)
+  const showPending = pending && (view === 'team' || view === pending.role)
+  if (showPending && !active.includes(pending.role)) active.push(pending.role)
+  const disabled = busy || offline || !state
+  const bottom = () => {
+    const node = feed.current
+    if (node) node.scrollTop = node.scrollHeight
+    follow.current = true
+    setAway(false)
+  }
 
   useEffect(() => {
-    const pane = feed.current
-    if (pane && messages.length) pane.scrollTop = pane.scrollHeight
-  }, [member, messages.length])
+    if (pending && echoed && (working.includes(pending.role) || messages.some(m => m.by === pending.role && m.ts >= lastUser.ts)
+      || state?.activity?.some(p => p.actor === pending.role && Date.parse(p.ts) >= Date.parse(lastUser.ts)))) {
+      setPending(undefined)
+    }
+  }, [pending, state])
 
-  function compose(role: Member, value: string, question = '') {
-    setMember(role)
-    setReply(question)
+  useEffect(() => {
+    if (!pending) return
+    const timeout = setTimeout(() => setPending(undefined), 60000)
+    return () => clearTimeout(timeout)
+  }, [pending])
+
+  useEffect(() => {
+    if (follow.current) bottom()
+  }, [state, pending, view])
+
+  useEffect(() => {
+    if (!selected) return
+    const mark = state?.annotations.find(a => selected.startsWith(a.id))
+    if (mark && view !== 'team' && view !== mark.agentId) setView('team')
+    follow.current = false
+    requestAnimationFrame(() => document.getElementById('finding-' + mark?.id)?.scrollIntoView({block:'nearest'}))
+  }, [selected])
+
+  function compose(value: string, target?: Chat, role?: View) {
+    if (role) setView(role)
+    setReply(target)
     setText(value)
     input.current?.focus()
   }
@@ -87,71 +183,130 @@ export function TeamPanel({id, state, offline, selected, locate, saved}: Props) 
     try {
       const version = await api<Version>(route + name, json('POST', {...body, revision: state?.revision}))
       if (name === 'commit') saved(version.id)
-      if (name === 'send') compose(member, '')
-    } catch (error) { setFault(errorText(error)) }
-    finally { setBusy(false) }
+      if (name === 'stop') setPending(undefined)
+      return true
+    } catch (error) {
+      setFault(error instanceof TypeError ? '连接失败，请检查网络后重试' : errorText(error))
+      return false
+    } finally { setBusy(false) }
+  }
+
+  async function send(question = reply, choice?: Choice) {
+    const role = question && question.by !== 'user' ? question.by : member
+    const value = choice ? optionLabel(choice) : text.trim()
+    if (disabled || !value) return
+    follow.current = true
+    setPending({role, text:value, previous:lastUser?.id})
+    if (!choice) setText('')
+    const ok = await action('send', {role, text:choice ? '' : value, reply:question?.id, option:choice?.id})
+    if (ok) setReply(undefined)
+    else {
+      setPending(undefined)
+      if (!choice) setText(value)
+    }
+    if (!choice) input.current?.focus()
   }
 
   return <section id="team-controls" className="panel team-panel" aria-label="简评团队">
-    <header>
-      <div role="group" aria-label="选择对话成员">
-        {(Object.keys(people) as Member[]).map(role =>
-          <button key={role} aria-pressed={role === member} onClick={() => {setMember(role); setReply('')}}>{people[role]}</button>)}
-      </div>
-      <button className="icon-btn" aria-label="停止整个团队" title="停止整个团队" disabled={busy} onClick={() => void action('stop')}><Square size={14}/></button>
+    <header className="team-people" role="group" aria-label="选择对话成员">
+      <button aria-label="团队对话" aria-pressed={view === 'team'} onClick={() => {setView('team');setReply(undefined);follow.current=true}}>
+        <UsersRound size={18}/><span>团队</span>
+      </button>
+      {members.map(role => <button key={role} aria-label={people[role]} aria-pressed={view === role}
+        title={people[role]} onClick={() => {setView(role);setReply(undefined);follow.current=true}}>
+        <span className="person-face"><Avatar who={role}/>{working.includes(role) && <i/>}</span>
+        <span>{people[role]}</span>
+      </button>)}
     </header>
-    <div className="team-feed" ref={feed}>
-      {!messages.length && <p className="team-hint">{member === 'advisor' ? '想先聊聊哪段经历？' : '直接向' + people[member] + '提问'}</p>}
-      {!messages.length && member === 'advisor' && <div className="team-suggestions">
-        {['帮我评审这份简历，标出原文问题', '帮我优化这份简历，保留原排版'].map(prompt =>
-          <button type="button" key={prompt} onClick={() => compose(member, prompt)}>{prompt}</button>)}
-      </div>}
-      {messages.map(({id, by, data}) => <article key={id} className={by === 'user' ? 'mine' : ''}>
-        {by !== 'user' && <small>{people[by]}</small>}
-        <p>{data.text}</p>
-        {by !== 'user' && data.to?.includes('user') && data.message_mode === 'request_reply' &&
-          <button className="btn btn-quiet" onClick={() => compose(by, '', id)}>回答</button>}
-      </article>)}
-      {!!activity.length && <details className="team-history">
-        <summary>{people[member]}的执行过程 · {activity.length}</summary>
-        {activity.map((item, index) => item.tool ?
-          <p key={item.call}><code>{item.tool}</code> · {item.status === 'done' ? '已完成' : item.status === 'failed' ? '失败' : '调用中'}</p> :
-          <p key={index}>{item.text}</p>)}
-      </details>}
-      {marks.map(mark => <article className={'team-mark' + (selected.startsWith(mark.id) ? ' active' : '')} id={'finding-' + mark.id} key={mark.id}>
-        <small>{people[mark.agentId]} · {mark.ignored ? '已忽略' : '原文批注'}</small>
-        <p>{mark.problem}</p>
-        {!mark.ignored && <>
-          {mark.blockIds.length > 0 && <button onClick={() => locate(mark.id + '-l0')}>定位</button>}
-          <button onClick={() => compose(mark.agentId, '想讨论这条批注：' + mark.problem)}>讨论</button>
-          <button onClick={() => compose('advisor', '请帮我修改这个问题：' + mark.problem)}>让 AI 修改</button>
-        </>}
-        <button disabled={busy} onClick={() => void action('ignore', {id: mark.id, ignored: !mark.ignored})}>{mark.ignored ? '恢复' : '忽略'}</button>
-      </article>)}
-      {(member === 'advisor' || member === 'editor') && state?.jobs?.map(job => <article className="team-mark" key={job.id}>
-        <strong>{job.jobTitle}</strong>
-        {job.requirements.map((item, index) => <div className="match-row" key={index}>
-          {item.matched ? <Check size={16}/> : <CircleDashed size={16}/>}
-          <div>{item.requirement}<small>{item.matched ? '符合' : '未满足'} · {item.reason}</small></div>
-        </div>)}
-      </article>)}
-      {!!state?.pages && <article className="team-mark">
-        <strong>{state.accepted ? '已采纳 · 草稿' : state.submitted ? '候选稿 · 等待确认' : '试排预览'}</strong>
-        {Array.from({length: state.pages}, (_, page) =>
-          <img key={page} src={'/api' + route + 'preview?revision=' + state.revision + '&page=' + (page + 1)} alt={'草稿第 ' + (page + 1) + ' 页'}/>)}
-        {state.submitted && <>
-          <button disabled={busy} onClick={() => void action('reject')}>拒绝</button>
-          <button disabled={busy} onClick={() => void action('accept')}>采纳到草稿</button>
-        </>}
-        {state.accepted && <button disabled={busy} onClick={() => void action('commit')}>保存为新版本</button>}
-      </article>}
+    <div className="feed-wrap">
+      <div className="team-feed" ref={feed} role="log" aria-label="对话记录" aria-live="off" onScroll={e => {
+        const node = e.currentTarget
+        follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 44
+        setAway(!follow.current)
+      }}>
+        {!items.length && !showPending && !state?.pages && <div className="welcome">
+          <div className="face-stack">{(view === 'team' ? members : [member]).map(role => <Avatar key={role} who={role}/>)}</div>
+          <h2>{intro[view]}</h2>
+          <p>{view === 'team' ? '告诉简历顾问你的目标，或选择上方成员直接聊。' : '直接给' + people[member] + '发消息'}</p>
+          {view === 'team' && <div className="starter-list">{starter.map(({title,icon:Icon,prompt}) =>
+            <button key={title} title={prompt} onClick={() => compose(prompt)}><Icon size={15}/>{title}</button>)}</div>}
+        </div>}
+        {items.map(({key, chat, part, mark, job, at}, i) => {
+          const from = chat?.by ?? part?.actor ?? mark?.agentId ?? 'editor'
+          const parent = chat?.data.reply_to && messages.find(m => m.id === chat.data.reply_to)
+          const option = parent && parent.data.question?.options?.find(o => o.id === chat?.data.answer?.option_id)
+          const previous = items[i-1]
+          const compact = !chat && part && !previous?.chat && previous?.part?.actor === from
+          return <article key={key} id={mark ? 'finding-' + mark.id : undefined}
+            className={'chat-line ' + (from === 'user' ? 'mine' : from) + (compact ? ' compact' : '')}>
+            {!compact && <Avatar who={from}/>}
+            <div className="chat-body">
+              {!compact && <From by={from} to={chat?.data.to} ts={at ? new Date(at).toISOString() : undefined}/>}
+              {chat && (chat.by !== 'user' && chat.data.to?.includes('user') && chat.data.message_mode === 'request_reply' ?
+                <Question message={chat} answer={messages.find(m => m.by === 'user' && m.data.reply_to === chat.id)}
+                  disabled={disabled} choose={c => void send(chat,c)} write={() => compose(text,chat)}/> :
+                <div className="chat-bubble">
+                  {parent && <blockquote>{chinese(parent.data.question?.prompt ?? parent.data.text)}</blockquote>}
+                  <Prose text={option ? optionLabel(option) : chat.data.answer?.text ?? chat.data.text}/>
+                </div>)}
+              {part?.tool && <Tool part={part} version={id}/>}
+              {part?.text && <Prose text={part.text}/>}
+              {mark && <div className={'team-mark' + (selected.startsWith(mark.id) ? ' active' : '')}>
+                <strong>{mark.ignored ? '已忽略' : '原文批注'}</strong><Prose text={mark.problem}/>
+                <div className="mark-actions">
+                  {!mark.ignored && <>
+                    {!!mark.blockIds.length && <button onClick={() => locate(mark.id+'-l0')}>定位原文</button>}
+                    <button onClick={() => compose('想讨论这条批注：' + mark.problem, undefined, mark.agentId)}>讨论</button>
+                    <button onClick={() => compose('请帮我修改这个问题：' + mark.problem, undefined, 'team')}>帮我修改</button>
+                  </>}
+                  <button disabled={busy} onClick={() => void action('ignore', {id:mark.id, ignored:!mark.ignored})}>{mark.ignored ? '恢复' : '忽略'}</button>
+                </div>
+              </div>}
+              {job && <div className="team-mark"><strong>{job.jobTitle}</strong>
+                {job.requirements.map((item,index) => <div className="match-row" key={index}>
+                  {item.matched ? <Check size={16}/> : <CircleDashed size={16}/>}
+                  <div>{item.requirement}<small>{item.matched ? '符合' : '未满足'} · {item.reason}</small></div>
+                </div>)}
+              </div>}
+            </div>
+          </article>
+        })}
+        {!!state?.pages && <article className="team-mark">
+          <strong>{state.accepted ? '已采纳 · 草稿' : state.submitted ? '候选稿 · 等待确认' : '试排预览'}</strong>
+          {Array.from({length: state.pages}, (_, page) =>
+            <img key={page} src={'/api' + route + 'preview?revision=' + state.revision + '&page=' + (page + 1)} alt={'草稿第 ' + (page + 1) + ' 页'}/>)}
+          <div className="mark-actions">
+            {state.submitted && <>
+              <button disabled={busy} onClick={() => void action('reject')}>拒绝</button>
+              <button disabled={busy} onClick={() => void action('accept')}>采纳到草稿</button>
+            </>}
+            {state.accepted && <button disabled={busy} onClick={() => void action('commit')}>保存为新版本</button>}
+          </div>
+        </article>}
+        {showPending && !echoed && <article className="chat-line mine">
+          <Avatar who="user"/><div className="chat-body"><From by="user" to={[pending.role]}/><div className="chat-bubble"><Prose text={pending.text}/></div></div>
+        </article>}
+        {active.map(role => <div className="thinking" key={role} role="status"><Avatar who={role}/>{people[role]}正在思考<span><i/><i/><i/></span></div>)}
+      </div>
+      {away && <button className="to-bottom" aria-label="回到最新消息" onClick={bottom}><ArrowDown size={17}/></button>}
     </div>
     {offline && <ErrorNote message="团队连接中断，正在重连…" />}
     {fault && <ErrorNote message={fault}/>}
-    {reply && <button className="btn btn-quiet" onClick={() => setReply('')}>正在回答{people[member]} · 取消关联</button>}
-    <form onSubmit={event => {event.preventDefault(); void action('send', {role: member, text, reply})}}>
-      <textarea disabled={busy} ref={input} aria-label="发送消息" rows={2} maxLength={12000} placeholder={'发给' + people[member]} value={text} onChange={event => setText(event.target.value)} />
-      <button className="icon-btn" aria-label="发送" disabled={!text.trim() || busy || offline || !state}><ArrowUp size={19}/></button>
+    <form className="composer" onSubmit={e => {e.preventDefault(); void send()}}>
+      {reply && <button className="answering" type="button" onClick={() => setReply(undefined)}><span>回复{people[recipient]} · {reply.data.question?.prompt ?? reply.data.text}</span><X size={14}/></button>}
+      <textarea readOnly={busy} ref={input} aria-label="发送消息" rows={2} maxLength={12000} placeholder={'发给' + people[recipient]} value={text}
+        onCompositionStart={() => {composing.current=true}} onCompositionEnd={() => {composing.current=false}}
+        onKeyDown={e => {
+          if (e.key !== 'Enter' || e.shiftKey || composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+          e.preventDefault()
+          if (!e.repeat) e.currentTarget.form?.requestSubmit()
+        }} onChange={e => setText(e.target.value)}/>
+      <footer>
+        <span className="recipient"><Avatar who={recipient}/>{people[recipient]}</span>
+        <span className="key-guide">回车发送 · ⇧ 加回车换行</span>
+        {(pending || working.length > 0) && <button type="button" className="stop-team" aria-label="停止整个团队" title="停止整个团队" disabled={busy} onClick={() => void action('stop')}><Square fill="currentColor" size={12}/></button>}
+        <button type="submit" className="send-team" aria-label="发送" disabled={!text.trim() || disabled}><ArrowUp size={18} strokeWidth={2.5}/></button>
+      </footer>
     </form>
   </section>
 }

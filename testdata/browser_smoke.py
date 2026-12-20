@@ -48,10 +48,29 @@ def run(base, chrome, screenshots):
         for member in ["编辑师", "设计师", "审查员", "简历顾问"]:
             page.get_by_role("button", name=member, exact=True).click()
             expect(page.get_by_placeholder("发给" + member)).to_be_visible()
-        page.get_by_text("帮我评审这份简历，标出原文问题").click()
+        page.get_by_text("评审简历").click()
         expect(page.get_by_role("button",name="发送",exact=True)).to_be_enabled()
         if screenshots:
             page.screenshot(path=screenshots / "02-team.png")
+        sent = []
+
+        def capture(route):
+            sent.append(route.request.post_data_json)
+            route.fulfill(status=204)
+
+        page.route("**/team/send", capture)
+        composer = page.get_by_label("发送消息")
+        composer.dispatch_event("compositionstart")
+        composer.press("Enter")
+        composer.dispatch_event("compositionend")
+        composer.press("Shift+Enter")
+        assert not sent and "\n" in composer.input_value()
+        composer.fill("请核对项目经历")
+        composer.press("Enter")
+        expect(page.get_by_text("简历顾问正在思考")).to_be_visible()
+        expect(composer).to_be_editable()
+        assert len(sent) == 1 and sent[0]["role"] == "advisor"
+        page.unroute("**/team/send", capture)
         page.get_by_role("button", name="命名").click()
         page.get_by_label("版本名称").fill("投递版")
         page.get_by_role("button", name="保存", exact=True).click()

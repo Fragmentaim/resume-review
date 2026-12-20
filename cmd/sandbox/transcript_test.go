@@ -61,3 +61,21 @@ func TestResultBeforeCall(t *testing.T) {
 		t.Fatal(parts)
 	}
 }
+
+func TestToolDetails(t *testing.T) {
+	var h transcript
+	for _, line := range []string{
+		`{"timestamp":"2026-12-20T16:15:06.500Z","type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"c","content":[{"type":"text","text":"首段"},{"type":"image","source":{"data":"secret"}}]}]}}`,
+		`{"timestamp":"2026-12-20T16:15:06.300Z","type":"assistant","message":{"content":[{"type":"tool_use","id":"c","name":"mcp__resume__get_ocr_blocks","input":{"page_no":2,"token":"secret"}}]}}`,
+		`{"timestamp":"2026-12-20T16:15:05.200Z","type":"assistant","message":{"content":[{"type":"text","text":"检查第二页"}]}}`,
+	} {
+		if err := h.appendLine("editor", []byte(line)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v := h.snapshot()
+	b, _ := json.Marshal(v)
+	if len(v) != 2 || v[0].Text != "检查第二页" || v[1].Images != 1 || string(v[1].Input) != `{"page_no":2}` || v[1].Output[0] != "首段" || strings.Contains(string(b), "secret") {
+		t.Fatal(string(b))
+	}
+}
