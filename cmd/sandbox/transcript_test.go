@@ -38,3 +38,26 @@ func TestTranscript(t *testing.T) {
 		t.Fatal(string(data), err)
 	}
 }
+
+func TestResultBeforeCall(t *testing.T) {
+	var h transcript
+	add := func(actor, line string) {
+		t.Helper()
+		if err := h.appendLine(actor, []byte(line)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const call = `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"c1","name":"mcp__resume__view_resume"}]}}`
+	const success = `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"c1"}]}}`
+	add("advisor", success)
+	add("editor", `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"c1","is_error":true}]}}`)
+	if len(h.snapshot()) != 0 {
+		t.Fatal("showed a result before its tool was known")
+	}
+	add("advisor", call)
+	add("editor", call)
+	parts := h.snapshot()
+	if len(parts) != 2 || parts[0].Actor != "advisor" || parts[0].Status != "done" || parts[1].Status != "failed" {
+		t.Fatal(parts)
+	}
+}
