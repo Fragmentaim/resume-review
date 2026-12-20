@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -150,8 +151,12 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, id string, after
 	}
 	updates, cancel := s.workflows.Subscribe(id)
 	defer cancel()
-	heartbeat := time.NewTicker(15 * time.Second)
-	defer heartbeat.Stop()
+	drafts, closeDrafts := s.workflows.SubscribeText(id)
+	defer closeDrafts()
+	sendPreview := func() error { return writeSnapshot(w, controller, "event: preview\n", s.workflows.Preview(id)) }
+	if sendPreview() != nil {
+		return
+	}
 	ctx := r.Context()
 	for {
 		events, err := s.workflows.Events(ctx, id, after)
@@ -176,16 +181,42 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, id string, after
 		if len(events) == 100 {
 			continue
 		}
-		select {
-		case <-ctx.Done():
+		if !waitForUpdate(w, r, controller, updates, drafts, sendPreview) {
 			return
+		}
+	}
+}
+
+// Snapshots have no event ID. Only persisted run events advance the cursor.
+func writeSnapshot(w http.ResponseWriter, controller *http.ResponseController, prefix string, value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(w, "%sdata: %s\n\n", prefix, data); err != nil {
+		return err
+	}
+	return controller.Flush()
+}
+
+// A nil text channel disables previews on the page-state stream. Heartbeats
+// keep the proxy connection alive without querying PostgreSQL.
+func waitForUpdate(w http.ResponseWriter, r *http.Request, controller *http.ResponseController, updates, text <-chan struct{}, preview func() error) bool {
+	heartbeat := time.NewTicker(15 * time.Second)
+	defer heartbeat.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return false
 		case <-updates:
-		case <-heartbeat.C:
-			if _, err := fmt.Fprint(w, ": keep-alive\n\n"); err != nil {
-				return
+			return true
+		case <-text:
+			if preview() != nil {
+				return false
 			}
-			if err := controller.Flush(); err != nil {
-				return
+		case <-heartbeat.C:
+			if _, err := fmt.Fprint(w, ": keep-alive\n\n"); err != nil || controller.Flush() != nil {
+				return false
 			}
 		}
 	}

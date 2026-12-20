@@ -71,7 +71,6 @@ func (s *Service) LoginWithEmailCode(ctx context.Context, email, code string) (p
 	if !validEmail(email) || len(code) != 6 || strings.Trim(code, "0123456789") != "" {
 		return user, ErrInvalidCode
 	}
-	role := s.role(email)
 	verified := false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var record postgres.EmailLoginCode
@@ -92,7 +91,7 @@ func (s *Service) LoginWithEmailCode(ctx context.Context, email, code string) (p
 			return err
 		}
 		if err := tx.Where(&postgres.User{Email: email}).
-			Attrs(postgres.User{ID: uuid.NewString(), Role: role, Enabled: true}).FirstOrCreate(&user).Error; err != nil {
+			Attrs(postgres.User{ID: uuid.NewString(), Role: "user", Enabled: true}).FirstOrCreate(&user).Error; err != nil {
 			return err
 		}
 		verified = user.Enabled
@@ -104,7 +103,6 @@ func (s *Service) LoginWithEmailCode(ctx context.Context, email, code string) (p
 	if !verified {
 		return postgres.User{}, ErrInvalidCode
 	}
-	user.Role = role
 	return user, nil
 }
 

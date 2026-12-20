@@ -14,10 +14,12 @@ package Domain {
     +OwnedVersion()
     +AppendVersion()
     +PageStates()
-    +RetryOCR()
+    +Rename()
   }
   class "workflow.Service" as WorkflowService {
     +Submit()
+    +QueuePages()
+    +RetryOCR()
     +Snapshot()
     +Subscribe()
   }
@@ -41,7 +43,11 @@ package Records {
   class User
   class EmailLoginCode
   class ResumeDocument
-  class ResumeVersion
+  class ResumeVersion {
+    Name
+    StorageKey
+    ParentVersionID
+  }
   class ResumePage {
     OCRStatus
     OCRJobID
@@ -58,6 +64,8 @@ Server --> WorkflowService
 Server --> Renderer
 AccountService ..> EmailLoginCode
 AccountService ..> User
+class RabbitMQ
+WorkflowService --> RabbitMQ
 WorkflowService --> ResumeService
 WorkflowService --> PageParser
 Paddle ..|> PageParser
@@ -70,6 +78,7 @@ ResumeDocument "1" *-- "1..*" ResumeVersion
 ResumeVersion "0..1" <-- "0..*" ResumeVersion : parent
 ResumeVersion "1" *-- "1..*" ResumePage
 ResumeVersion "1" -- "0..*" WorkflowRun : input
+WorkflowRun "0..1" --> "0..1" ResumeVersion : output
 WorkflowRun "1" *-- "0..*" ReviewFinding
 WorkflowRun "1" *-- "1..*" RunEvent
 WorkflowRun "1" *-- "0..*" ModelCall

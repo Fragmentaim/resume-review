@@ -21,11 +21,11 @@ React 负责上传、版本选择、页图定位、评审进度、对比和后�
 
 | 表 | 字段 | 用途 |
 | --- | --- | --- |
-| `users` | id, email, role, enabled, created_at | 邮箱唯一。管理权限按 `EMAIL_ADMIN_EMAIL` 判定。 |
+| `users` | id, email, role, enabled, created_at | 邮箱唯一。管理权限按 `users.role` 判定。 |
 | `email_login_codes` | email, digest, sent_at, expires_at, attempts | 按邮箱覆盖旧验证码。只保存 HMAC 摘要和校验状态。 |
 | `resume_documents` | id, owner_id, title, created_at, updated_at | 简历归属和最近修改顺序。 |
-| `resume_versions` | id, document_id, version_no, parent_version_id, source, original_name, original_key, pdf_key, html_key, css_key, render_id, generated_by_run_id, created_at | 一份简历的版本、来源及持久化文件键。 |
-| `resume_pages` | version_id, page_no, image_key, width, height, ocr_status, ocr_job_id, ocr_blocks | 版本和页码组成主键，按页保存状态、任务 ID 和段落 JSONB。 |
+| `resume_versions` | id, document_id, version_no, parent_version_id, source, original_name, name, storage_key, created_at | 一份简历的版本、来源及持久化文件键。 |
+| `resume_pages` | version_id, page_no, width, height, ocr_status, ocr_job_id, ocr_blocks | 版本和页码组成主键，按页保存状态、任务 ID 和段落 JSONB。 |
 | `workflow_runs` | id, version_id, kind, source_review_run_id, review_context, status, scores, error_message, last_event_seq, result_version_id, created_at, started_at, finished_at | 审阅和改稿任务。保存提交的补充信息、结果及事件游标。 |
 | `review_findings` | id, run_id, agent, deduct_points, payload, created_at | 每条评审意见或岗位匹配证据。 |
 | `run_events` | run_id, seq, event_type, payload, created_at | SSE 推送和断线重放。任务 ID 和序号共同标识一次事件。 |
@@ -36,7 +36,7 @@ React 负责上传、版本选择、页图定位、评审进度、对比和后�
 ## 识别与评审的时序
 
 - 上传接口在写入版本前生成预览。Office 文件由独立配置目录的 LibreOffice 转成 PDF，PDF 用 Poppler 生成长边 1500 像素的 PNG。照片读取 EXIF 方向，长边超过 3000 像素时等比缩小。保留上传原件供下载。
-- 新页以 `queued` 入库。工作线程用 `FOR UPDATE SKIP LOCKED` 领取一页并立即提交，随后调用[飞桨异步任务接口](https://ai.baidu.com/ai-doc/AISTUDIO/fml7mozw5)。提交后保存任务 ID，程序重启时用原 ID 查询未完成任务。成功页进入 `succeeded`，失败页进入 `failed`，只允许手动重新提交失败页。
+- 新页以 `queued` 入库。上传事务提交后按页投递到 RabbitMQ 的 resume.pages。消费者只在该页仍为 queued 时原子改为 processing，随后调用[飞桨异步任务接口](https://ai.baidu.com/ai-doc/AISTUDIO/fml7mozw5)。提交后保存任务 ID，程序重启时用原 ID 查询未完成任务。成功页进入 `succeeded`，失败页进入 `failed`，网络异常、超时、HTTP 408、429 和 5xx 会先延迟 5 秒、30 秒各重试一次。最终失败的页面进入死信队列 resume.dead，用户可手动重新提交失败页。
 - 每页只上传一张 PNG。设置 `layoutShapeMode=quad`、`layoutUnclipRatio=1.0`。图片开启方向检测和版面形变校正，关闭整页扭曲矫正。若检测出旋转，服务端同步旋转预览图。归一化四边形以校正后的页图左上角为原点。
 - 评审任务可以提前入队。该版本仍在解析时不会占用评审线程。页面全部就绪后，评审和改稿共享同一份编号索引和页图。解析失败会给出具体页码，用户可重试失败页并重新发起评审。AI 选定的新版进入同一套页解析流程。
 - 发验证码对邮箱主键执行一次带冷却条件的 UPSERT。数据库提交后发邮件，发信失败也保留 60 秒冷却。校验时只锁当前邮箱行，输错增加计数，成功把该码标为已用，验证和首次建号在同一事务内完成。
@@ -53,9 +53,9 @@ React 负责上传、版本选择、页图定位、评审进度、对比和后�
 | GET `/api/documents` | 列出自己的简历及最近版本。 |
 | GET `/api/documents/{id}` | 读取一份简历的版本、页面与历史任务。 |
 | POST `/api/documents/{id}/versions` | 为简历上传新版本。表单字段为 `file`、可选 `parentVersionId`。 |
-| GET `/api/versions/{id}/file` | 用 `pageNo` 读取页图，`original=1` 下载上传原件，`download=1` 下载 PDF。图片版本直接下载原图。 |
-| GET `/api/versions/{id}/ocr` | 按页返回 `pageNo`、`width`、`height` 和 `ocrStatus`。 |
-| POST `/api/versions/{id}/ocr` | 重新排队该版本失败的页面，返回更新后的页状态。 |
+| PATCH `/api/versions/{id}` | 更新 name，最多 40 个字符，空串清除自定义名称。 |\n| GET `/api/versions/{id}/file` | 用 `pageNo` 读取页图，`original=1` 下载上传原件，`download=1` 下载 PDF。图片版本直接下载原图。AI 稿用 format=html 下载内联样式的静态页面。 |
+| GET `/api/versions/{id}/ocr` | SSE 首帧和每次变化按页返回 `pageNo`、`width`、`height` 和 `ocrStatus`。 |
+| POST `/api/versions/{id}/ocr` | 重新排队该版本失败的页面，返回 204，重新读取文档后订阅进度。 |
 | POST `/api/reviews/run` | 建立评审任务并返回 SSE。 |
 | POST `/api/drafts/run` | 根据已完成的评审建立改稿任务并返回 SSE。 |
 | GET `/api/runs/{runId}` | 读取任务快照、意见和事件游标。 |
@@ -80,3 +80,12 @@ React 负责上传、版本选择、页图定位、评审进度、对比和后�
 岗位结果以必需 3、常规 2、加分 1 加权，各自按满足 1、部分满足 0.5、证据不足或未满足 0 计价值。只有硬门槛时不显示匹配百分比。新版本复评用相同的上下文计算对比。
 
 SSE 按顺序发出 AG-UI 的 `RUN_STARTED`、角色对应的 `STEP_STARTED` 和 `STEP_FINISHED`，以及最终的 `RUN_FINISHED` 或 `RUN_ERROR`。`CUSTOM` 事件 `resume.finding` 携带已保存的意见，`resume.rendered` 记录渲染页数，`resume.activity` 展示分轮公开回复、模型错误、工具开始和结束、参数摘要、结果与毫秒耗时。文件正文、图片和模型推理字段不进入过程记录。事件与对应状态在一个事务里提交，客户端断开时后台任务继续运行。重连按最后的 `seq` 续读，历史回放从 0 读取相同的记录。 [AG-UI 事件规范](https://docs.ag-ui.com/concepts/events)
+
+每个任务共用一条 SSE。Go 把本轮公开文字按角色暂存在内存，preview 帧无序号，断线重连会收到最新快照。完整回复按轮写入 run_events，已完成工具按角色和 callId 合并成一行。未提供补充信息时只启动排版与内容。OCR 进度按版本订阅，任务进度按 run ID 订阅。
+
+## 升级与运行
+
+1. 生产为单进程，启动先收尾上次中断的 processing 任务。PG 先存 queued，版本的页全部结束后才投递到 resume.runs，消息正文只有任务 ID。消费端按 ID 和 queued 条件更新，重复投递不再执行。停机后最多等待 20 秒。没有跨库事务或扫表补偿，写库成功与消息确认之间故障需人工核对。
+2. 升级旧库前备份 PG、文件卷，检查 users.role 与此前实际权限一致。设置 RABBITMQ_PASSWORD。自动发布会在停写后运行 scripts/version-storage.sql，要求任务已结束，原文件和页图采用约定目录，且没有待转换的旧 AI 稿。首次启动失败时 scripts/version-storage-down.sql 恢复旧字段，启动旧镜像。新建空库由 GORM 建表。不要在新版本接收写入后运行回退脚本。
+3. storage_key 是私有卷下的版本目录。原件保存为 resume 加小写扩展名。Office 另存 resume.pdf，照片转为 page-1.png，PDF 统一使用 page-N.png。AI 稿保存净化后的 resume.html、resume.pdf 和页图。由 workflow_runs.result_version_id 反查来源任务。
+4. 调用完成时输出单行 JSON。配置个人阿里云 SLS 时只采集应用容器 stdout 中 service=resume-review 且 msg=model_call 的记录，按 run_id、call_id、agent、provider、model、status、latency_ms、error_code 设置索引。用同一 run_id 对照后台调用数、错误码和耗时，确认接收、脱敏和留存后再切换查询。现有后台仍读 model_calls。

@@ -19,10 +19,14 @@ def stream(response):
     assert response.headers["Content-Type"] == "text/event-stream"
     frames, cursor, event_id = [], 0, 0
     for line in response.iter_lines(chunk_size=1, decode_unicode=False):
+        if line == b"event: preview":
+            event_id = 0
         if line.startswith(b"id:"):
             event_id = int(line[3:])
         if line.startswith(b"data:"):
             event = json.loads(line[5:])
+            if not event_id:
+                continue
             assert event_id > cursor
             cursor = event_id
             frames.append(event)
@@ -74,7 +78,7 @@ def run(base, live, review_only=False):
         endpoint = f"/api/{kind}/run"
         if drop:
             with expect(session.post(base + endpoint, json=body, stream=True, timeout=(10, 60))) as response:
-                assert next(response.iter_lines(chunk_size=1)).startswith(b"id:")
+                assert any(line.startswith(b"id:") for line in response.iter_lines(chunk_size=1))
             with expect(session.get(base + f"/api/runs/{run_id}/events?after=0", stream=True, timeout=(10, 65))) as response:
                 frames = stream(response)
         else:
@@ -101,9 +105,15 @@ def run(base, live, review_only=False):
     context = "后端实习 JD：必需 Go 开发经验，熟悉 PostgreSQL。加分项：做过容器化部署。"
     review = start("reviews", {"versionId": version, "reviewContext": context}, drop=True)
     assert {"layout", "content"} <= set(review["scores"])
-    pages = expect(session.get(base + f"/api/versions/{version}/ocr")).json()
+    progress = expect(session.get(base + f"/api/versions/{version}/ocr"))
+    assert progress.headers["Content-Type"] == "text/event-stream"
+    pages = json.loads(progress.content.strip().removeprefix(b"data: "))
     assert pages[0]["ocrStatus"] == "succeeded" and "ocrBlocks" not in pages[0]
-    assert expect(session.post(base + f"/api/versions/{version}/ocr")).json() == pages
+    expect(session.post(base + f"/api/versions/{version}/ocr"), 204)
+    rename = base + f"/api/versions/{version}"
+    expect(stranger.patch(rename, json={"name": "test"}), 404)
+    expect(session.patch(rename, json={"name": "x" * 41}), 400)
+    expect(session.patch(rename, json={"name": " 实习版 "}), 204)
     if not live:
         assert review["scores"] == {"layout": 9, "content": 9, "hasJD": True, "jobMatch": 100}
         findings = {item["agent"]: item["payload"] for item in review["findings"]}
@@ -116,6 +126,10 @@ def run(base, live, review_only=False):
     versions = expect(session.get(base + f"/api/documents/{doc['id']}")).json()["versions"]
     assert versions[0]["id"] == result and versions[0]["parentVersionId"] == version
     assert versions[0]["versionNo"] == 2 and versions[0]["source"] == "ai"
+    assert versions[1]["name"] == "实习版"
+    html = expect(session.get(base + f"/api/versions/{result}/file?format=html"))
+    assert b"<style>" in html.content and b"<script" not in html.content
+    assert html.headers["Content-Disposition"].startswith("attachment")
     download = expect(session.get(base + f"/api/versions/{result}/file?download=1"))
     assert download.content.startswith(b"%PDF") and download.headers["Content-Disposition"].startswith("attachment")
     if os.environ.get("SMOKE_PDF_OUT"):

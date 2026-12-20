@@ -12,13 +12,11 @@ func TestConcurrentCodeUse(t *testing.T) {
 	const requests = 12
 	const email = "user@example.test"
 	sent := make(chan string, requests)
-	service, err := New(testdb.Open(t), "test-secret", "admin@example.test", func(_ context.Context, _ string, code string) error {
+	service := New(testdb.Open(t), "test-secret", func(_ context.Context, _ string, code string) error {
 		sent <- code
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+
 	checkOneSuccess := func(action func() error, rejected error) {
 		t.Helper()
 		start := make(chan struct{})

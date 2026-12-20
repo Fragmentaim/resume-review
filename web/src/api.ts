@@ -1,4 +1,4 @@
-import type { Event, Run } from './types'
+import type { Event, Role, Run } from './types'
 
 export class RequestError extends Error {
   status: number
@@ -24,10 +24,11 @@ export const json = (method: string, body: unknown): RequestInit => ({
   method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
 })
 
-export function fileURL(id: string, page?: number, download?: 'original' | 'pdf') {
+export function fileURL(id: string, page?: number, download?: 'original' | 'pdf' | 'html' | 'png') {
   const args = new URLSearchParams()
   if (page) args.set('pageNo', String(page))
-  if (download) args.set(download === 'original' ? 'original' : 'download', '1')
+  if (download === 'html') args.set('format', download)
+  else if (download) args.set(download === 'original' ? 'original' : 'download', '1')
   return '/api/versions/' + id + '/file' + (args.size ? '?' + args.toString() : '')
 }
 
@@ -45,7 +46,7 @@ export function resumeRun(id: string, after: number, signal: AbortSignal) {
   return fetch('/api/runs/' + id + '/events?after=' + after, { signal }).then(check)
 }
 
-export async function readEvents(response: Response, receiver: (event: Event, id: number) => void) {
+export async function readEvents(response: Response, receiver: (event: Event, id: number) => void, preview: (text: Partial<Record<Role, string>>) => void) {
   if (!response.body) throw new Error('浏览器无法读取评审进度')
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   let pending = ''
@@ -63,7 +64,8 @@ export async function readEvents(response: Response, receiver: (event: Event, id
           if (line.startsWith('id:')) id = Number(line.slice(3).trim())
           if (line.startsWith('data:')) data.push(line.slice(5).trimStart())
         }
-        if (data.length && id > 0) receiver(JSON.parse(data.join('\n')) as Event, id)
+        if (frame.startsWith('event: preview')) preview(JSON.parse(data.join('\n')) ?? {})
+        else if (data.length && id > 0) receiver(JSON.parse(data.join('\n')) as Event, id)
       }
     }
   } finally {

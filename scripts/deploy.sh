@@ -27,14 +27,25 @@ start_app() {
 
 show_diagnostics() {
   compose "$release_dir" "$image" ps -a || true
-  compose "$release_dir" "$image" logs --no-color --timestamps --tail=100 app postgres || true
+  compose "$release_dir" "$image" logs --no-color --timestamps --tail=100 app postgres rabbitmq || true
 }
 
-if ! compose "$release_dir" "$image" up -d --wait --wait-timeout 60 --no-recreate postgres; then
+if ! compose "$release_dir" "$image" up -d --wait --wait-timeout 100 --no-recreate postgres rabbitmq; then
   show_diagnostics
   exit 1
 fi
 printf '%s\n' "$image" > "$release_dir/image"
+sql() {
+  compose "$release_dir" "$image" exec -T postgres psql -X -v ON_ERROR_STOP=1 -U resume -d resume "$@"
+}
+legacy=$(sql -Atc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='resume_versions' AND column_name='pdf_key'")
+if [[ "$legacy" == 1 ]]; then
+  compose "$release_dir" "$image" stop app
+  if ! sql < "$release_dir/version-storage.sql"; then
+    compose "$release_dir" "$image" start app
+    exit 1
+  fi
+fi
 if start_app "$release_dir" "$image" && ln -sfn "$release_dir" "$current"; then
   echo "Health check passed for $image"
   exit 0
@@ -43,6 +54,10 @@ fi
 echo "Deploy failed for $image" >&2
 show_diagnostics
 if [[ -f "$current/image" ]]; then
+  if [[ "$legacy" == 1 ]]; then
+    compose "$release_dir" "$image" stop app
+    sql < "$release_dir/version-storage-down.sql"
+  fi
   previous=$(cat "$current/image")
   if start_app "$current" "$previous"; then
     echo "Rollback succeeded: $previous"

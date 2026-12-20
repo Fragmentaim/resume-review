@@ -2,7 +2,6 @@ package resume
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"strings"
 	"time"
@@ -108,10 +107,8 @@ func (s *Service) WithPages(ctx context.Context, id string) (postgres.ResumeVers
 	return version, err
 }
 
-func (s *Service) Page(ctx context.Context, id string, page int) (postgres.ResumePage, error) {
-	var result postgres.ResumePage
-	err := s.db.WithContext(ctx).Select("image_key").Where("version_id = ? AND page_no = ?", id, page).Take(&result).Error
-	return result, err
+func (s *Service) Rename(ctx context.Context, id, name string) error {
+	return s.db.WithContext(ctx).Model(&postgres.ResumeVersion{}).Where("id = ?", id).Update("name", name).Error
 }
 
 func pageSummary(db *gorm.DB) *gorm.DB {
@@ -122,12 +119,6 @@ func (s *Service) PageStates(ctx context.Context, versionID string) ([]postgres.
 	var pages []postgres.ResumePage
 	err := pageSummary(s.db.WithContext(ctx)).Where("version_id = ?", versionID).Find(&pages).Error
 	return pages, err
-}
-
-func (s *Service) RetryOCR(ctx context.Context, versionID string) error {
-	return s.db.WithContext(ctx).Model(&postgres.ResumePage{}).
-		Where("version_id = ? AND ocr_status = 'failed'", versionID).
-		Updates(map[string]any{"ocr_status": "queued", "ocr_job_id": ""}).Error
 }
 
 func (s *Service) UploadParent(ctx context.Context, owner, docID, requested string) (postgres.ResumeVersion, error) {
@@ -153,7 +144,7 @@ func (s *Service) CreateUpload(ctx context.Context, owner, title string, asset r
 		title = string([]rune(title)[:120])
 	}
 	doc := postgres.ResumeDocument{ID: uuid.NewString(), OwnerID: owner, Title: title}
-	version := versionFrom(asset, doc.ID, "upload", 1, nil, nil)
+	version := versionFrom(asset, doc.ID, "upload", 1, nil)
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&doc).Error; err != nil {
 			return err
@@ -165,14 +156,14 @@ func (s *Service) CreateUpload(ctx context.Context, owner, title string, asset r
 
 func (s *Service) AddVersion(ctx context.Context, parent postgres.ResumeVersion, asset render.Asset) (result postgres.ResumeVersion, err error) {
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result, err = s.AppendVersion(tx, parent, asset, "upload", nil)
+		result, err = s.AppendVersion(tx, parent, asset, "upload")
 		return err
 	})
 	return
 }
 
 // AppendVersion runs in the caller's transaction so a revision and its run result commit together.
-func (s *Service) AppendVersion(tx *gorm.DB, parent postgres.ResumeVersion, asset render.Asset, source string, runID *string) (postgres.ResumeVersion, error) {
+func (s *Service) AppendVersion(tx *gorm.DB, parent postgres.ResumeVersion, asset render.Asset, source string) (postgres.ResumeVersion, error) {
 	var doc postgres.ResumeDocument
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", parent.DocumentID).Take(&doc).Error
 	if err != nil {
@@ -182,32 +173,24 @@ func (s *Service) AppendVersion(tx *gorm.DB, parent postgres.ResumeVersion, asse
 	if err := tx.Select("version_no").Where("document_id = ?", doc.ID).Order("version_no DESC").Take(&latest).Error; err != nil {
 		return postgres.ResumeVersion{}, err
 	}
-	version := versionFrom(asset, doc.ID, source, latest.VersionNo+1, &parent.ID, runID)
+	version := versionFrom(asset, doc.ID, source, latest.VersionNo+1, &parent.ID)
 	if err := createVersion(tx, &version); err != nil {
 		return postgres.ResumeVersion{}, err
 	}
 	return version, tx.Model(&doc).Update("updated_at", time.Now()).Error
 }
 
-func versionFrom(asset render.Asset, documentID, source string, no int, parent, runID *string) postgres.ResumeVersion {
+func versionFrom(asset render.Asset, documentID, source string, no int, parent *string) postgres.ResumeVersion {
 	id := uuid.NewString()
 	pages := make([]postgres.ResumePage, 0, len(asset.Pages))
 	for _, p := range asset.Pages {
-		pages = append(pages, postgres.ResumePage{VersionID: id, PageNo: p.No, ImageKey: p.Key, Width: p.Width, Height: p.Height})
+		pages = append(pages, postgres.ResumePage{VersionID: id, PageNo: p.No, Width: p.Width, Height: p.Height})
 	}
-	version := postgres.ResumeVersion{ID: id, DocumentID: documentID, VersionNo: no, ParentVersionID: parent, Source: source,
-		OriginalName: asset.OriginalName, OriginalKey: asset.OriginalKey,
-		PDFKey: asset.PDFKey, HTMLKey: asset.HTMLKey, CSSKey: asset.CSSKey, GeneratedByRunID: runID, Pages: pages}
-	if source == "ai" {
-		version.RenderID = asset.ID
-	}
-	return version
+	return postgres.ResumeVersion{ID: id, DocumentID: documentID, VersionNo: no, ParentVersionID: parent, Source: source,
+		OriginalName: asset.OriginalName, StorageKey: asset.ID, Pages: pages}
 }
 
 func createVersion(tx *gorm.DB, version *postgres.ResumeVersion) error {
-	if len(version.Pages) == 0 {
-		return errors.New("简历缺少可预览的页面")
-	}
 	if err := tx.Omit("Pages").Create(version).Error; err != nil {
 		return err
 	}

@@ -91,6 +91,9 @@ func (e *Engine) finishCall(row postgres.ModelCall, failure *callError) {
 		changes["error_code"] = failure.code
 		changes["error_message"] = failure.reason
 	}
+	slog.Info("model_call", "run_id", row.RunID, "call_id", row.ID, "agent", row.Agent,
+		"provider", row.Provider, "model", row.Model, "status", changes["status"],
+		"latency_ms", changes["latency_ms"], "error_code", changes["error_code"])
 	if err := e.db.WithContext(ctx).Model(&row).Updates(changes).Error; err != nil {
 		slog.Error("保存模型调用状态", "id", row.ID, "error", err)
 	}

@@ -78,6 +78,7 @@ type Input struct {
 	Images        []string
 	Index         string
 	Paragraphs    map[string]Paragraph
+	Preview       func(role, text string)
 	Report        func(context.Context, Activity) error
 }
 

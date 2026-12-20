@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Sparkles } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { api, errorText } from '../api'
+import { api, errorText, json } from '../api'
 import { annotationsFor, type Annotation } from '../annotations'
 import { Compare, Preview, PreviewToolbar } from '../Preview'
 import { ReviewPanel } from '../ReviewPanel'
@@ -34,12 +34,12 @@ function WorkspaceDocument({id}: {id: string}) {
   const documentPane = useRef<HTMLDivElement>(null)
   const currentVersion = detail?.versions.find(item => item.id === query.get('v')) ?? detail?.versions[0]
   const runList = [...(localRun && !detail?.runs.some(item => item.id === localRun.id) ? [localRun] : []), ...(detail?.runs ?? [])]
-  const runs = runList.filter(item => item.versionId === currentVersion?.id || item.id === currentVersion?.generatedByRunId)
+  const runs = runList.filter(item => item.versionId === currentVersion?.id || item.resultVersionId === currentVersion?.id)
   const pages = currentVersion?.pages ?? []
   const parsing = pages.some(page => isRunning(page.ocrStatus))
   const failedPages = pages.filter(page => page.ocrStatus === 'failed').map(page => page.pageNo)
   const chosenRun = runs.find(item => item.id === selectedRun) ?? runs.find(item => isRunning(item.status)) ?? runs.find(item => item.kind === 'review') ?? runs[0]
-  const sourceDraft = runs.find(item => item.id === currentVersion?.generatedByRunId)
+  const sourceDraft = runs.find(item => item.resultVersionId === currentVersion?.id)
   const parent = detail?.versions.find(item => item.id === currentVersion?.parentVersionId)
   const baseline = runList.find(item => item.id === sourceDraft?.sourceReviewRunId)
     ?? runList.find(item => item.versionId === parent?.id && item.kind === 'review' && item.status === 'succeeded')
@@ -58,28 +58,44 @@ function WorkspaceDocument({id}: {id: string}) {
     void refresh(controller.signal)
     return () => controller.abort()
   }, [id])
-  async function updatePages(versionId: string, method: 'GET' | 'POST', signal?: AbortSignal) {
-    try {
-      const pages = await api<Page[]>('/versions/' + versionId + '/ocr', { method, signal })
-      if (!signal?.aborted) setDetail(old => old && {
-        ...old, versions: old.versions.map(item => item.id === versionId ? { ...item, pages } : item),
-      })
-    } catch (err) {
-      if (!signal?.aborted) setFault(errorText(err))
-    }
+  const versionId = currentVersion?.id
+  function setPages(id: string, pages: Page[]) {
+    setDetail(old => old && {
+      ...old, versions: old.versions.map(item => item.id === id ? { ...item, pages } : item),
+    })
   }
+  const [disconnected, setDisconnected] = useState(false)
   useEffect(() => {
-    if (!parsing || !currentVersion || retrying) return
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => void updatePages(currentVersion.id, 'GET', controller.signal), 1800)
-    return () => { window.clearTimeout(timer); controller.abort() }
-  }, [currentVersion, parsing, retrying])
+    setDisconnected(false)
+    if (!parsing || !versionId) return
+    const stream = new EventSource('/api/versions/' + versionId + '/ocr')
+    stream.onmessage = event => {
+      const next: Page[] = JSON.parse(event.data)
+      setDisconnected(false)
+      setPages(versionId, next)
+      if (!next.some(page => isRunning(page.ocrStatus))) stream.close()
+    }
+    stream.onerror = () => setDisconnected(true)
+    return () => stream.close()
+  }, [versionId, parsing])
   async function retryOCR() {
     if (!currentVersion) return
     setRetrying(true)
     setFault('')
-    await updatePages(currentVersion.id, 'POST')
-    setRetrying(false)
+    try {
+      await api('/versions/' + currentVersion.id + '/ocr', { method: 'POST' })
+      await refresh()
+    } catch (err) {
+      setFault(errorText(err))
+    } finally {
+      setRetrying(false)
+    }
+  }
+  async function rename(version: Version, name: string) {
+    await api('/versions/' + version.id, json('PATCH', {name}))
+    setDetail(old => old && {
+      ...old, versions: old.versions.map(item => item.id === version.id ? {...item, name} : item),
+    })
   }
   function scrollToPreviewStart() {
     const pane = documentPane.current
@@ -198,13 +214,14 @@ function WorkspaceDocument({id}: {id: string}) {
           <h1>{detail.title}</h1>
           {fault && <div className="retry-line"><ErrorNote message={fault} /><button className="btn btn-quiet" onClick={() => void refresh()}>刷新</button></div>}
         </header>
-        <WorkspaceControls versions={detail.versions} current={currentVersion}
+        {disconnected && <ErrorNote message="解析进度连接中断，正在重连…" />}
+        <WorkspaceControls onRename={rename} versions={detail.versions} current={currentVersion}
           hasAnnotations={!comparison && annotations.length > 0}
           showAnnotations={showAnnotations} onToggleAnnotations={() => setShowAnnotations(value => !value)}
           onVersion={setVersion} onUpload={() => setUpload(true)}
           failedPages={failedPages} parsing={parsing} onRetry={retryOCR} retrying={retrying}
         />
-        <ReviewPanel run={run} events={progress.events} parsing={parsing} blocked={failedPages.length > 0} snapshot={snapshot} stages={progress.stages} renders={progress.renders} connection={progress.connection} fault={progress.fault} message={message}
+        <ReviewPanel run={run} events={progress.events} parsing={parsing} blocked={failedPages.length > 0} snapshot={snapshot} text={progress.text} renders={progress.renders} connection={progress.connection} fault={progress.fault} message={message}
           runs={runs} selectRun={selectRun} context={chosenContext} setContext={value => {setContextTouched(true); setContext(value)}}
           startReview={() => void start('review')} startDraft={() => void start('revise')} reconnect={progress.reconnect}
           selected={selected} locate={locate} clearLocation={() => setSelected('')} filter={filter} setFilter={changeFilter}

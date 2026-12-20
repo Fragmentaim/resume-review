@@ -1,5 +1,6 @@
 """Isolated TLS SMTP inbox for local smoke tests. Never forwards mail."""
 import argparse
+from email import message_from_bytes
 import os
 import re
 import signal
@@ -23,7 +24,7 @@ def read_code(email):
 class Inbox:
     async def handle_DATA(self, server, session, envelope):
         address = envelope.rcpt_tos[0]
-        code = re.search(rb"\b\d{6}\b", envelope.original_content)
+        code = re.search(rb"\b\d{6}\b", message_from_bytes(envelope.original_content).get_payload(decode=True))
         if not code or not re.fullmatch(r"[a-z0-9._+-]+@example\.test", address):
             return "550 Only local test addresses accepted"
         (Path(os.environ["SMOKE_MAIL_DIR"]) / address).write_bytes(code.group())

@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"sync"
 	"time"
 
@@ -31,6 +32,37 @@ type event map[string]any
 type listeners struct {
 	mu            sync.Mutex
 	subscriptions map[string]map[chan struct{}]struct{}
+}
+
+func newListeners() listeners {
+	return listeners{subscriptions: make(map[string]map[chan struct{}]struct{})}
+}
+
+// A slow or reconnecting client receives the latest text for each role.
+// Only the completed public message is written to run_events.
+func (s *Service) setPreview(id, role, text string) {
+	s.drafts.mu.Lock()
+	if text == "" {
+		delete(s.previews[id], role)
+		if len(s.previews[id]) == 0 {
+			delete(s.previews, id)
+		}
+	} else {
+		if s.previews[id] == nil {
+			s.previews[id] = make(map[string]string)
+		}
+		s.previews[id][role] = text
+	}
+	s.drafts.mu.Unlock()
+	s.drafts.notify(id)
+}
+
+func (s *Service) SubscribeText(id string) (<-chan struct{}, func()) { return s.drafts.subscribe(id) }
+
+func (s *Service) Preview(id string) map[string]string {
+	s.drafts.mu.Lock()
+	defer s.drafts.mu.Unlock()
+	return maps.Clone(s.previews[id])
 }
 
 func (l *listeners) subscribe(id string) (<-chan struct{}, func()) {

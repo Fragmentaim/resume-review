@@ -6,7 +6,10 @@ import (
 	"mime"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/Fragmentaim/resume-review/internal/postgres"
 	"github.com/Fragmentaim/resume-review/internal/render"
@@ -84,14 +87,21 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request, user postgres.Us
 		return
 	}
 	var result any
+	var versionID string
 	if parent.ID == "" {
-		result, err = s.resumes.CreateUpload(r.Context(), user.ID, r.FormValue("title"), asset)
+		doc, createErr := s.resumes.CreateUpload(r.Context(), user.ID, r.FormValue("title"), asset)
+		result, versionID, err = doc, doc.LatestVersionID, createErr
 	} else {
-		result, err = s.resumes.AddVersion(r.Context(), parent, asset)
+		version, addErr := s.resumes.AddVersion(r.Context(), parent, asset)
+		result, versionID, err = version, version.ID, addErr
 	}
 	if err != nil {
 		s.renderer.Discard(asset)
 		serverError(w, err)
+		return
+	}
+	if err := s.workflows.QueuePages(r.Context(), versionID, asset.Pages); err != nil {
+		replyError(w, 503, "ocr_queue", "文件已保存，解析投递失败。请从我的简历打开后重试失败页。")
 		return
 	}
 	jsonReply(w, http.StatusCreated, result)
@@ -144,24 +154,57 @@ func (s *Server) withVersion(next func(http.ResponseWriter, *http.Request, postg
 }
 
 func (s *Server) pageStates(w http.ResponseWriter, r *http.Request, version postgres.ResumeVersion) {
-	pages, err := s.resumes.PageStates(r.Context(), version.ID)
-	if err != nil {
-		serverError(w, err)
-		return
+	updates, cancel := s.workflows.Subscribe(version.ID)
+	defer cancel()
+	sseHeaders(w)
+	controller := http.NewResponseController(w)
+	pending := func(page postgres.ResumePage) bool {
+		return page.OCRStatus == "queued" || page.OCRStatus == "processing"
 	}
-	jsonReply(w, http.StatusOK, pages)
+	for {
+		states, err := s.resumes.PageStates(r.Context(), version.ID)
+		if err != nil {
+			return
+		}
+		if err := writeSnapshot(w, controller, "", states); err != nil {
+			return
+		}
+		if !slices.ContainsFunc(states, pending) || !waitForUpdate(w, r, controller, updates, nil, nil) {
+			return
+		}
+	}
 }
 
 func (s *Server) retryOCR(w http.ResponseWriter, r *http.Request, version postgres.ResumeVersion) {
-	if err := s.resumes.RetryOCR(r.Context(), version.ID); err != nil {
+	if err := s.workflows.RetryOCR(r.Context(), version.ID); err != nil {
 		serverError(w, err)
 		return
 	}
-	s.pageStates(w, r, version)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) renameVersion(w http.ResponseWriter, r *http.Request, version postgres.ResumeVersion) {
+	var input struct {
+		Name string `json:"name"`
+	}
+	if !readJSON(w, r, &input) {
+		return
+	}
+	name := strings.TrimSpace(input.Name)
+	if utf8.RuneCountInString(name) > 40 {
+		replyError(w, 400, "invalid_name", "版本名最多 40 个字符")
+		return
+	}
+	if err := s.resumes.Rename(r.Context(), version.ID, name); err != nil {
+		serverError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) file(w http.ResponseWriter, r *http.Request, version postgres.ResumeVersion) {
-	key := version.PDFKey
+	dir := version.StorageKey
+	key := render.PDFKey(dir)
 	typ, name := "application/pdf", "resume-v"+strconv.Itoa(version.VersionNo)+".pdf"
 	disposition := "inline"
 	if raw := r.URL.Query().Get("pageNo"); raw != "" {
@@ -170,18 +213,21 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request, version postgres.R
 			replyError(w, 400, "invalid_page", "页码无效")
 			return
 		}
-		asset, err := s.resumes.Page(r.Context(), version.ID, page)
-		if err != nil {
-			serverError(w, err)
+		key, typ, name = render.PageKey(dir, page), "image/png", "page-"+strconv.Itoa(page)+".png"
+	} else if r.URL.Query().Get("format") == "html" {
+		if version.Source != "ai" {
+			replyError(w, 404, "no_html", "仅 AI 改稿提供 HTML")
 			return
 		}
-		key, typ, name = asset.ImageKey, "image/png", "page-"+raw+".png"
-	} else if key == "" || r.URL.Query().Get("original") == "1" {
-		if version.OriginalKey == "" {
+		key, typ, name = render.HTMLKey(dir), "text/html; charset=utf-8", "resume-v"+strconv.Itoa(version.VersionNo)+".html"
+		disposition = "attachment"
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	} else if render.IsPhoto(version.OriginalName) || r.URL.Query().Get("original") == "1" {
+		if version.Source != "upload" {
 			replyError(w, 404, "no_original", "该版本没有上传原件")
 			return
 		}
-		key, name = version.OriginalKey, version.OriginalName
+		key, name = render.OriginalKey(dir, version.OriginalName), version.OriginalName
 		typ = mime.TypeByExtension(filepath.Ext(key))
 		disposition = "attachment"
 	}

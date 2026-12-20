@@ -4,7 +4,7 @@ import { isRunning, type Event, type Role, type Run, type Snapshot } from './typ
 
 type Progress = {
   snapshot: Snapshot
-  stages: Partial<Record<Role, 'active' | 'done'>>
+  text: Partial<Record<Role, string>>
   events: Event[]
   renders: number
   connection?: string
@@ -17,8 +17,7 @@ function applyEvent(state: Progress, event: Event, seq: number): Progress {
   switch (event.type) {
     case 'STEP_STARTED':
     case 'STEP_FINISHED':
-      next.stages = { ...state.stages, [event.stepName]: event.type === 'STEP_STARTED' ? 'active' : 'done' }
-      if (isRunning(snapshot.status)) snapshot.status = 'running'
+      if (isRunning(snapshot.status)) snapshot.status = 'processing'
       break
     case 'CUSTOM':
       if (event.name === 'resume.rendered') next.renders++
@@ -30,14 +29,14 @@ function applyEvent(state: Progress, event: Event, seq: number): Progress {
       snapshot.resultVersionId = event.result?.versionId
       break
     case 'RUN_ERROR':
-      snapshot.status = event.code
+      snapshot.status = 'failed'
       snapshot.errorMessage = event.message
       break
   }
   return next
 }
 
-const empty = { stages: {}, events: [], renders: 0 }
+const empty = { text: {}, events: [], renders: 0 }
 
 export function useRun(run: Run | undefined, documentId: string, isNew: boolean, settled: (snapshot: Snapshot) => void) {
   const [progress, setProgress] = useState<Progress>()
@@ -72,7 +71,7 @@ export function useRun(run: Run | undefined, documentId: string, isNew: boolean,
             : await startRun(target, documentId, signal)
           posted = true
           publish({ ...state, connection: undefined })
-          await readEvents(response, receive)
+          await readEvents(response, receive, text => publish({ ...state, text }))
           if (!terminal) throw new Error('进度连接已中断')
         } catch (err) {
           if (signal.aborted) return

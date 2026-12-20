@@ -17,6 +17,8 @@ import (
 
 const jobsURL = "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs"
 
+var ErrTemporary = errors.New("OCR 服务暂不可用")
+
 type Paddle struct {
 	jobs, token string
 	client      *http.Client
@@ -155,11 +157,14 @@ func (p *Paddle) request(req *http.Request, out any) error {
 	if err != nil {
 		var network *url.Error
 		if errors.As(err, &network) {
-			return fmt.Errorf("OCR 网络请求失败: %w", network.Err)
+			return fmt.Errorf("%w: %w", ErrTemporary, network.Err)
 		}
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 500 || resp.StatusCode == 408 || resp.StatusCode == 429 {
+		return fmt.Errorf("%w: HTTP %d", ErrTemporary, resp.StatusCode)
+	}
 	if resp.StatusCode/100 != 2 {
 		return fmt.Errorf("飞桨请求失败 HTTP %d", resp.StatusCode)
 	}

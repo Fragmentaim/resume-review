@@ -2,14 +2,14 @@ package workflow
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/Fragmentaim/resume-review/internal/ocr"
 	"github.com/Fragmentaim/resume-review/internal/postgres"
-	"gorm.io/gorm"
+	"github.com/Fragmentaim/resume-review/internal/render"
 )
 
 type PageParser interface {
@@ -26,78 +26,89 @@ func (p failedPage) PublicMessage() string { return p.Error() }
 
 type pageTask struct {
 	postgres.ResumePage
-	Photo bool
+	StorageKey   string
+	OriginalName string
 }
 
-// Claim only the next page. No transaction stays open while Paddle processes it.
-func (s *Service) claimPage(ctx context.Context) (pageTask, error) {
+func (s *Service) QueuePages(ctx context.Context, id string, rendered []render.Page) error {
+	numbers := make([]int, len(rendered))
+	for i, p := range rendered {
+		numbers[i] = p.No
+	}
+	return s.enqueue(ctx, id, numbers)
+}
+
+func (s *Service) RetryOCR(ctx context.Context, id string) error {
+	var numbers []int
+	if err := s.db.WithContext(ctx).Raw("UPDATE resume_pages SET ocr_status='queued',ocr_job_id='' WHERE version_id=? AND ocr_status='failed' RETURNING page_no", id).Scan(&numbers).Error; err != nil {
+		return err
+	}
+	return s.enqueue(ctx, id, numbers)
+}
+
+func (s *Service) enqueue(ctx context.Context, id string, numbers []int) error {
+	ctx = context.WithoutCancel(ctx)
+	var failed error
+	for _, no := range numbers {
+		if err := s.publishPage(ctx, pageJob{VersionID: id, PageNo: no}); err != nil {
+			failed = errors.Join(failed, err, s.db.WithContext(ctx).Model(&postgres.ResumePage{}).
+				Where("version_id=? AND page_no=? AND ocr_status='queued'", id, no).Update("ocr_status", "failed").Error)
+		}
+	}
+	if failed != nil {
+		s.events.notify(id)
+		return errors.Join(failed, s.dispatch(ctx, id))
+	}
+	return nil
+}
+
+func (s *Service) handlePage(ctx context.Context, body []byte) error {
+	var job pageJob
+	if err := json.Unmarshal(body, &job); err != nil {
+		return err
+	}
 	var task pageTask
-	q := s.db.WithContext(ctx).Raw(`
-        WITH next AS (
-            SELECT p.version_id, p.page_no, v.pdf_key = '' AS photo
-            FROM resume_pages p JOIN resume_versions v ON p.version_id = v.id
-            WHERE p.ocr_status = 'queued'
-            ORDER BY v.created_at, p.page_no
-            LIMIT 1 FOR UPDATE OF p SKIP LOCKED
-        )
-        UPDATE resume_pages p SET ocr_status = 'running'
-        FROM next WHERE p.version_id = next.version_id AND p.page_no = next.page_no
-        RETURNING p.*, next.photo`).Scan(&task)
-	if q.Error != nil {
-		return task, q.Error
+	q := s.db.WithContext(ctx).Raw(`UPDATE resume_pages p SET ocr_status='processing'
+ FROM resume_versions v WHERE p.version_id=v.id AND p.version_id=? AND p.page_no=? AND p.ocr_status='queued'
+ RETURNING p.*,v.storage_key,v.original_name`, job.VersionID, job.PageNo).Scan(&task)
+	if q.Error != nil || q.RowsAffected == 0 {
+		return q.Error
 	}
-	if q.RowsAffected == 0 {
-		return task, gorm.ErrRecordNotFound
-	}
-	return task, nil
-}
-
-func (s *Service) ocrWorker(ctx context.Context) {
-	for ctx.Err() == nil {
-		task, err := s.claimPage(ctx)
-		if err == nil {
-			s.processPage(ctx, task)
-			continue
-		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) && ctx.Err() == nil {
-			slog.Error("领取解析任务失败", "error", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(time.Second):
-		}
-	}
-}
-
-func (s *Service) processPage(ctx context.Context, task pageTask) {
-	page := &task.ResumePage
-	logger := slog.With("versionId", page.VersionID, "page", page.PageNo)
 	timed, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	err := s.parsePage(timed, page, task.Photo)
-	// Startup will resume the submitted job.
+	page := &task.ResumePage
+	err := s.parsePage(timed, page, render.PageKey(task.StorageKey, page.PageNo), render.IsPhoto(task.OriginalName))
 	if ctx.Err() != nil {
-		return
+		return ctx.Err()
 	}
 	db := s.db.WithContext(ctx).Model(page)
+	if err != nil && job.Attempt < len(delays) && (errors.Is(err, ocr.ErrTemporary) || errors.Is(err, context.DeadlineExceeded)) {
+		if err := db.Update("ocr_status", "queued").Error; err != nil {
+			return err
+		}
+		job.Attempt++
+		err = s.publishPage(ctx, job)
+		if err == nil {
+			return nil
+		}
+	}
 	if err != nil {
-		logger.Error("页面解析失败", "error", err)
-		err = db.Update("ocr_status", "failed").Error
+		if update := db.Update("ocr_status", "failed").Error; update != nil {
+			return errors.Join(update, err)
+		}
 	} else {
 		page.OCRStatus = "succeeded"
-		err = db.Select("OCRStatus", "OCRBlocks", "ImageKey", "Width", "Height").Updates(page).Error
+		if err := db.Select("OCRStatus", "OCRBlocks", "Width", "Height").Updates(page).Error; err != nil {
+			return err
+		}
 	}
-	if err != nil {
-		logger.Error("保存解析状态失败", "error", err)
-		return
-	}
-	s.signalWorker()
+	s.events.notify(page.VersionID)
+	return errors.Join(err, s.dispatch(ctx, page.VersionID))
 }
 
-func (s *Service) parsePage(ctx context.Context, page *postgres.ResumePage, photo bool) error {
+func (s *Service) parsePage(ctx context.Context, page *postgres.ResumePage, key string, photo bool) error {
 	if page.OCRJobID == "" {
-		id, err := s.parser.Submit(ctx, s.renderer.Path(page.ImageKey), photo)
+		id, err := s.parser.Submit(ctx, s.renderer.Path(key), photo)
 		if err != nil {
 			return err
 		}
@@ -111,11 +122,9 @@ func (s *Service) parsePage(ctx context.Context, page *postgres.ResumePage, phot
 		return err
 	}
 	if result.Angle != 0 {
-		key, err := s.renderer.RotatePhoto(page.ImageKey, result.Angle)
-		if err != nil {
+		if err := s.renderer.RotatePhoto(key, result.Angle); err != nil {
 			return err
 		}
-		page.ImageKey = key
 		if result.Angle == 90 || result.Angle == 270 {
 			page.Width, page.Height = page.Height, page.Width
 		}

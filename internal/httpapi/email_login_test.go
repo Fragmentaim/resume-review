@@ -22,14 +22,14 @@ func TestEmailLogin(t *testing.T) {
 	suffix := uuid.NewString()[:8] + "@example.test"
 	adminEmail, guestEmail, expiredEmail := "admin-"+suffix, "guest-"+suffix, "expired-"+suffix
 	sent := make(map[string]string)
-	accounts, err := account.New(db, "dedicated-integration-session-key", adminEmail, func(_ context.Context, email, code string) error {
+	accounts := account.New(db, "dedicated-integration-session-key", func(_ context.Context, email, code string) error {
 		if email == "fail-"+suffix {
 			return errors.New("SMTP offline")
 		}
 		sent[email] = code
 		return nil
 	})
-	if err != nil {
+	if err := db.Create(&postgres.User{ID: uuid.NewString(), Email: adminEmail, Role: "admin", Enabled: true}).Error; err != nil {
 		t.Fatal(err)
 	}
 	handler := New(accounts, nil, nil, nil, db, false, t.TempDir())
@@ -94,6 +94,10 @@ func TestEmailLogin(t *testing.T) {
 	}
 	request("GET", "/api/admin/users", nil, admin.Result().Cookies()[0], http.StatusOK)
 	login(adminEmail, sent[adminEmail], http.StatusUnauthorized)
+	if err := db.Model(&adminUser).Update("role", "user").Error; err != nil {
+		t.Fatal(err)
+	}
+	request("GET", "/api/admin/users", nil, admin.Result().Cookies()[0], http.StatusForbidden)
 
 	send(guestEmail, http.StatusNoContent)
 	guest := login(guestEmail, sent[guestEmail], http.StatusOK)
