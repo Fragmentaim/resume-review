@@ -29,6 +29,7 @@ type Service struct {
 	renderer   *render.Service
 	engine     Engine
 	parser     PageParser
+	archive    *telemetry.Archive
 	events     listeners
 	drafts     listeners
 	previews   map[string]map[string]string
@@ -43,9 +44,9 @@ type Snapshot struct {
 	Findings []postgres.ReviewFinding `json:"findings"`
 }
 
-func New(db *gorm.DB, resumes *resume.Service, renderer *render.Service, engine Engine, parser PageParser) *Service {
+func New(db *gorm.DB, resumes *resume.Service, renderer *render.Service, engine Engine, parser PageParser, archive *telemetry.Archive) *Service {
 	return &Service{
-		db: db, resumes: resumes, renderer: renderer, engine: engine, parser: parser,
+		db: db, resumes: resumes, renderer: renderer, engine: engine, parser: parser, archive: archive,
 		events: newListeners(), drafts: newListeners(), previews: make(map[string]map[string]string),
 	}
 }
@@ -159,6 +160,7 @@ func (s *Service) execute(parent context.Context, run postgres.WorkflowRun) erro
 	span.SetAttributes(attribute.Float64("workflow.wait_seconds", time.Since(run.CreatedAt).Seconds()))
 	ctx, cancel := context.WithTimeout(parent, 8*time.Minute)
 	defer cancel()
+	ctx = s.archive.Bind(ctx, run.ID)
 	version, err := s.resumes.WithPages(ctx, run.VersionID)
 	defer func() { telemetry.Finish(ctx, span, run.CreatedAt, "workflow", err != nil, label) }()
 	var input Input

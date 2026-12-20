@@ -95,7 +95,18 @@ func run() error {
 			return err
 		}
 	}
-	workflows := workflow.New(db, resumes, store, engine, parser)
+	archive, err := telemetry.OpenArchive()
+	if err != nil {
+		return err
+	}
+	if archive != nil {
+		defer func() {
+			if err := archive.Close(); err != nil {
+				slog.Error("SLS flush failed", "error", err)
+			}
+		}()
+	}
+	workflows := workflow.New(db, resumes, store, engine, parser, archive)
 	workers, err := strconv.Atoi(env("WORKERS", "2"))
 	if err != nil || workers < 1 || workers > 8 {
 		return errors.New("WORKERS 应为 1–8 之间的整数")
@@ -107,7 +118,7 @@ func run() error {
 	if err := workflows.Start(ctx, workers, os.Getenv("AMQP_URL"), shutdown); err != nil {
 		return err
 	}
-	server := http.Server{Addr: env("HTTP_ADDR", "127.0.0.1:8080"), Handler: httpapi.New(accounts, resumes, workflows, store, secure, env("WEB_DIR", "web/dist")),
+	server := http.Server{Addr: env("HTTP_ADDR", "127.0.0.1:8080"), Handler: httpapi.New(accounts, resumes, workflows, store, archive, secure, env("WEB_DIR", "web/dist")),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 40 * time.Second, IdleTimeout: 65 * time.Second, MaxHeaderBytes: 32 << 10}
 	stop := make(chan struct{})
 	go func() {

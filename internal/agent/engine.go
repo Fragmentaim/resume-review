@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"time"
 
@@ -58,7 +59,7 @@ func New(ctx context.Context, renderer *render.Service, cfg Config) (*Engine, er
 		maxTokens := 8192
 		config := &openai.ChatModelConfig{
 			APIKey: cfg.APIKey, BaseURL: cfg.BaseURL, Model: name,
-			Timeout: 115 * time.Second, MaxTokens: &maxTokens,
+			HTTPClient: &http.Client{Timeout: 115 * time.Second, Transport: requestCapture{}}, MaxTokens: &maxTokens,
 			ReasoningEffort: openai.ReasoningEffortLevel(cfg.ReasoningEffort),
 		}
 		if strings.Contains(strings.ToLower(name), "minimax-m3.1") {
@@ -194,10 +195,17 @@ func (e *Engine) generate(ctx context.Context, input workflow.Input, role string
 		labels := []attribute.KeyValue{attribute.String("agent", role), attribute.String("model", name)}
 		call, span := telemetry.Tracer.Start(ctx, "llm.chat", trace.WithAttributes(labels...))
 		span.SetAttributes(attribute.Int("attempt", attempt+1))
+		var request capturedRequest
+		if telemetry.Recording(call) {
+			call = context.WithValue(call, captureKey{}, &request)
+		}
+
 		reader, err := model.Stream(call, history, options...)
 		var message *schema.Message
 		if err == nil {
-			message, err = readReply(reader, func(text string) { input.Preview(role, text) }, func() { telemetry.FirstToken(call, start, labels...) })
+			message, err = readReply(reader, func(text string) { input.Preview(role, text) }, func() {
+				telemetry.FirstToken(call, start, labels...)
+			})
 		}
 		if message != nil && message.ResponseMeta != nil && message.ResponseMeta.Usage != nil {
 			u := message.ResponseMeta.Usage
@@ -216,6 +224,9 @@ func (e *Engine) generate(ctx context.Context, input workflow.Input, role string
 		}
 		if failure != nil {
 			span.SetAttributes(attribute.String("error.type", failure.code))
+		}
+		if telemetry.Recording(call) {
+			telemetry.Record(call, map[string]any{"input": request, "context": input.ReviewContext, "output": publicReply(message)})
 		}
 		telemetry.Finish(call, span, start, "llm.chat", failure != nil, labels...)
 		if failure == nil {

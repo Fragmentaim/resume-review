@@ -91,6 +91,10 @@ SSE 按顺序发出 AG-UI 的 `RUN_STARTED`、角色对应的 `STEP_STARTED` 和
 
 Go OTel SDK 通过 OTLP/HTTP 异步批量上报，无需读取 Docker 日志。未配置端点时不向外发送数据。链路在队列发布和消费之间通过 W3C Trace Context 传播。OCR 和上传共享 Trace。评审与改稿在实际投递时建立新 Trace，以免误挂在最后完成的 OCR 页面上。workflow.wait_seconds 包含等待 OCR 和队列的时间。工作流耗时从任务创建算起，执行 Span 只覆盖消费者阶段。
 
-每个角色、模型请求（含重试）、工具调用各有 Span。operation.duration 按操作和结果统计秒数，llm.ttft 从发起请求到首个内容、推理或工具片段为止。llm.tokens 记录供应商实际返回的输入与输出 token。缓存命中是输入的子集，在 Span 中单独展示。业务 ID 仅写入 Span。不上报提示词、简历、模型正文、工具参数和原始错误。
+每个角色、模型请求（含重试）、工具调用各有 Span。operation.duration 按操作和结果统计秒数，llm.ttft 从发起请求到首个内容、推理或工具片段为止。llm.tokens 记录供应商实际返回的输入与输出 token。缓存命中是输入的子集，在 Span 中单独展示。业务 ID 仅写入 Span。Trace 和 Metrics 不上报提示词、简历、模型正文、工具参数和原始错误。
+
+管理后台在 /admin?tab=observations。服务名使用 resume-review。GET /api/admin/observations 读取 SLS_TRACE_PROJECT 下 logstore-tracing 近 7 天最新 1000 个 Span，按 traceId 汇总已结束的任务。图表基于返回的样本，窗口边缘可能缺少部分调用。管理员点击某次调用才会通过 GET /api/admin/observations/{runId}/{callId} 读取正文，callId 使用 Span ID。两个接口均要求管理员登录。外网入口保持禁用，使用 SSH 本地端口转发访问。
+
+配置 SLS_ENDPOINT 后，独立的 slog 日志通过 SLS Producer 上报 Eino 请求体和合并后的公开回复、用户补充信息及工具参数与结果，包含简历文本。图片仅保留序号，排除 HTTP 头、推理字段和 think 标签。仅用于获准记录原文的环境。SLS_PROJECT 和 SLS_LOGSTORE 指向独立正文库，保留 7 天，msg、run_id、call_id 建立字段索引。SLS_ACCESS_KEY_ID 和 SLS_ACCESS_KEY_SECRET 仅在服务端设置，授权正文库写入、查询及链路库查询。云端索引有延迟，详情可能晚于链路可见。
 
 上线前配置服务端环境变量并在目标后台确认 Trace、指标与脱敏。验证成功、旧应用停用且完成备份后再手动执行 scripts/drop-model-calls.sql，停止旧日志转发服务。用户回放仍由 run_events 提供。

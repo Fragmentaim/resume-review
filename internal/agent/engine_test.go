@@ -105,7 +105,7 @@ func TestEinoReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := workflow.New(db, docs, store, engine, ocr.Fixture{})
+	service := workflow.New(db, docs, store, engine, ocr.Fixture{}, nil)
 	run := postgres.WorkflowRun{ID: uuid.NewString(), Kind: "review", ReviewContext: "JD 要求 Go", VersionID: doc.LatestVersionID}
 	if err := service.Start(ctx, 2, url, cancel); err != nil {
 		t.Fatal(err)

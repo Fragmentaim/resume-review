@@ -32,7 +32,7 @@ func TestEmailLogin(t *testing.T) {
 	if err := db.Create(&postgres.User{ID: uuid.NewString(), Email: adminEmail, Role: "admin", Enabled: true}).Error; err != nil {
 		t.Fatal(err)
 	}
-	handler := New(accounts, nil, nil, nil, false, t.TempDir())
+	handler := New(accounts, nil, nil, nil, nil, false, t.TempDir())
 
 	request := func(method, path string, body map[string]string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -93,6 +93,7 @@ func TestEmailLogin(t *testing.T) {
 		t.Fatal("verified administrator must receive the admin role")
 	}
 	request("GET", "/api/admin/users", nil, admin.Result().Cookies()[0], http.StatusOK)
+	request("GET", "/api/admin/observations", nil, admin.Result().Cookies()[0], http.StatusServiceUnavailable)
 	login(adminEmail, sent[adminEmail], http.StatusUnauthorized)
 	if err := db.Model(&adminUser).Update("role", "user").Error; err != nil {
 		t.Fatal(err)
@@ -101,6 +102,8 @@ func TestEmailLogin(t *testing.T) {
 
 	send(guestEmail, http.StatusNoContent)
 	guest := login(guestEmail, sent[guestEmail], http.StatusOK)
+	request("GET", "/api/admin/observations", nil, guest.Result().Cookies()[0], http.StatusForbidden)
+	request("GET", "/api/admin/observations/x/y", nil, guest.Result().Cookies()[0], http.StatusForbidden)
 	request("GET", "/api/admin/users", nil, guest.Result().Cookies()[0], http.StatusForbidden)
 	if err := db.Model(&postgres.EmailLoginCode{}).Where("email = ?", guestEmail).
 		Update("sent_at", time.Now().Add(-time.Minute)).Error; err != nil {
