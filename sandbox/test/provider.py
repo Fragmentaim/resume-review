@@ -16,7 +16,12 @@ class H(http.server.BaseHTTPRequestHandler):
    self.send_response(200);self.end_headers();self.wfile.write(b'{"input_tokens":200}');return
   tools=[i['name'] for i in b.get('tools',[]) if 'name' in i]
   print('TOOLS',b.get('model'),tools,flush=True)
-  call='tool_result' not in str(b['messages']) and 'mcp__resume__view_resume' in tools
+  allowed={'mcp__cccc__cccc_'+name for name in ['message_send','message_reply','inbox_read','inbox_mark_read','context_get','task']}|{'mcp__resume__view_resume'}
+  if set(tools)-allowed:print('UNEXPECTED TOOL',tools,flush=True)
+  history=str(b['messages'])
+  call='tool_result' not in history and 'mcp__resume__view_resume' in tools
+  send='tool_result' in history and '请查看原文' in history and 'mcp__cccc__cccc_message_send' not in history and 'mcp__cccc__cccc_message_send' in tools
+  call=call or send
   mid=uuid.uuid4().hex[:10]
   self.send_response(200);self.send_header('Content-Type','text/event-stream');self.end_headers()
   def emit(k,**v):
@@ -26,8 +31,8 @@ class H(http.server.BaseHTTPRequestHandler):
   emit('content_block_delta',index=0,delta=dict(type='text_delta',text='核对样例'))
   emit('content_block_stop',index=0)
   if call:
-   emit('content_block_start',index=1,content_block=dict(type='tool_use',id='toolu_'+mid,name='mcp__resume__view_resume',input={}))
-   emit('content_block_delta',index=1,delta=dict(type='input_json_delta',partial_json='{}'))
+   emit('content_block_start',index=1,content_block=dict(type='tool_use',id='toolu_'+mid,name='mcp__cccc__cccc_message_send' if send else 'mcp__resume__view_resume',input={}))
+   emit('content_block_delta',index=1,delta=dict(type='input_json_delta',partial_json=json.dumps({'to':['designer'],'text':'请检查版式','message_mode':'send'} if send else {})))
    emit('content_block_stop',index=1)
   emit('message_delta',delta=dict(stop_reason='tool_use' if call else 'end_turn',stop_sequence=None),usage=dict(output_tokens=20))
   emit('message_stop')

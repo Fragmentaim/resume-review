@@ -27,17 +27,20 @@
          }
          "tools/call" => {
              let Some(params) = request.get("params").and_then(Value::as_object) else {
-@@ -389,6 +391,9 @@
+@@ -389,6 +391,12 @@
              else {
                  return protocol_error(id, -32602, "tools/call name must be a non-empty string");
              };
-+            if !team_tool(name) {
++            let args = params.get("arguments").unwrap_or(&Value::Null);
++            if !team_tool(name) || ["attachments", "reviewed_body", "source_path"].iter()
++                .any(|key| args.get(*key).is_some_and(|v| !v.is_null()))
++            {
 +                return protocol_error(id, -32602, "Tool not available in resume workspace");
 +            }
              let arguments = match params.get("arguments") {
                  None => serde_json::Map::new(),
                  Some(Value::Object(arguments)) => arguments.clone(),
-@@ -420,6 +425,11 @@
+@@ -420,6 +428,11 @@
          _ => return protocol_error(id, -32601, &format!("Method not found: {method}")),
      };
      json!({"jsonrpc":"2.0","id":id,"result":result})

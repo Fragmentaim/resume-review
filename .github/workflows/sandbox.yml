@@ -1,14 +1,14 @@
 name: CCCC sandbox
 on:
-  push:
-    branches: [feat/team-workspace]
-    paths: [sandbox/cccc.patch, .github/workflows/sandbox.yml]
+  pull_request:
+    paths: ['sandbox/**', 'cmd/sandbox/**', 'internal/team/**', '.github/workflows/sandbox.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  build:
+  verify:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
@@ -28,8 +28,8 @@ jobs:
           echo 'Web console disabled' > web/dist/index.html
           cargo build --locked -p cccc --bin cccc
           target/debug/cccc --version
-      - uses: actions/upload-artifact@v7
+      - uses: actions/setup-go@v6
         with:
-          name: restricted-cccc
-          path: cccc/target/debug/cccc
-          retention-days: 3
+          go-version-file: go.mod
+      - run: bash sandbox/build.sh cccc/target/debug/cccc
+      - run: bash sandbox/test/check.sh
