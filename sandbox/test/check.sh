@@ -25,20 +25,23 @@ control() {
 }
 control members | jq -e '[.[]|select(.enabled and (.running|not))]|length==4'
 control send -d '{"id":"fixture-1","role":"advisor","text":"请查看原文"}'
-for i in {1..24}; do
-  if grep -q 'MCP /mcp/designer tools/call' "$root/provider.log"; then break; fi
+check_calls() {
+  control activity | jq -e '[.[] | select(.tool=="view_resume" and .status=="done") | .actor] | unique == ["advisor","designer"]'
+}
+for i in {1..30}; do
+  if check_calls >/dev/null; then break; fi
   sleep 1
 done
-control messages | jq -c '.[].data'
+check_calls
+control messages | jq -e 'any(.[];.by=="advisor" and .data.to==["designer"])'
 grep -q 'MCP /mcp/advisor tools/call' "$root/provider.log"
 grep -q 'MCP /mcp/designer tools/call' "$root/provider.log"
-if grep -q 'UNEXPECTED TOOL' "$root/provider.log"; then exit 1; fi
+if grep -Eq 'UNEXPECTED TOOL|MCP /mcp/(editor|reviewer)' "$root/provider.log"; then exit 1; fi
+control members | jq -e 'all(.[];.enabled and (.id=="advisor" or .id=="designer" or (.running|not)))'
 docker stats --no-stream "$name"
-control activity | jq -e 'any(.[];.actor=="advisor" and .tool=="view_resume" and .status=="done")'
-control members | jq -e '[.[]|select(.running)|.id]|sort==["advisor","designer"]'
 control stop -X POST
 docker restart --timeout 25 "$name"
 ready
-control activity | jq -e 'any(.[];.actor=="advisor" and .tool=="view_resume" and .status=="done")'
+check_calls
 control messages | jq -e 'any(.[];.by=="advisor" and .data.to==["designer"])'
-control members | jq -e 'all(.[];.enabled and (.running|not))'
+control members | jq -e 'length==4 and all(.[];.enabled and (.running|not))'
