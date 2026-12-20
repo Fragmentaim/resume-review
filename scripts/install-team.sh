@@ -10,8 +10,8 @@ cat >/etc/systemd/system/jianping.slice <<'UNIT'
 Description=Jianping Claude workspaces
 
 [Slice]
-MemoryHigh=520M
-MemoryMax=600M
+MemoryHigh=2400M
+MemoryMax=2600M
 MemorySwapMax=2G
 UNIT
 cat >/etc/systemd/system/jianping-launch.socket <<'UNIT'

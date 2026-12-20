@@ -14,7 +14,7 @@ mkdir "$root/bridge" "$root/state"
 python3 -u sandbox/test/provider.py "$root/bridge" >"$root/provider.log" 2>&1 &
 provider=$!
 
-docker run -d --name "$name" --user "$(id -u):$(id -g)" --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 400 --memory 520m --memory-swap 2g --cpus 1.5 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=96m --mount type=bind,src="$root/bridge",dst=/bridge --mount type=bind,src="$root/state",dst=/state resume-team:local
+docker run -d --name "$name" --user "$(id -u):$(id -g)" --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 400 --memory 1500m --cpus 2 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=96m --mount type=bind,src="$root/bridge",dst=/bridge --mount type=bind,src="$root/state",dst=/state resume-team:local
 ready() {
   for i in {1..30}; do test -S "$root/bridge/control.sock" && return; sleep 1; done
   return 1
@@ -28,7 +28,7 @@ control send -d '{"id":"fixture-1","role":"advisor","text":"请查看原文"}'
 check_calls() {
   control activity | jq -e '[.[] | select(.tool=="view_resume" and .status=="done") | .actor] | unique == ["advisor","designer"]'
 }
-for i in {1..60}; do
+for i in {1..30}; do
   if check_calls >/dev/null; then break; fi
   sleep 1
 done
