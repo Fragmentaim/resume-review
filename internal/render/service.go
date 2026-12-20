@@ -33,13 +33,27 @@ var (
 
 type Page struct {
 	No, Width, Height int
-	Key               string
 }
 
 type Asset struct {
-	ID, PDFKey, HTMLKey, CSSKey string
-	OriginalName, OriginalKey   string
-	Pages                       []Page
+	ID, OriginalName string
+	Pages            []Page
+}
+
+func OriginalKey(dir, name string) string {
+	return filepath.Join(dir, "resume"+strings.ToLower(filepath.Ext(name)))
+}
+func PDFKey(dir string) string  { return filepath.Join(dir, "resume.pdf") }
+func HTMLKey(dir string) string { return filepath.Join(dir, "resume.html") }
+func PageKey(dir string, page int) string {
+	return filepath.Join(dir, fmt.Sprintf("page-%d.png", page))
+}
+func IsPhoto(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".jpg", ".jpeg", ".png":
+		return true
+	}
+	return false
 }
 
 type Service struct {
@@ -82,7 +96,7 @@ func (s *Service) newAsset() (Asset, error) {
 	return asset, os.Mkdir(s.Path(asset.ID), 0700)
 }
 
-func (s *Service) storeDraft(ctx context.Context, pdf []byte, markup, css string) (asset Asset, err error) {
+func (s *Service) storeDraft(ctx context.Context, pdf []byte, markup string) (asset Asset, err error) {
 	asset, err = s.newAsset()
 	if err != nil {
 		return asset, err
@@ -92,16 +106,10 @@ func (s *Service) storeDraft(ctx context.Context, pdf []byte, markup, css string
 			s.Discard(asset)
 		}
 	}()
-	asset.PDFKey = filepath.Join(asset.ID, "resume.pdf")
-	asset.HTMLKey = filepath.Join(asset.ID, "resume.html")
-	asset.CSSKey = filepath.Join(asset.ID, "resume.css")
-	if err = os.WriteFile(s.Path(asset.PDFKey), pdf, 0600); err != nil {
+	if err = os.WriteFile(s.Path(PDFKey(asset.ID)), pdf, 0600); err != nil {
 		return asset, err
 	}
-	if err = os.WriteFile(s.Path(asset.HTMLKey), []byte(markup), 0600); err != nil {
-		return asset, err
-	}
-	if err = os.WriteFile(s.Path(asset.CSSKey), []byte(css), 0600); err != nil {
+	if err = os.WriteFile(s.Path(HTMLKey(asset.ID)), []byte(markup), 0600); err != nil {
 		return asset, err
 	}
 	asset.Pages, err = s.rasterize(ctx, asset)
@@ -111,7 +119,7 @@ func (s *Service) storeDraft(ctx context.Context, pdf []byte, markup, css string
 func (s *Service) rasterize(ctx context.Context, asset Asset) ([]Page, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	pdf := s.Path(asset.PDFKey)
+	pdf := s.Path(PDFKey(asset.ID))
 	output, err := exec.CommandContext(ctx, "pdfinfo", "-enc", "UTF-8", pdf).Output()
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
@@ -155,7 +163,14 @@ func (s *Service) rasterize(ctx context.Context, asset Asset) ([]Page, error) {
 	}
 	pages := make([]Page, 0, len(paths))
 	for i, path := range paths {
-		file, err := os.Open(path)
+		// Poppler pads page numbers for documents of ten pages or more.
+		dest := s.Path(PageKey(asset.ID, i+1))
+		if path != dest {
+			if err := os.Rename(path, dest); err != nil {
+				return nil, err
+			}
+		}
+		file, err := os.Open(dest)
 		if err != nil {
 			return nil, err
 		}
@@ -164,7 +179,7 @@ func (s *Service) rasterize(ctx context.Context, asset Asset) ([]Page, error) {
 		if err != nil {
 			return nil, err
 		}
-		pages = append(pages, Page{No: i + 1, Width: cfg.Width, Height: cfg.Height, Key: filepath.Join(asset.ID, filepath.Base(path))})
+		pages = append(pages, Page{No: i + 1, Width: cfg.Width, Height: cfg.Height})
 	}
 	return pages, nil
 }
@@ -215,5 +230,5 @@ func (s *Service) Draft(ctx context.Context, markup, css string) (Asset, error) 
 	if err != nil {
 		return Asset{}, fmt.Errorf("Chromium 渲染失败: %w", err)
 	}
-	return s.storeDraft(ctx, pdf, markup, css)
+	return s.storeDraft(ctx, pdf, html)
 }

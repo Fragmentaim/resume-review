@@ -1,6 +1,7 @@
 services:
   postgres:
     image: postgres:16
+    restart: unless-stopped
     environment:
       POSTGRES_DB: resume
       POSTGRES_USER: resume
@@ -12,17 +13,36 @@ services:
       retries: 12
     volumes:
       - pg-data:/var/lib/postgresql/data
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    hostname: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: resume
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2 +A 8 -rabbit vm_memory_high_watermark {absolute,201326592}"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 6s
+      retries: 8
+    volumes:
+      - rabbit-data:/var/lib/rabbitmq
   app:
     build: .
     depends_on:
+      rabbitmq:
+        condition: service_healthy
       postgres:
         condition: service_healthy
     restart: unless-stopped
     init: true
+    stop_grace_period: 35s
     env_file: .env
     environment:
       HTTP_ADDR: 0.0.0.0:8080
       CHROME_PATH: /usr/bin/chromium
+      AMQP_URL: amqp://resume:${RABBITMQ_PASSWORD}@rabbitmq:5672/
       DATABASE_URL: postgres://resume:${POSTGRES_PASSWORD:-resume-dev-password}@postgres:5432/resume?sslmode=disable
     ports:
       - "${APP_BIND_IP:-127.0.0.1}:${APP_PORT:-8080}:8080"
@@ -30,4 +50,5 @@ services:
       - resume-data:/app/data
 volumes:
   pg-data:
+  rabbit-data:
   resume-data:

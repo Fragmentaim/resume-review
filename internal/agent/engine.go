@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -189,7 +190,11 @@ func (e *Engine) generate(ctx context.Context, input workflow.Input, role string
 		if err != nil {
 			return nil, err
 		}
-		message, err := model.Generate(ctx, history, options...)
+		reader, err := model.Stream(ctx, history, options...)
+		var message *schema.Message
+		if err == nil {
+			message, err = readReply(reader, func(text string) { input.Preview(role, text) })
+		}
 		var failure *callError
 		switch {
 		case err != nil:
@@ -218,4 +223,48 @@ func (e *Engine) generate(ctx context.Context, input workflow.Input, role string
 		}
 	}
 	return nil, errors.New("模型未返回结果")
+}
+
+func readReply(reader *schema.StreamReader[*schema.Message], preview func(string)) (*schema.Message, error) {
+	defer reader.Close()
+	var chunks []*schema.Message
+	var raw strings.Builder
+	var last string
+	var next time.Time
+	defer func() {
+		if last != "" {
+			preview("")
+		}
+	}()
+	for {
+		chunk, err := reader.Recv()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		chunks = append(chunks, chunk)
+		if chunk.Content == "" {
+			continue
+		}
+		raw.WriteString(chunk.Content)
+		if time.Now().Before(next) {
+			continue
+		}
+		next = time.Now().Add(80 * time.Millisecond)
+		text := visibleText(raw.String())
+		// Do not show a partial opening tag at a chunk boundary.
+		if i := strings.LastIndex(text, "<"); i >= 0 && !strings.Contains(text[i:], ">") {
+			text = text[:i]
+		}
+		if last != text {
+			preview(text)
+			last = text
+		}
+	}
+	if len(chunks) == 0 {
+		return nil, io.EOF
+	}
+	return schema.ConcatMessages(chunks)
 }

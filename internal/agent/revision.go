@@ -210,7 +210,7 @@ func (e *Engine) renderDraft(ctx context.Context, w *workspace, onRender func(co
 func (e *Engine) renderPreview(asset render.Asset) (*schema.Message, error) {
 	keys := make([]string, 0, len(asset.Pages))
 	for _, page := range asset.Pages {
-		keys = append(keys, page.Key)
+		keys = append(keys, render.PageKey(asset.ID, page.No))
 	}
 	images, err := e.renderer.ModelImages(keys)
 	if err != nil {

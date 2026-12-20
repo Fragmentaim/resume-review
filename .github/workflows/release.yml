@@ -17,6 +17,16 @@ jobs:
   test:
     runs-on: ubuntu-latest
     services:
+      rabbitmq:
+        image: rabbitmq:4-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: resume
+          RABBITMQ_DEFAULT_PASS: ci-test-password
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q check_port_connectivity"
+          --health-interval 5s --health-timeout 8s --health-retries 12
       postgres:
         image: postgres:16
         env:
@@ -44,6 +54,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Check Go
         env:
+          TEST_AMQP_URL: amqp://resume:ci-test-password@127.0.0.1:5672/
           TEST_DATABASE_URL: postgres://resume:ci-test-password@127.0.0.1:5432/resume?sslmode=disable
         run: |
           go test ./...
@@ -103,6 +114,9 @@ jobs:
           docker pull --platform linux/amd64 postgres:16
           docker tag postgres:16 "$image:postgres-16"
           docker push "$image:postgres-16"
+          docker pull --platform linux/amd64 rabbitmq:4-alpine
+          docker tag rabbitmq:4-alpine "$image:rabbitmq-4-alpine"
+          docker push "$image:rabbitmq-4-alpine"
 
   deploy:
     if: vars.DEPLOY_HOST != ''
@@ -139,7 +153,7 @@ jobs:
           target="$DEPLOY_USER@$DEPLOY_HOST"
           release="resume-review/releases/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           ssh "${ssh_options[@]}" "$target" "mkdir -p '$release'"
-          scp "${ssh_options[@]}" compose.yaml compose.deploy.yaml scripts/deploy.sh "$target:$release/"
+          scp "${ssh_options[@]}" compose.yaml compose.deploy.yaml scripts/deploy.sh scripts/version-storage*.sql "$target:$release/"
 
           remote_pull='
             set -e
@@ -149,6 +163,11 @@ jobs:
             started=$SECONDS
             docker --config "$auth_dir" pull "$2"
             echo "Application image pull took $((SECONDS - started))s"
+            if ! docker image inspect rabbitmq:4-alpine >/dev/null 2>&1; then
+              mq_image="${2%%@*}:rabbitmq-4-alpine"
+              docker --config "$auth_dir" pull "$mq_image"
+              docker tag "$mq_image" rabbitmq:4-alpine
+            fi
             if ! docker image inspect postgres:16 >/dev/null 2>&1; then
               postgres_image="${2%%@*}:postgres-16"
               docker --config "$auth_dir" pull "$postgres_image"

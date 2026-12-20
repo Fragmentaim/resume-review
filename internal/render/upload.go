@@ -37,11 +37,10 @@ func (s *Service) Upload(ctx context.Context, name string, data []byte) (asset A
 		}
 	}()
 	asset.OriginalName = filepath.Base(strings.ReplaceAll(name, "\\", "/"))
-	asset.OriginalKey = filepath.Join(asset.ID, "resume"+ext)
-	if err = os.WriteFile(s.Path(asset.OriginalKey), data, 0600); err != nil {
+	if err = os.WriteFile(s.Path(OriginalKey(asset.ID, asset.OriginalName)), data, 0600); err != nil {
 		return asset, err
 	}
-	if ext == ".png" || ext == ".jpg" || ext == ".jpeg" {
+	if IsPhoto(name) {
 		page, err := s.photo(asset)
 		if err != nil {
 			return asset, err
@@ -49,7 +48,6 @@ func (s *Service) Upload(ctx context.Context, name string, data []byte) (asset A
 		asset.Pages = []Page{page}
 		return asset, nil
 	}
-	asset.PDFKey = filepath.Join(asset.ID, "resume.pdf")
 	if ext != ".pdf" {
 		if err = s.convertOffice(ctx, asset); err != nil {
 			return asset, err
@@ -104,12 +102,12 @@ func (s *Service) convertOffice(ctx context.Context, asset Asset) error {
 	profile := filepath.Join(dir, "profile")
 	defer os.RemoveAll(profile)
 	u := url.URL{Scheme: "file", Path: filepath.ToSlash(profile)}
-	cmd := exec.CommandContext(ctx, "soffice", "-env:UserInstallation="+u.String(), "--headless", "--convert-to", "pdf", "--outdir", dir, s.Path(asset.OriginalKey))
+	cmd := exec.CommandContext(ctx, "soffice", "-env:UserInstallation="+u.String(), "--headless", "--convert-to", "pdf", "--outdir", dir, s.Path(OriginalKey(asset.ID, asset.OriginalName)))
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("soffice: %w", err)
 	}
 	// soffice can report a failed document import with exit status 0.
-	_, err := os.Stat(s.Path(asset.PDFKey))
+	_, err := os.Stat(s.Path(PDFKey(asset.ID)))
 	if errors.Is(err, os.ErrNotExist) {
 		return ErrConvert
 	}
@@ -117,7 +115,7 @@ func (s *Service) convertOffice(ctx context.Context, asset Asset) error {
 }
 
 func (s *Service) photo(asset Asset) (Page, error) {
-	img, err := imaging.Open(s.Path(asset.OriginalKey), imaging.AutoOrientation(true))
+	img, err := imaging.Open(s.Path(OriginalKey(asset.ID, asset.OriginalName)), imaging.AutoOrientation(true))
 	if err != nil {
 		return Page{}, ErrUpload
 	}
@@ -125,16 +123,16 @@ func (s *Service) photo(asset Asset) (Page, error) {
 	if max(img.Bounds().Dx(), img.Bounds().Dy()) > maxSide {
 		img = imaging.Fit(img, maxSide, maxSide, imaging.Lanczos)
 	}
-	page := Page{Key: filepath.Join(asset.ID, "page-1.png"), No: 1, Width: img.Bounds().Dx(), Height: img.Bounds().Dy()}
-	return page, imaging.Save(img, s.Path(page.Key))
+	page := Page{No: 1, Width: img.Bounds().Dx(), Height: img.Bounds().Dy()}
+	return page, imaging.Save(img, s.Path(PageKey(asset.ID, 1)))
 }
 
 // RotatePhoto applies Paddle's counter-clockwise orientation correction to the
 // same pixels used by the preview and agents. The original download is unchanged.
-func (s *Service) RotatePhoto(key string, angle int) (string, error) {
+func (s *Service) RotatePhoto(key string, angle int) error {
 	img, err := imaging.Open(s.Path(key))
 	if err != nil {
-		return "", err
+		return err
 	}
 	switch angle {
 	case 90:
@@ -144,8 +142,11 @@ func (s *Service) RotatePhoto(key string, angle int) (string, error) {
 	case 270:
 		img = imaging.Rotate270(img)
 	default:
-		return "", fmt.Errorf("invalid page rotation %d", angle)
+		return fmt.Errorf("invalid page rotation %d", angle)
 	}
-	out := filepath.Join(filepath.Dir(key), "upright.png")
-	return out, imaging.Save(img, s.Path(out))
+	out := s.Path(key + ".tmp.png")
+	if err := imaging.Save(img, out); err != nil {
+		return err
+	}
+	return os.Rename(out, s.Path(key))
 }

@@ -15,19 +15,24 @@ import (
 	"github.com/Fragmentaim/resume-review/internal/render"
 	"github.com/Fragmentaim/resume-review/internal/resume"
 	"github.com/google/uuid"
+	amqp "github.com/rabbitmq/amqp091-go"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
 type Service struct {
-	db       *gorm.DB
-	resumes  *resume.Service
-	renderer *render.Service
-	engine   Engine
-	parser   PageParser
-	events   listeners
-	wake     chan struct{}
-	workers  sync.WaitGroup
+	db         *gorm.DB
+	resumes    *resume.Service
+	renderer   *render.Service
+	engine     Engine
+	parser     PageParser
+	events     listeners
+	drafts     listeners
+	previews   map[string]map[string]string
+	conn       *amqp.Connection
+	publish    func(context.Context, string, []byte) error
+	workers    sync.WaitGroup
+	cancelWork context.CancelFunc
 }
 
 type Snapshot struct {
@@ -38,14 +43,14 @@ type Snapshot struct {
 func New(db *gorm.DB, resumes *resume.Service, renderer *render.Service, engine Engine, parser PageParser) *Service {
 	return &Service{
 		db: db, resumes: resumes, renderer: renderer, engine: engine, parser: parser,
-		events: listeners{subscriptions: make(map[string]map[chan struct{}]struct{})},
-		wake:   make(chan struct{}, 1),
+		events: newListeners(), drafts: newListeners(), previews: make(map[string]map[string]string),
 	}
 }
 
 func (s *Service) Submit(ctx context.Context, run postgres.WorkflowRun, documentID string) error {
 	run.ReviewContext = strings.TrimSpace(run.ReviewContext)
 	run.Status = "queued"
+	created := false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		insert := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&run)
 		if insert.Error != nil {
@@ -61,15 +66,16 @@ func (s *Service) Submit(ctx context.Context, run postgres.WorkflowRun, document
 			}
 			return nil
 		}
+		created = true
 		if err := appendEvent(tx, &run, event{"type": "RUN_STARTED", "runId": run.ID, "threadId": documentID}); err != nil {
 			return err
 		}
 		return tx.Model(&run).Update("last_event_seq", run.LastEventSeq).Error
 	})
-	if err == nil {
-		s.signalWorker()
+	if err != nil || !created {
+		return err
 	}
-	return err
+	return s.dispatch(context.WithoutCancel(ctx), run.VersionID)
 }
 
 func sameID(a, b *string) bool {
@@ -79,11 +85,24 @@ func sameID(a, b *string) bool {
 	return *a == *b
 }
 
-func (s *Service) signalWorker() {
-	select {
-	case s.wake <- struct{}{}:
-	default:
+// Called after a run commits and after each OCR completion. When submissions
+// race, only the conditional claim below can start a run.
+func (s *Service) dispatch(ctx context.Context, version string) error {
+	var ids []string
+	err := s.db.WithContext(ctx).Model(&postgres.WorkflowRun{}).
+		Where("version_id = ? AND status = 'queued'", version).
+		Where("NOT EXISTS (SELECT 1 FROM resume_pages WHERE version_id = ? AND ocr_status IN ('queued','processing'))", version).
+		Pluck("id", &ids).Error
+	if err != nil {
+		return err
 	}
+	var failures error
+	for _, id := range ids {
+		if err := s.publish(ctx, runs, []byte(id)); err != nil {
+			failures = errors.Join(failures, err, s.fail(context.WithoutCancel(ctx), id, "投递失败，请重新发起。"))
+		}
+	}
+	return failures
 }
 
 func (s *Service) Owned(ctx context.Context, owner, id string) (postgres.WorkflowRun, error) {
@@ -106,13 +125,13 @@ func (s *Service) Snapshot(ctx context.Context, id string) (Snapshot, error) {
 	return view, err
 }
 
-func (s *Service) Start(ctx context.Context, workers int) error {
-	var interrupted []postgres.WorkflowRun
-	if err := s.db.WithContext(ctx).Where("status = ?", "running").Find(&interrupted).Error; err != nil {
+func (s *Service) recoverTasks(ctx context.Context) error {
+	var interrupted []string
+	if err := s.db.WithContext(ctx).Model(&postgres.WorkflowRun{}).Where("status = ?", "processing").Pluck("id", &interrupted).Error; err != nil {
 		return err
 	}
-	for _, run := range interrupted {
-		if err := s.fail(ctx, run.ID, "interrupted", "服务重启中断了任务，请重新发起"); err != nil {
+	for _, id := range interrupted {
+		if err := s.fail(ctx, id, "服务重启中断了任务，请重新发起"); err != nil {
 			return err
 		}
 	}
@@ -120,61 +139,22 @@ func (s *Service) Start(ctx context.Context, workers int) error {
 		Updates(map[string]any{"status": "failed", "error_code": "interrupted", "error_message": "服务在调用完成前已重启"}).Error; err != nil {
 		return err
 	}
-	// This service owns both queues. Resume previously submitted OCR jobs by ID.
-	if err := s.db.WithContext(ctx).Model(&postgres.ResumePage{}).Where("ocr_status = 'running'").Update("ocr_status", "queued").Error; err != nil {
-		return err
-	}
-	for range workers {
-		s.workers.Go(func() { s.ocrWorker(ctx) })
-		s.workers.Go(func() { s.worker(ctx) })
-	}
-	return nil
+	// RabbitMQ redelivers unacknowledged pages. Keep the Paddle job ID.
+	return s.db.WithContext(ctx).Model(&postgres.ResumePage{}).Where("ocr_status = 'processing'").Update("ocr_status", "queued").Error
 }
 
-func (s *Service) Wait() { s.workers.Wait() }
-
-func (s *Service) worker(ctx context.Context) {
-	interval := time.NewTicker(time.Second)
-	defer interval.Stop()
-	for ctx.Err() == nil {
-		run, err := s.claim(ctx)
-		if err == nil {
-			s.signalWorker()
-			s.execute(ctx, run)
-			continue
-		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) && ctx.Err() == nil {
-			slog.Error("领取任务失败", "error", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-interval.C:
-		case <-s.wake:
-		}
-	}
-}
-
-func (s *Service) claim(ctx context.Context) (postgres.WorkflowRun, error) {
+func (s *Service) handleRun(ctx context.Context, body []byte) error {
 	var run postgres.WorkflowRun
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
-			Where("status = ?", "queued").
-			Where(`NOT EXISTS (SELECT 1 FROM resume_pages
-				WHERE version_id = workflow_runs.version_id AND ocr_status IN ('queued', 'running'))`).
-			Order("created_at, id").Take(&run).Error
-		if err != nil {
-			return err
-		}
-		now := time.Now()
-		run.StartedAt = &now
-		run.Status = "running"
-		return tx.Model(&run).Updates(map[string]any{"status": run.Status, "started_at": now}).Error
-	})
-	return run, err
+	q := s.db.WithContext(ctx).Model(&run).Clauses(clause.Returning{}).
+		Where("id = ? AND status = 'queued'", string(body)).
+		Updates(map[string]any{"status": "processing", "started_at": time.Now()})
+	if q.Error != nil || q.RowsAffected == 0 {
+		return q.Error
+	}
+	return s.execute(ctx, run)
 }
 
-func (s *Service) execute(parent context.Context, run postgres.WorkflowRun) {
+func (s *Service) execute(parent context.Context, run postgres.WorkflowRun) error {
 	ctx, cancel := context.WithTimeout(parent, 8*time.Minute)
 	defer cancel()
 	version, err := s.resumes.WithPages(ctx, run.VersionID)
@@ -196,9 +176,9 @@ func (s *Service) execute(parent context.Context, run postgres.WorkflowRun) {
 		slog.Error("任务失败", "runId", run.ID, "error", err)
 		final, done := context.WithTimeout(context.Background(), 5*time.Second)
 		defer done()
-		status, message := "failed", "任务未完成，可以重新运行。"
+		message := "任务未完成，可以重新运行。"
 		if parent.Err() != nil {
-			status, message = "interrupted", "服务停止中断了任务，请重新发起。"
+			message = "服务停止中断了任务，请重新发起。"
 		} else if errors.Is(err, context.DeadlineExceeded) {
 			message = "任务执行超时，请重试。"
 		} else {
@@ -207,10 +187,9 @@ func (s *Service) execute(parent context.Context, run postgres.WorkflowRun) {
 				message = public.PublicMessage()
 			}
 		}
-		if saveErr := s.fail(final, run.ID, status, message); saveErr != nil {
-			slog.Error("保存任务失败状态", "runId", run.ID, "error", saveErr)
-		}
+		return s.fail(final, run.ID, message)
 	}
+	return nil
 }
 
 func (s *Service) review(ctx context.Context, run postgres.WorkflowRun, input Input) error {
@@ -261,9 +240,6 @@ func (s *Service) review(ctx context.Context, run postgres.WorkflowRun, input In
 }
 
 func (s *Service) revise(ctx context.Context, run postgres.WorkflowRun, input Input) error {
-	if run.SourceReviewRunID == nil {
-		return ErrSource
-	}
 	source, err := s.Snapshot(ctx, *run.SourceReviewRunID)
 	if err != nil {
 		return err
@@ -280,8 +256,9 @@ func (s *Service) revise(ctx context.Context, run postgres.WorkflowRun, input In
 	if err != nil {
 		return err
 	}
+	var created postgres.ResumeVersion
 	err = s.change(ctx, run.ID, func(tx *gorm.DB, stored *postgres.WorkflowRun) error {
-		created, err := s.resumes.AppendVersion(tx, input.Version, asset, "ai", &run.ID)
+		created, err = s.resumes.AppendVersion(tx, input.Version, asset, "ai")
 		if err != nil {
 			return err
 		}
@@ -293,12 +270,19 @@ func (s *Service) revise(ctx context.Context, run postgres.WorkflowRun, input In
 	})
 	if err != nil {
 		s.renderer.Discard(asset)
+		return err
 	}
-	return err
+	// The version and its successful run are already committed. A rejected
+	// page is shown as retryable on the new version.
+	if err := s.QueuePages(ctx, created.ID, asset.Pages); err != nil {
+		slog.Error("改稿解析投递失败", "versionId", created.ID, "error", err)
+	}
+	return nil
 }
 
 func (s *Service) prepare(run postgres.WorkflowRun, version postgres.ResumeVersion) (Input, error) {
 	input := Input{RunID: run.ID, Version: version, ReviewContext: run.ReviewContext, Paragraphs: make(map[string]Paragraph)}
+	input.Preview = func(role, text string) { s.setPreview(run.ID, role, text) }
 	input.Report = func(ctx context.Context, activity Activity) error {
 		return s.Emit(ctx, run.ID, event{"type": "CUSTOM", "name": "resume.activity", "value": activity})
 	}
@@ -308,7 +292,7 @@ func (s *Service) prepare(run postgres.WorkflowRun, version postgres.ResumeVersi
 		if page.OCRStatus != "succeeded" {
 			return Input{}, failedPage(page.PageNo)
 		}
-		keys = append(keys, page.ImageKey)
+		keys = append(keys, render.PageKey(version.StorageKey, page.PageNo))
 		for _, block := range page.OCRBlocks {
 			fmt.Fprintf(&index, "%s [%s] %s\n", block.ID, block.Label, strings.Join(strings.Fields(block.Text), " "))
 			input.Paragraphs[block.ID] = Paragraph{Location: Location{BlockID: block.ID, PageNo: page.PageNo, Quad: block.Quad}, Text: block.Text}
@@ -349,12 +333,12 @@ func complete(tx *gorm.DB, run *postgres.WorkflowRun, documentID string, result 
 	return appendEvent(tx, run, event{"type": "RUN_FINISHED", "runId": run.ID, "threadId": documentID, "result": result})
 }
 
-func (s *Service) fail(ctx context.Context, id, status, message string) error {
+func (s *Service) fail(ctx context.Context, id, message string) error {
 	return s.change(ctx, id, func(tx *gorm.DB, run *postgres.WorkflowRun) error {
 		now := time.Now()
-		run.Status = status
+		run.Status = "failed"
 		run.ErrorMessage = message
 		run.FinishedAt = &now
-		return appendEvent(tx, run, event{"type": "RUN_ERROR", "message": message, "code": status, "runId": id})
+		return appendEvent(tx, run, event{"type": "RUN_ERROR", "message": message, "code": run.Status, "runId": id})
 	})
 }

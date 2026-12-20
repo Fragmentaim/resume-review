@@ -24,6 +24,7 @@ import (
 )
 
 func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", "resume-review"))
 	if err := run(); err != nil {
 		slog.Error("服务启动失败", "error", err)
 		os.Exit(1)
@@ -55,10 +56,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	accounts, err := account.New(db, os.Getenv("SESSION_SECRET"), os.Getenv("EMAIL_ADMIN_EMAIL"), sender)
-	if err != nil {
-		return err
-	}
+	accounts := account.New(db, os.Getenv("SESSION_SECRET"), sender)
 	resumes := resume.New(db)
 	mode := env("MODEL_MODE", "live")
 	if mode != "live" && mode != "fixture" {
@@ -90,12 +88,12 @@ func run() error {
 	if err != nil || workers < 1 || workers > 8 {
 		return errors.New("WORKERS 应为 1–8 之间的整数")
 	}
-	if err := workflows.Start(ctx, workers); err != nil {
-		return err
-	}
 	secure, err := strconv.ParseBool(env("COOKIE_SECURE", "false"))
 	if err != nil {
 		return fmt.Errorf("COOKIE_SECURE: %w", err)
+	}
+	if err := workflows.Start(ctx, workers, os.Getenv("AMQP_URL"), shutdown); err != nil {
+		return err
 	}
 	server := http.Server{Addr: env("HTTP_ADDR", "127.0.0.1:8080"), Handler: httpapi.New(accounts, resumes, workflows, store, db, secure, env("WEB_DIR", "web/dist")),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 40 * time.Second, IdleTimeout: 65 * time.Second, MaxHeaderBytes: 32 << 10}

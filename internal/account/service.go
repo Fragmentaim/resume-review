@@ -24,18 +24,13 @@ var (
 type Service struct {
 	db       *gorm.DB
 	secret   []byte
-	admin    string
 	sendCode CodeSender
 }
 
 const SessionAge = 7 * 24 * time.Hour
 
-func New(db *gorm.DB, secret, admin string, sender CodeSender) (*Service, error) {
-	admin = normalizeEmail(admin)
-	if !validEmail(admin) {
-		return nil, errors.New("EMAIL_ADMIN_EMAIL 必须是有效邮箱")
-	}
-	return &Service{db: db, secret: []byte(secret), admin: admin, sendCode: sender}, nil
+func New(db *gorm.DB, secret string, sender CodeSender) *Service {
+	return &Service{db: db, secret: []byte(secret), sendCode: sender}
 }
 
 func normalizeEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
@@ -60,7 +55,6 @@ func (s *Service) User(ctx context.Context, token string) (postgres.User, error)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return user, ErrCredentials
 	}
-	user.Role = s.role(user.Email)
 	return user, err
 }
 
@@ -71,13 +65,6 @@ func (s *Service) Token(user postgres.User) string {
 
 func (s *Service) sessionSign(value string) string {
 	return s.sign("email-session:" + value)
-}
-
-func (s *Service) role(email string) string {
-	if email == s.admin {
-		return "admin"
-	}
-	return "user"
 }
 
 func (s *Service) sign(value string) string {
@@ -103,9 +90,6 @@ func (s *Service) List(ctx context.Context, query, status string, offset, limit 
 		return nil, 0, err
 	}
 	err := db.Order("created_at DESC, id DESC").Offset(offset).Limit(limit).Find(&users).Error
-	for i := range users {
-		users[i].Role = s.role(users[i].Email)
-	}
 	return users, count, err
 }
 

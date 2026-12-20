@@ -7,11 +7,17 @@ import { Blank } from './ui'
 import { roleLabel, vlabel, type Box, type Page, type ReviewFilter, type ReviewRole, type Version } from './types'
 
 function DownloadResume({version, showVersion}: {version: Version; showVersion: boolean}) {
-  const original = version.source === 'upload'
-  return <a className="btn btn-quiet document-download" title={version.originalName}
-    aria-label={'下载 ' + vlabel(version) + (original ? ' 原件' : ' PDF')} href={fileURL(version.id, undefined, original ? 'original' : 'pdf')}>
-    <Download size={16} aria-hidden="true" />{showVersion ? '下载 ' + vlabel(version) : original ? '下载原件' : '下载 PDF'}
-  </a>
+  const upload = version.source === 'upload'
+  const pdf = !/\.(png|jpe?g|pdf)$/i.test(version.originalName ?? '')
+  return <details className="download-menu">
+    <summary className="btn btn-quiet document-download"><Download size={16}/>下载{showVersion && ' ' + vlabel(version)}</summary>
+    <div onClick={event => event.currentTarget.closest('details')?.removeAttribute('open')}>
+      {upload && <a href={fileURL(version.id, undefined, 'original')}>原件 · {version.originalName}</a>}
+      {pdf && <a href={fileURL(version.id, undefined, 'pdf')}>PDF 文档</a>}
+      {!upload && <a href={fileURL(version.id, undefined, 'html')}>HTML 网页</a>}
+      {version.pages?.map(p => <a key={p.pageNo} href={fileURL(version.id, p.pageNo, 'png')}>PNG · 第 {p.pageNo} 页</a>)}
+    </div>
+  </details>
 }
 
 export function PreviewToolbar({version, parent, comparing, onCompare, annotationRoles, filter, onFilter}: {

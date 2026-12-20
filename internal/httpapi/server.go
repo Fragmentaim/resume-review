@@ -44,6 +44,7 @@ func New(accounts *account.Service, resumes *resume.Service, workflows *workflow
 	mux.HandleFunc("POST /api/documents/{id}/versions", server.auth(false, server.upload))
 	mux.HandleFunc("GET /api/versions/{id}/ocr", server.withVersion(server.pageStates))
 	mux.HandleFunc("POST /api/versions/{id}/ocr", server.withVersion(server.retryOCR))
+	mux.HandleFunc("PATCH /api/versions/{id}", server.withVersion(server.renameVersion))
 	mux.HandleFunc("GET /api/versions/{id}/file", server.withVersion(server.file))
 	mux.HandleFunc("POST /api/reviews/run", server.auth(false, server.start("review")))
 	mux.HandleFunc("POST /api/drafts/run", server.auth(false, server.start("revise")))

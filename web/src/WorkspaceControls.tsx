@@ -1,5 +1,6 @@
-import { Check, CircleCheck, FileUp, RotateCcw, ScanLine } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { ChevronRight, Pencil, CircleCheck, FileUp, RotateCcw, ScanLine } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { errorText } from './api'
 import { Busy } from './ui'
 import { vlabel, type Version } from './types'
 
@@ -7,6 +8,7 @@ type Props = {
   versions: Version[]; current: Version;
   parsing: boolean; failedPages: number[]; retrying: boolean; onRetry: () => void;
   hasAnnotations: boolean; showAnnotations: boolean;
+  onRename: (version: Version, name: string) => Promise<void>;
   onVersion: (id: string) => void; onUpload: () => void;
   onToggleAnnotations: () => void;
 }
@@ -35,21 +37,49 @@ function VersionBranch({node, selected, onVersion}: {
 }) {
   const {version, children} = node
   const current = version.id === selected
+  const [collapsed, setCollapsed] = useState(false)
   return <li className="version-node">
+    <div className="version-line">
     <button className="version-item" type="button" aria-current={current ? 'true' : undefined}
       onClick={() => { if (!current) onVersion(version.id) }}>
       <span className="version-dot" aria-hidden="true" />
-      <strong>{vlabel(version)}</strong><span>{versionSource(version)}</span>
-      {current && <Check size={16} aria-hidden="true" />}
+      <strong>{vlabel(version)}</strong><span title={version.name}>{version.name || versionSource(version)}</span>
+      {version.name && <small>{versionSource(version)}</small>}
+
     </button>
-    {children.length > 0 && <ul className={'version-children' + (children.length > 1 ? ' version-fork' : '')} role="list">
+    {children.length > 0 && <button className="icon-btn branch-toggle" type="button" aria-label={(collapsed ? '展开 ' : '折叠 ') + vlabel(version)} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}><ChevronRight size={15}/></button>}
+    </div>
+    {children.length > 0 && !collapsed && <ul className={'version-children' + (children.length > 1 ? ' version-fork' : '')} role="list">
       {children.map(child => <VersionBranch key={child.version.id} node={child} selected={selected} onVersion={onVersion} />)}
     </ul>}
   </li>
 }
 
+function Rename({version, save}: {version: Version; save: Props['onRename']}) {
+  const [editing, setEditing] = useState(false)
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  if (!editing) return <button className="btn btn-quiet" onClick={() => setEditing(true)}><Pencil size={13}/>命名</button>
+  return <form className="rename-version" onSubmit={async event => {
+    event.preventDefault()
+    const name = String(new FormData(event.currentTarget).get('name')).trim()
+    setSaving(true)
+    try {
+      await save(version, name)
+      setEditing(false)
+    } catch (err) {
+      setError(errorText(err))
+    } finally { setSaving(false) }
+  }}>
+    <input aria-label="版本名称" name="name" maxLength={40} defaultValue={version.name} placeholder={vlabel(version) + ' · 输入版本名称'} autoFocus />
+    <button className="btn btn-quiet" disabled={saving}>保存</button>
+    <button type="button" className="btn btn-quiet" onClick={() => {setEditing(false); setError('')}}>取消</button>
+    {error && <span className="trace-error">{error}</span>}
+  </form>
+}
+
 export function WorkspaceControls({
-  versions, current, parsing, failedPages, retrying, onRetry, hasAnnotations, showAnnotations, onVersion, onUpload, onToggleAnnotations,
+  versions, current, parsing, failedPages, retrying, onRetry, hasAnnotations, showAnnotations, onRename, onVersion, onUpload, onToggleAnnotations,
 }: Props) {
   const tree = useRef<HTMLUListElement>(null)
   const roots = buildVersionTree(versions)
@@ -67,9 +97,10 @@ export function WorkspaceControls({
   return <section className="panel document-controls" aria-labelledby="document-controls-title">
     <div className="document-controls-head">
       <h2 id="document-controls-title">简历版本</h2>
+      <Rename key={current.id} version={current} save={onRename}/>
       <button className="btn btn-quiet version-upload" type="button" onClick={onUpload}><FileUp size={16} aria-hidden="true" />上传新版本</button>
     </div>
-    <ul className="version-tree" ref={tree} aria-label="版本关系" role="list">
+    <ul key={current.id} className="version-tree" ref={tree} aria-label="版本关系" role="list">
       {roots.map(node => <VersionBranch key={node.version.id} node={node} selected={current.id} onVersion={onVersion} />)}
     </ul>
     <div className="page-progress" role="status">

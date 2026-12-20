@@ -37,28 +37,23 @@ type ResumeDocument struct {
 }
 
 type ResumeVersion struct {
-	ID               string          `gorm:"type:uuid;primaryKey" json:"id"`
-	DocumentID       string          `gorm:"type:uuid;not null;uniqueIndex:doc_version" json:"documentId"`
-	Document         *ResumeDocument `json:"-"`
-	VersionNo        int             `gorm:"not null;uniqueIndex:doc_version" json:"versionNo"`
-	ParentVersionID  *string         `gorm:"type:uuid" json:"parentVersionId,omitempty"`
-	ParentVersion    *ResumeVersion  `json:"-"`
-	Source           string          `gorm:"not null" json:"source"`
-	OriginalName     string          `json:"originalName,omitempty"`
-	OriginalKey      string          `json:"-"`
-	PDFKey           string          `gorm:"not null" json:"-"`
-	HTMLKey          string          `json:"-"`
-	CSSKey           string          `json:"-"`
-	RenderID         string          `json:"-"`
-	GeneratedByRunID *string         `gorm:"type:uuid;uniqueIndex" json:"generatedByRunId,omitempty"`
-	CreatedAt        time.Time       `json:"createdAt"`
-	Pages            []ResumePage    `gorm:"foreignKey:VersionID" json:"pages,omitempty"`
+	ID              string          `gorm:"type:uuid;primaryKey" json:"id"`
+	DocumentID      string          `gorm:"type:uuid;not null;uniqueIndex:doc_version" json:"documentId"`
+	Document        *ResumeDocument `json:"-"`
+	VersionNo       int             `gorm:"not null;uniqueIndex:doc_version" json:"versionNo"`
+	ParentVersionID *string         `gorm:"type:uuid" json:"parentVersionId,omitempty"`
+	ParentVersion   *ResumeVersion  `json:"-"`
+	Source          string          `gorm:"not null" json:"source"`
+	OriginalName    string          `json:"originalName,omitempty"`
+	Name            string          `gorm:"not null;default:''" json:"name"`
+	StorageKey      string          `gorm:"not null;uniqueIndex" json:"-"`
+	CreatedAt       time.Time       `json:"createdAt"`
+	Pages           []ResumePage    `gorm:"foreignKey:VersionID" json:"pages,omitempty"`
 }
 
 type ResumePage struct {
 	VersionID string      `gorm:"type:uuid;primaryKey" json:"-"`
 	PageNo    int         `gorm:"primaryKey;autoIncrement:false" json:"pageNo"`
-	ImageKey  string      `gorm:"not null" json:"-"`
 	Width     int         `json:"width"`
 	Height    int         `json:"height"`
 	OCRStatus string      `gorm:"not null;default:queued;index" json:"ocrStatus"`
@@ -74,12 +69,12 @@ type WorkflowRun struct {
 	SourceReviewRunID *string         `gorm:"type:uuid;index" json:"sourceReviewRunId,omitempty"`
 	SourceReviewRun   *WorkflowRun    `json:"-"`
 	ReviewContext     string          `json:"reviewContext,omitempty"`
-	Status            string          `gorm:"not null;index:run_queue" json:"status"`
+	Status            string          `gorm:"not null;index" json:"status"`
 	Scores            json.RawMessage `gorm:"type:jsonb;serializer:json" json:"scores,omitempty"`
 	ErrorMessage      string          `json:"errorMessage,omitempty"`
 	LastEventSeq      int64           `gorm:"not null" json:"lastEventSeq"`
-	ResultVersionID   *string         `gorm:"type:uuid" json:"resultVersionId,omitempty"`
-	CreatedAt         time.Time       `gorm:"index:run_queue" json:"createdAt"`
+	ResultVersionID   *string         `gorm:"type:uuid;uniqueIndex" json:"resultVersionId,omitempty"`
+	CreatedAt         time.Time       `json:"createdAt"`
 	StartedAt         *time.Time      `json:"startedAt,omitempty"`
 	FinishedAt        *time.Time      `json:"finishedAt,omitempty"`
 }

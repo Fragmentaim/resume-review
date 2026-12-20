@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -11,12 +12,12 @@ import (
 	"github.com/Fragmentaim/resume-review/internal/resume"
 	"github.com/Fragmentaim/resume-review/internal/testdb"
 	"github.com/google/uuid"
-	"gorm.io/gorm"
 )
 
 type recordingParser struct {
 	submits    int
 	failSecond bool
+	transient  bool
 	waited     []string
 }
 
@@ -26,6 +27,9 @@ func (p *recordingParser) Submit(context.Context, string, bool) (string, error) 
 }
 func (p *recordingParser) Wait(ctx context.Context, id string, no int) (ocr.Result, error) {
 	p.waited = append(p.waited, id)
+	if p.transient {
+		return ocr.Result{}, ocr.ErrTemporary
+	}
 	if no == 2 && p.failSecond {
 		return ocr.Result{}, errors.New("provider failure")
 	}
@@ -46,7 +50,7 @@ func TestOCRQueue(t *testing.T) {
 	docs := resume.New(db)
 	parser := &recordingParser{failSecond: true}
 	s := New(db, docs, renderer, nil, parser)
-	doc, err := docs.CreateUpload(ctx, owner.ID, "test", render.Asset{PDFKey: "test.pdf", Pages: []render.Page{{No: 1, Key: "a.png"}, {No: 2, Key: "b.png"}}})
+	doc, err := docs.CreateUpload(ctx, owner.ID, "test", render.Asset{ID: uuid.NewString(), OriginalName: "test.pdf", Pages: []render.Page{{No: 1}, {No: 2}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,73 +58,84 @@ func TestOCRQueue(t *testing.T) {
 	if err := s.Submit(ctx, run, doc.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.claim(ctx); !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("review must wait for pages: %v", err)
+	var pending [][]byte
+	var ready [][]byte
+	s.publish = func(ctx context.Context, route string, body []byte) error {
+		if route == runs {
+			ready = append(ready, body)
+		} else {
+			pending = append(pending, body)
+		}
+		return nil
 	}
-	first, err := s.claimPage(ctx)
-	if err != nil || first.PageNo != 1 || first.Photo {
-		t.Fatalf("page 1: %+v, %v", first, err)
-	}
-	// Another worker can claim page two while the first is still parsing.
-	second, err := s.claimPage(ctx)
-	if err != nil || second.PageNo != 2 {
-		t.Fatalf("page 2: %+v, %v", second, err)
-	}
-	if _, err := s.claimPage(ctx); !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("duplicate claim: %v", err)
-	}
-	s.processPage(ctx, first)
-	s.processPage(ctx, second)
-	version, err := docs.WithPages(ctx, run.VersionID)
-	if err != nil || version.Pages[0].OCRStatus != "succeeded" || version.Pages[1].OCRStatus != "failed" || version.Pages[0].OCRBlocks[1].ID != "P1-B02" {
-		t.Fatalf("page results %+v: %v", version.Pages, err)
-	}
-	claimed, err := s.claim(ctx)
-	if err != nil {
+	if err := s.QueuePages(ctx, run.VersionID, []render.Page{{No: 1}, {No: 2}}); err != nil {
 		t.Fatal(err)
 	}
-	s.execute(ctx, claimed)
+	if len(ready) != 0 || len(pending) != 2 {
+		t.Fatal("run must wait for OCR")
+	}
+	for range 2 {
+		if err := s.handlePage(ctx, pending[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(ready) != 0 || parser.submits != 1 {
+		t.Fatal("duplicate page or early run")
+	}
+	if err := s.handlePage(ctx, pending[1]); err == nil {
+		t.Fatal("expected permanent failure")
+	}
+	if len(ready) != 1 || string(ready[0]) != run.ID {
+		t.Fatal("run not dispatched")
+	}
+	for range 2 {
+		if err := s.handleRun(ctx, ready[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
 	snapshot, err := s.Snapshot(ctx, run.ID)
-	if err != nil || snapshot.Status != "failed" || snapshot.ErrorMessage != failedPage(2).Error() {
-		t.Fatalf("missing page failure: %+v, %v", snapshot, err)
+	if err != nil || snapshot.Status != "failed" || snapshot.ErrorMessage != failedPage(2).Error() || snapshot.LastEventSeq != 2 {
+		t.Fatalf("run did not fail exactly once: %+v %v", snapshot, err)
 	}
 	parser.failSecond = false
-	if err := docs.RetryOCR(ctx, run.VersionID); err != nil {
+	parser.transient = true
+	if err := s.RetryOCR(ctx, run.VersionID); err != nil {
 		t.Fatal(err)
 	}
-	retry, err := s.claimPage(ctx)
-	if err != nil || retry.PageNo != 2 || retry.OCRJobID != "" {
-		t.Fatalf("retry: %+v %v", retry, err)
+	if len(pending) != 3 {
+		t.Fatal("only failed pages should retry")
 	}
-	s.processPage(ctx, retry)
-	for range 2 {
-		run.ID = uuid.NewString()
-		if err := s.Submit(ctx, run, doc.ID); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.claim(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.claimPage(ctx); !errors.Is(err, gorm.ErrRecordNotFound) {
-			t.Fatalf("repeated OCR: %v", err)
-		}
-	}
-	if parser.submits != 3 {
-		t.Fatalf("got %d submits for 2 pages and 1 retry", parser.submits)
-	}
-	// A restart should resume a persisted provider job rather than resubmit.
-	if err := db.Model(&postgres.ResumePage{}).Where("version_id = ? AND page_no = 1", run.VersionID).Update("ocr_status", "running").Error; err != nil {
+	if err := s.handlePage(ctx, pending[2]); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Start(ctx, 0); err != nil {
+	var retry pageJob
+	if len(pending) != 4 || json.Unmarshal(pending[3], &retry) != nil || retry.Attempt != 1 || retry.PageNo != 2 {
+		t.Fatal("expected delayed retry")
+	}
+	parser.transient = false
+	if _, err := s.claimPage(ctx, retry); err != nil {
 		t.Fatal(err)
 	}
-	recovered, err := s.claimPage(ctx)
-	if err != nil {
+	if err := s.recoverTasks(ctx); err != nil {
 		t.Fatal(err)
 	}
-	s.processPage(ctx, recovered)
-	if parser.submits != 3 || parser.waited[3] != parser.waited[0] {
+	if err := s.handlePage(ctx, pending[3]); err != nil {
+		t.Fatal(err)
+	}
+	if parser.submits != 3 || parser.waited[3] != parser.waited[2] {
 		t.Fatal("lost the submitted job ID on restart")
+	}
+	version, err := docs.WithPages(ctx, run.VersionID)
+	if err != nil || version.Pages[1].OCRStatus != "succeeded" || version.Pages[0].OCRBlocks[1].ID != "P1-B02" {
+		t.Fatal("missing page results", err)
+	}
+	s.publish = func(context.Context, string, []byte) error { return errors.New("offline") }
+	run.ID = uuid.NewString()
+	if err := s.Submit(ctx, run, doc.ID); err == nil {
+		t.Fatal("missing publish error")
+	}
+	snapshot, err = s.Snapshot(ctx, run.ID)
+	if err != nil || snapshot.Status != "failed" {
+		t.Fatal("publish failure left pending run", err)
 	}
 }

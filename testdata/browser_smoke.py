@@ -60,7 +60,9 @@ def run(base, chrome, screenshots):
         page.reload()
         expect(page.locator(".finding")).to_have_count(3)
         page.get_by_role("button", name=re.compile("执行过程")).click()
-        expect(page.get_by_text("模型回复", exact=False).first).to_be_visible()
+        expect(page.locator(".agent-lane")).to_have_count(3)
+        expect(page.locator(".agent-lane .trace-data")).to_have_count(3)
+        expect(page.get_by_text("本地演示已提交一条示例意见。").first).to_be_visible()
         page.get_by_role("button", name="播放过程").click()
         expect(page.get_by_role("button", name="暂停回放")).to_be_visible()
         page.get_by_role("button", name="暂停回放").click()
@@ -68,8 +70,13 @@ def run(base, chrome, screenshots):
         expect(page.locator(".trace-data").first).to_be_visible()
         if screenshots:
             page.screenshot(path=screenshots / "02-replay.png")
+        page.get_by_role("button", name="命名").click()
+        page.get_by_label("版本名称").fill("投递版")
+        page.get_by_role("button", name="保存", exact=True).click()
+        expect(page.get_by_text("投递版")).to_be_visible()
+        page.locator(".download-menu summary").click()
         with page.expect_download() as download:
-            page.get_by_role("link", name="下载 V1 原件").click()
+            page.get_by_role("link", name="原件 · sample.pdf").click()
         assert download.value.suggested_filename == "sample.pdf"
         page.get_by_role("button", name="根据意见生成改版").click()
         expect(page.get_by_role("region", name="版本对比")).to_be_visible(timeout=45000)

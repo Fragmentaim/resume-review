@@ -229,7 +229,7 @@ export function Auth({onUser}: {onUser: (user: User) => void}) {
       <p className="auth-switch">{codeSent ? <>
         <span role="status">验证码 5 分钟内有效。</span>
         <button className="text-button" type="button" disabled={busy || remaining > 0} onClick={() => void sendCode()}>
-          {remaining > 0 ? remaining + ' 秒后重发' : '重新发送'}
+          {remaining > 0 ? remaining + ' 秒后可重新发送' : '重新发送'}
         </button>
       </> : '首次验证邮箱后自动创建账号'}</p>
     </form>

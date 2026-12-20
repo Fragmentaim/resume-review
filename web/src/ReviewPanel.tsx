@@ -28,18 +28,6 @@ export function ScoreGrid({scores, baseline}: {scores?: Scores; baseline?: Score
   })}</div>
 }
 
-function StageRows({run, stages}: {run: Run; stages: Partial<Record<Role, 'active' | 'done'>>}) {
-  const roles: readonly Role[] = run.kind === 'revise' ? ['revision'] : run.reviewContext?.trim() ? reviewRoles : ['layout', 'content']
-  return <div className="stages" aria-label="智能体进度">{roles.map(role => {
-    const stage = run.status === 'succeeded' ? 'done' : stages[role]
-    const Icon = roleIcon[role]
-    return <div className={'stage ' + (stage ?? '')} key={role}><Icon size={16} /><span>{roleLabel[role]}</span>
-      {stage === 'active' && isRunning(run.status) ? <Busy label="进行中" />
-        : stage === 'done' ? <span className="stage-done"><CircleCheck size={14} />完成</span> : <span className="muted">{isRunning(run.status) ? '等待' : '未完成'}</span>}
-    </div>
-  })}</div>
-}
-
 type FindingSelection = {selected: string; locate: (id: string, page?: number) => void; clearLocation: () => void}
 
 function FindingLocationControl({finding, selected, locate, clearLocation}: FindingSelection & {finding: Finding}) {
@@ -113,7 +101,7 @@ function FindingCard({finding, selected, locate, clearLocation}: FindingSelectio
 
 type Props = {
   events: Event[]; parsing: boolean; blocked: boolean
-  run?: Run; snapshot?: Snapshot; stages: Partial<Record<Role, 'active' | 'done'>>; renders: number;
+  run?: Run; snapshot?: Snapshot; text: Partial<Record<Role, string>>; renders: number;
   connection?: string; fault?: string; message?: string; runs: Run[];
   selectRun: (id: string) => void; context: string; setContext: (value: string) => void;
   startReview: () => void; startDraft: () => void; reconnect: () => void;
@@ -122,7 +110,7 @@ type Props = {
 } & FindingSelection
 
 export function ReviewPanel(props: Props) {
-  const {run, events, parsing, blocked, snapshot, stages, renders, connection, fault, message, runs, selectRun, context, setContext, startReview, startDraft, reconnect, selected, locate, clearLocation, filter, setFilter, compare, canDraft} = props
+  const {run, events, parsing, blocked, snapshot, text, renders, connection, fault, message, runs, selectRun, context, setContext, startReview, startDraft, reconnect, selected, locate, clearLocation, filter, setFilter, compare, canDraft} = props
   const [showComparisonDetails, setShowComparisonDetails] = useState(false)
   const [editingRun, setEditingRun] = useState<string>()
   const compact = !!compare && run?.kind === 'review' && run.status === 'succeeded' && !showComparisonDetails
@@ -174,8 +162,7 @@ export function ReviewPanel(props: Props) {
       {fault && <div className="retry-line"><ErrorNote message={fault} /><button className="btn btn-quiet" onClick={reconnect}>重连进度</button></div>}
       {run.errorMessage && <ErrorNote message={run.errorMessage} />}
       {run.kind === 'review' && !compare && <ScoreGrid scores={run.scores} />}
-      {active && <StageRows run={run} stages={stages} />}
-      <RunTimeline key={run.id} events={events} active={active} />
+      <RunTimeline key={run.id} events={events} active={active} run={run} text={text} />
       {run.kind === 'revise' && renders > 0 && active && <p className="render-state">已渲染 {renders} 次，正在检查实际页图。</p>}
       {run.kind === 'revise' && run.status === 'succeeded' && <p className="render-state"><CircleCheck size={16} />新版已保存到简历版本。</p>}
       {run.kind === 'review' && (findings.length > 0 || run.status === 'succeeded') && <>

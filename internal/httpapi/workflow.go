@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -150,6 +151,21 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, id string, after
 	}
 	updates, cancel := s.workflows.Subscribe(id)
 	defer cancel()
+	drafts, closeDrafts := s.workflows.SubscribeText(id)
+	defer closeDrafts()
+	sendPreview := func() error {
+		data, err := json.Marshal(s.workflows.Preview(id))
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(w, "event: preview\ndata: %s\n\n", data); err != nil {
+			return err
+		}
+		return controller.Flush()
+	}
+	if sendPreview() != nil {
+		return
+	}
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
 	ctx := r.Context()
@@ -176,16 +192,24 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, id string, after
 		if len(events) == 100 {
 			continue
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-updates:
-		case <-heartbeat.C:
-			if _, err := fmt.Fprint(w, ": keep-alive\n\n"); err != nil {
+	wait:
+		for {
+			select {
+			case <-drafts:
+				if sendPreview() != nil {
+					return
+				}
+			case <-ctx.Done():
 				return
-			}
-			if err := controller.Flush(); err != nil {
-				return
+			case <-updates:
+				break wait
+			case <-heartbeat.C:
+				if _, err := fmt.Fprint(w, ": keep-alive\n\n"); err != nil {
+					return
+				}
+				if err := controller.Flush(); err != nil {
+					return
+				}
 			}
 		}
 	}

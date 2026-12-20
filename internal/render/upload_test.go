@@ -35,11 +35,12 @@ func TestPhotoAndOriginal(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		raw, err := os.ReadFile(s.Path(asset.OriginalKey))
-		if err != nil || !bytes.Equal(raw, buf.Bytes()) || asset.OriginalName != name || asset.PDFKey != "" || len(asset.Pages) != 1 {
+		raw, err := os.ReadFile(s.Path(OriginalKey(asset.ID, asset.OriginalName)))
+		if err != nil || !bytes.Equal(raw, buf.Bytes()) || asset.OriginalName != name || len(asset.Pages) != 1 {
 			t.Fatalf("original changed: %+v %v", asset, err)
 		}
-		key, err := s.RotatePhoto(asset.Pages[0].Key, 90)
+		key := PageKey(asset.ID, 1)
+		err = s.RotatePhoto(key, 90)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -83,7 +84,16 @@ func TestPDFUpload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if asset.OriginalKey != asset.PDFKey || len(asset.Pages) != 1 || asset.Pages[0].Height == 0 {
+	if OriginalKey(asset.ID, asset.OriginalName) != PDFKey(asset.ID) || len(asset.Pages) != 1 || asset.Pages[0].Height == 0 {
 		t.Fatalf("bad PDF upload: %+v", asset)
+	}
+}
+
+func TestPageFilenames(t *testing.T) {
+	if got := PageKey("dir", 1); got != "dir/page-1.png" {
+		t.Fatal(got)
+	}
+	if got := OriginalKey("dir", "项目.DOCX"); got != "dir/resume.docx" {
+		t.Fatal(got)
 	}
 }
