@@ -191,8 +191,9 @@ jobs:
           SSH_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           IMAGE_REF: ${{ needs.publish.outputs.image }}
-          ACR_PULL_USERNAME: ${{ secrets.ACR_PULL_USERNAME }}
-          ACR_PULL_PASSWORD: ${{ secrets.ACR_PULL_PASSWORD }}
+          ACR_PULL_HOST: ${{ vars.ACR_PULL_HOST }}
+          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
           GH_TOKEN: ${{ github.token }}
         run: |
           : "${DEPLOY_USER:?Set DEPLOY_USER}" "${SSH_KNOWN_HOSTS:?Set DEPLOY_KNOWN_HOSTS}" "${SSH_KEY:?Set DEPLOY_SSH_KEY}"
@@ -235,8 +236,12 @@ jobs:
             username=$GITHUB_ACTOR
             password=$GH_TOKEN
           else
-            username=${ACR_PULL_USERNAME:?Missing ACR_PULL_USERNAME}
-            password=${ACR_PULL_PASSWORD:?Missing ACR_PULL_PASSWORD}
+            # Keep the repository and immutable digest from the publish job.
+            if [[ -n "$ACR_PULL_HOST" ]]; then
+              IMAGE_REF="$ACR_PULL_HOST/${IMAGE_REF#*/}"
+            fi
+            username=${ACR_USERNAME:?Missing ACR_USERNAME}
+            password=${ACR_PASSWORD:?Missing ACR_PASSWORD}
           fi
           printf -v command 'bash -c %q _ %q %q' "$remote_pull" "$username" "$IMAGE_REF"
           printf '%s\n' "$password" | ssh "${ssh_options[@]}" "$target" "$command"
