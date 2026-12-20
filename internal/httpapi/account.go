@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/Fragmentaim/resume-review/internal/account"
-	"github.com/Fragmentaim/resume-review/internal/agent"
 	"github.com/Fragmentaim/resume-review/internal/postgres"
 )
 
@@ -105,23 +104,4 @@ func (s *Server) userStatus(w http.ResponseWriter, r *http.Request, user postgre
 		return
 	}
 	w.WriteHeader(204)
-}
-
-func (s *Server) modelCalls(w http.ResponseWriter, r *http.Request, _ postgres.User) {
-	q := r.URL.Query()
-	runID := q.Get("runId")
-	if runID != "" {
-		var ok bool
-		runID, ok = idParam(w, runID)
-		if !ok {
-			return
-		}
-	}
-	offset, limit := pagination(r)
-	rows, total, err := agent.ListCalls(r.Context(), s.db, q.Get("agent"), q.Get("status"), strings.TrimSpace(q.Get("q")), runID, offset, limit)
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	jsonReply(w, 200, map[string]any{"items": rows, "total": total})
 }

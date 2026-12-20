@@ -16,6 +16,7 @@ import (
 	"github.com/Fragmentaim/resume-review/internal/postgres"
 	"github.com/Fragmentaim/resume-review/internal/render"
 	"github.com/Fragmentaim/resume-review/internal/resume"
+	"github.com/Fragmentaim/resume-review/internal/telemetry"
 	"github.com/Fragmentaim/resume-review/internal/workflow"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -26,13 +27,13 @@ type Server struct {
 	resumes   *resume.Service
 	workflows *workflow.Service
 	renderer  *render.Service
-	db        *gorm.DB
+	archive   *telemetry.Archive
 	secure    bool
 	uploads   chan struct{}
 }
 
-func New(accounts *account.Service, resumes *resume.Service, workflows *workflow.Service, renderer *render.Service, db *gorm.DB, secure bool, webDir string) http.Handler {
-	server := &Server{accounts: accounts, resumes: resumes, workflows: workflows, renderer: renderer, db: db, secure: secure, uploads: make(chan struct{}, 3)}
+func New(accounts *account.Service, resumes *resume.Service, workflows *workflow.Service, renderer *render.Service, archive *telemetry.Archive, secure bool, webDir string) http.Handler {
+	server := &Server{accounts: accounts, resumes: resumes, workflows: workflows, renderer: renderer, archive: archive, secure: secure, uploads: make(chan struct{}, 3)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/auth/code", server.sendEmailCode)
 	mux.HandleFunc("POST /api/auth/login", server.login)
@@ -50,9 +51,10 @@ func New(accounts *account.Service, resumes *resume.Service, workflows *workflow
 	mux.HandleFunc("POST /api/drafts/run", server.auth(false, server.start("revise")))
 	mux.HandleFunc("GET /api/runs/{runId}", server.auth(false, server.run))
 	mux.HandleFunc("GET /api/runs/{runId}/events", server.auth(false, server.events))
+	mux.HandleFunc("GET /api/admin/observations", server.auth(true, server.observations))
+	mux.HandleFunc("GET /api/admin/observations/{runId}/{callId}", server.auth(true, server.observations))
 	mux.HandleFunc("GET /api/admin/users", server.auth(true, server.users))
 	mux.HandleFunc("PATCH /api/admin/users/{id}/status", server.auth(true, server.userStatus))
-	mux.HandleFunc("GET /api/admin/model-calls", server.auth(true, server.modelCalls))
 	mux.HandleFunc("GET /api/{rest...}", func(w http.ResponseWriter, r *http.Request) {
 		replyError(w, http.StatusNotFound, "not_found", "接口不存在")
 	})

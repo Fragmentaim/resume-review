@@ -8,7 +8,7 @@
 | `account.Service` | 发送与验证邮箱验证码，首次登录创建账号，签名会话，校验管理权限。 |
 | `resume.Service` | 管理简历与不可变版本、批量读取版本页图、分配当前简历的版本号。 |
 | `workflow.Service` | 调度页解析和评审，按版本复用段落索引，并行执行审阅并汇总评分。任务和事件在 PostgreSQL 中持久化。 |
-| `agent.Engine` | 组装角色的 Skill 和 Eino 工具，调用各角色的模型，记录每次请求结果。 |
+| `agent.Engine` | 组装角色的 Skill 和 Eino 工具，调用各角色的模型，按每次模型尝试创建 Span。 |
 | `render.Service` | 保存原件、转换 Office、渲染 PDF、校正图片方向，将 HTML/CSS 静态渲染为 PDF 和页图。 |
 | `ocr.Paddle` | 提交飞桨任务，按任务 ID 查询、下载、归一化段落坐标，实现 `workflow.PageParser`。 |
 | `postgres` | GORM 记录映射、连接池和首次启动的建表。 |
@@ -29,7 +29,6 @@ React 负责上传、版本选择、页图定位、评审进度、对比和后�
 | `workflow_runs` | id, version_id, kind, source_review_run_id, review_context, status, scores, error_message, last_event_seq, result_version_id, created_at, started_at, finished_at | 审阅和改稿任务。保存提交的补充信息、结果及事件游标。 |
 | `review_findings` | id, run_id, agent, deduct_points, payload, created_at | 每条评审意见或岗位匹配证据。 |
 | `run_events` | run_id, seq, event_type, payload, created_at | SSE 推送和断线重放。任务 ID 和序号共同标识一次事件。 |
-| `model_calls` | id, run_id, agent, provider, model, status, started_at, latency_ms, error_code, error_message | 记录每次模型请求及安全归纳后的失败原因。 |
 
 模型会话只在当前任务内使用。后续复评由版本页图和保存的补充信息构造一次新任务。改稿读取已保存的评审意见。
 
@@ -62,7 +61,6 @@ React 负责上传、版本选择、页图定位、评审进度、对比和后�
 | GET `/api/runs/{runId}/events?after=seq` | 从指定序号之后恢复 SSE。 |
 | GET `/api/admin/users` | 筛选、分页查找账号。 |
 | PATCH `/api/admin/users/{id}/status` | 启停账号，提交 `enabled` 布尔值。 |
-| GET `/api/admin/model-calls` | 按模型、状态、角色或任务 ID 分页查询模型调用。 |
 
 评审和改稿使用 AG-UI RunAgentInput 的 `threadId`（简历 ID）、`runId`（客户端 UUID）与 `forwardedProps`。评审属性为 `versionId` 和 `reviewContext`，改稿属性为 `sourceReviewRunId`。重复提交同一个任务 ID 和相同的输入会重新订阅同一个任务。输入不同会返回 409。
 
@@ -88,4 +86,15 @@ SSE 按顺序发出 AG-UI 的 `RUN_STARTED`、角色对应的 `STEP_STARTED` 和
 1. 生产为单进程，启动先收尾上次中断的 processing 任务。PG 先存 queued，版本的页全部结束后才投递到 resume.runs，消息正文只有任务 ID。消费端按 ID 和 queued 条件更新，重复投递不再执行。停机后最多等待 20 秒。没有跨库事务或扫表补偿，写库成功与消息确认之间故障需人工核对。
 2. 升级旧库前备份 PG、文件卷，检查 users.role 与此前实际权限一致。设置 RABBITMQ_PASSWORD。自动发布会在停写后运行 scripts/version-storage.sql，要求任务已结束，原文件和页图采用约定目录，且没有待转换的旧 AI 稿。首次启动失败时 scripts/version-storage-down.sql 恢复旧字段，启动旧镜像。新建空库由 GORM 建表。不要在新版本接收写入后运行回退脚本。
 3. storage_key 是私有卷下的版本目录。原件保存为 resume 加小写扩展名。Office 另存 resume.pdf，照片转为 page-1.png，PDF 统一使用 page-N.png。AI 稿保存净化后的 resume.html、resume.pdf 和页图。由 workflow_runs.result_version_id 反查来源任务。
-4. 调用完成时输出单行 JSON。配置个人阿里云 SLS 时只采集应用容器 stdout 中 service=resume-review 且 msg=model_call 的记录，按 run_id、call_id、agent、provider、model、status、latency_ms、error_code 设置索引。用同一 run_id 对照后台调用数、错误码和耗时，确认接收、脱敏和留存后再切换查询。现有后台仍读 model_calls。
+
+## 可观测性
+
+Go OTel SDK 通过 OTLP/HTTP 异步批量上报，无需读取 Docker 日志。未配置端点时不向外发送数据。链路在队列发布和消费之间通过 W3C Trace Context 传播。OCR 和上传共享 Trace。评审与改稿在实际投递时建立新 Trace，以免误挂在最后完成的 OCR 页面上。workflow.wait_seconds 包含等待 OCR 和队列的时间。工作流耗时从任务创建算起，执行 Span 只覆盖消费者阶段。
+
+每个角色、模型请求（含重试）、工具调用各有 Span。operation.duration 按操作和结果统计秒数，llm.ttft 从发起请求到首个内容、推理或工具片段为止。llm.tokens 记录供应商实际返回的输入与输出 token。缓存命中是输入的子集，在 Span 中单独展示。业务 ID 仅写入 Span。Trace 和 Metrics 不上报提示词、简历、模型正文、工具参数和原始错误。
+
+管理后台在 /admin?tab=observations。服务名使用 resume-review。GET /api/admin/observations 读取 SLS_TRACE_PROJECT 下 logstore-tracing 近 7 天最新 1000 个 Span，按 traceId 汇总已结束的任务。图表基于返回的样本，窗口边缘可能缺少部分调用。管理员点击某次调用才会通过 GET /api/admin/observations/{runId}/{callId} 读取正文，callId 使用 Span ID。两个接口均要求管理员登录。外网入口保持禁用，使用 SSH 本地端口转发访问。
+
+配置 SLS_ENDPOINT 后，独立的 slog 日志通过 SLS Producer 上报 Eino 请求体和合并后的公开回复、用户补充信息及工具参数与结果，包含简历文本。图片仅保留序号，排除 HTTP 头、推理字段和 think 标签。仅用于获准记录原文的环境。SLS_PROJECT 和 SLS_LOGSTORE 指向独立正文库，保留 7 天，msg、run_id、call_id 建立字段索引。SLS_ACCESS_KEY_ID 和 SLS_ACCESS_KEY_SECRET 仅在服务端设置，授权正文库写入、查询及链路库查询。云端索引有延迟，详情可能晚于链路可见。
+
+上线前配置服务端环境变量并在目标后台确认 Trace、指标与脱敏。验证成功、旧应用停用且完成备份后再手动执行 scripts/drop-model-calls.sql，停止旧日志转发服务。用户回放仍由 run_events 提供。

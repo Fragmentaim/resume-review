@@ -19,6 +19,10 @@ import (
 	"github.com/Fragmentaim/resume-review/internal/workflow"
 	"github.com/cloudwego/eino/schema"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	sdk "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 // Exercise Eino's actual OpenAI adapter, including tool schemas, follow-up
@@ -29,6 +33,11 @@ func TestEinoReview(t *testing.T) {
 		t.Skip("set TEST_AMQP_URL to an isolated RabbitMQ vhost")
 	}
 	db := testdb.Open(t)
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdk.NewTracerProvider(sdk.WithSpanProcessor(recorder))
+	otel.SetTracerProvider(provider)
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	defer provider.Shutdown(context.Background())
 	store, err := render.New(t.TempDir(), "")
 	if err != nil {
 		t.Fatal(err)
@@ -92,16 +101,16 @@ func TestEinoReview(t *testing.T) {
 		fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":%q}]}\n\ndata: [DONE]\n\n", reason)
 	}))
 	defer server.Close()
-	engine, err := New(ctx, db, store, Config{Mode: "live", BaseURL: server.URL + "/v1", APIKey: "test", DefaultModel: "test-model"})
+	engine, err := New(ctx, store, Config{Mode: "live", BaseURL: server.URL + "/v1", APIKey: "test", DefaultModel: "test-model"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := workflow.New(db, docs, store, engine, ocr.Fixture{})
+	service := workflow.New(db, docs, store, engine, ocr.Fixture{}, nil)
 	run := postgres.WorkflowRun{ID: uuid.NewString(), Kind: "review", ReviewContext: "JD 要求 Go", VersionID: doc.LatestVersionID}
 	if err := service.Start(ctx, 2, url, cancel); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { cancel(); service.Wait() }()
+	defer func() { cancel(); service.Wait(); checkTrace(t, recorder.Ended()) }()
 	changed, unsubscribe := service.Subscribe(run.ID)
 	defer unsubscribe()
 	if err := service.Submit(ctx, run, doc.ID); err != nil {
@@ -162,8 +171,37 @@ func TestPublicStream(t *testing.T) {
 		{Content: "核对项目经历<thi"},
 		{Content: "nk>private-details</think>完毕", ReasoningContent: "private-details"},
 	})
-	msg, err := readReply(reader, func(text string) { shown = append(shown, text) })
+	msg, err := readReply(reader, func(text string) { shown = append(shown, text) }, nil)
 	if err != nil || visibleText(msg.Content) != "核对项目经历完毕" || len(shown) < 2 || shown[0] != "核对项目经历" || shown[len(shown)-1] != "" || strings.Contains(strings.Join(shown, ""), "private") {
 		t.Fatalf("unexpected preview: %q, %v", shown, err)
+	}
+}
+
+func checkTrace(t *testing.T, spans []sdk.ReadOnlySpan) {
+	t.Helper()
+	counts := map[string]int{}
+	parents := map[string]string{}
+	for _, s := range spans {
+		parents[s.SpanContext().SpanID().String()] = s.Name()
+		counts[s.Name()]++
+		attrs := fmt.Sprint(s.Attributes())
+		for _, private := range []string{"private-details", "data:image/", "改进表达", "JD 要求"} {
+			if strings.Contains(attrs, private) {
+				t.Fatalf("sensitive attribute on %s", s.Name())
+			}
+		}
+	}
+	for _, s := range spans {
+		parent := parents[s.Parent().SpanID().String()]
+		switch {
+		case s.Name() == "workflow.review" && parent != "resume.runs publish",
+			s.Name() == "ocr.page" && parent != "resume.pages publish",
+			strings.HasPrefix(s.Name(), "agent.") && parent != "workflow.review",
+			(s.Name() == "llm.chat" || strings.HasPrefix(s.Name(), "tool.")) && !strings.HasPrefix(parent, "agent."):
+			t.Errorf("%s unexpected parent %s", s.Name(), parent)
+		}
+	}
+	if counts["llm.chat"] != 6 || counts["workflow.review"] != 1 || counts["ocr.page"] != 1 || counts["agent.job"] != 1 {
+		t.Errorf("unexpected spans %v", counts)
 	}
 }

@@ -14,8 +14,11 @@ import (
 	"github.com/Fragmentaim/resume-review/internal/postgres"
 	"github.com/Fragmentaim/resume-review/internal/render"
 	"github.com/Fragmentaim/resume-review/internal/resume"
+	"github.com/Fragmentaim/resume-review/internal/telemetry"
 	"github.com/google/uuid"
 	amqp "github.com/rabbitmq/amqp091-go"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -26,6 +29,7 @@ type Service struct {
 	renderer   *render.Service
 	engine     Engine
 	parser     PageParser
+	archive    *telemetry.Archive
 	events     listeners
 	drafts     listeners
 	previews   map[string]map[string]string
@@ -40,9 +44,9 @@ type Snapshot struct {
 	Findings []postgres.ReviewFinding `json:"findings"`
 }
 
-func New(db *gorm.DB, resumes *resume.Service, renderer *render.Service, engine Engine, parser PageParser) *Service {
+func New(db *gorm.DB, resumes *resume.Service, renderer *render.Service, engine Engine, parser PageParser, archive *telemetry.Archive) *Service {
 	return &Service{
-		db: db, resumes: resumes, renderer: renderer, engine: engine, parser: parser,
+		db: db, resumes: resumes, renderer: renderer, engine: engine, parser: parser, archive: archive,
 		events: newListeners(), drafts: newListeners(), previews: make(map[string]map[string]string),
 	}
 }
@@ -135,10 +139,6 @@ func (s *Service) recoverTasks(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := s.db.WithContext(ctx).Model(&postgres.ModelCall{}).Where("status = ?", "running").
-		Updates(map[string]any{"status": "failed", "error_code": "interrupted", "error_message": "服务在调用完成前已重启"}).Error; err != nil {
-		return err
-	}
 	// RabbitMQ redelivers unacknowledged pages. Keep the Paddle job ID.
 	return s.db.WithContext(ctx).Model(&postgres.ResumePage{}).Where("ocr_status = 'processing'").Update("ocr_status", "queued").Error
 }
@@ -155,9 +155,14 @@ func (s *Service) handleRun(ctx context.Context, body []byte) error {
 }
 
 func (s *Service) execute(parent context.Context, run postgres.WorkflowRun) error {
+	label := attribute.String("kind", run.Kind)
+	parent, span := telemetry.Tracer.Start(parent, "workflow."+run.Kind, trace.WithSpanKind(trace.SpanKindConsumer), trace.WithAttributes(label, attribute.String("run.id", run.ID), attribute.String("version.id", run.VersionID)))
+	span.SetAttributes(attribute.Float64("workflow.wait_seconds", time.Since(run.CreatedAt).Seconds()))
 	ctx, cancel := context.WithTimeout(parent, 8*time.Minute)
 	defer cancel()
+	ctx = s.archive.Bind(ctx, run.ID)
 	version, err := s.resumes.WithPages(ctx, run.VersionID)
+	defer func() { telemetry.Finish(ctx, span, run.CreatedAt, "workflow", err != nil, label) }()
 	var input Input
 	if err == nil {
 		input, err = s.prepare(run, version)

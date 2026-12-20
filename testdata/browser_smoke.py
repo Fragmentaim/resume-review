@@ -127,8 +127,6 @@ def run(base, chrome, screenshots):
         expect(row.get_by_role("button", name="启用", exact=True)).to_be_visible()
         row.get_by_role("button", name="启用", exact=True).click()
         expect(row.get_by_role("button", name="停用", exact=True)).to_be_visible()
-        page.get_by_role("button", name="模型调用", exact=True).click()
-        expect(page.get_by_role("cell", name=re.compile("local-fixture")).first).to_be_visible()
         if screenshots:
             page.screenshot(path=screenshots / "06-admin.png")
         assert not exceptions, exceptions

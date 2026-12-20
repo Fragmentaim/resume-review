@@ -9,8 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Fragmentaim/resume-review/internal/telemetry"
 	"github.com/Fragmentaim/resume-review/internal/workflow"
 	"github.com/cloudwego/eino/schema"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // MiniMax can include <think> sections in Content even when the SDK also
@@ -29,6 +32,7 @@ func visibleText(raw string) string {
 func executeTool(ctx context.Context, input workflow.Input, role string, tool agentTool, call schema.ToolCall) (*schema.Message, *schema.Message, bool, error) {
 	started := time.Now()
 	activity := workflow.Activity{Agent: role, CallID: call.ID, Kind: "tool_started"}
+	var toolCtx context.Context
 	var result toolResult
 	var err error
 	if tool.info == nil {
@@ -38,7 +42,12 @@ func executeTool(ctx context.Context, input workflow.Input, role string, tool ag
 		if err := input.Report(ctx, activity); err != nil {
 			return nil, nil, false, err
 		}
-		result, err = tool.call(ctx, call.Function.Arguments)
+		label := attribute.String("tool", activity.Tool)
+		var span trace.Span
+		toolCtx, span = telemetry.Tracer.Start(ctx, "tool."+activity.Tool, trace.WithAttributes(label, attribute.String("agent", role)))
+		start := time.Now()
+		result, err = tool.call(toolCtx, call.Function.Arguments)
+		telemetry.Finish(toolCtx, span, start, "tool", err != nil, label)
 	}
 	activity.Kind = "tool_finished"
 	activity.Arguments = result.Arguments
@@ -47,6 +56,7 @@ func executeTool(ctx context.Context, input workflow.Input, role string, tool ag
 	if err != nil {
 		if errors.As(err, &bad) {
 			activity.Error = bad.Error()
+			result.Value = map[string]any{"accepted": false, "error": bad.Error()}
 		} else {
 			activity.Error = "工具执行失败"
 		}
@@ -54,14 +64,14 @@ func executeTool(ctx context.Context, input workflow.Input, role string, tool ag
 		activity.Result = maps.Clone(result.Value)
 		delete(activity.Result, "content") // read_file returns the file only to the model.
 	}
+	if toolCtx != nil && telemetry.Recording(toolCtx) {
+		telemetry.Record(toolCtx, map[string]any{"input": call.Function.Arguments, "output": result.Value, "callId": call.ID})
+	}
 	if reportErr := input.Report(ctx, activity); reportErr != nil {
 		return nil, nil, false, errors.Join(err, reportErr)
 	}
-	if err != nil {
-		if bad == "" {
-			return nil, nil, false, err
-		}
-		result.Value = map[string]any{"accepted": false, "error": bad.Error()}
+	if err != nil && bad == "" {
+		return nil, nil, false, err
 	}
 	payload, err := json.Marshal(result.Value)
 	if err != nil {

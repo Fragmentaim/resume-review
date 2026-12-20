@@ -10,6 +10,9 @@ import (
 	"github.com/Fragmentaim/resume-review/internal/ocr"
 	"github.com/Fragmentaim/resume-review/internal/postgres"
 	"github.com/Fragmentaim/resume-review/internal/render"
+	"github.com/Fragmentaim/resume-review/internal/telemetry"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type PageParser interface {
@@ -77,7 +80,10 @@ func (s *Service) handlePage(ctx context.Context, body []byte) error {
 	timed, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	page := &task.ResumePage
+	timed, span := telemetry.Tracer.Start(timed, "ocr.page", trace.WithSpanKind(trace.SpanKindConsumer), trace.WithAttributes(attribute.String("version.id", job.VersionID), attribute.Int("page", job.PageNo), attribute.Int("attempt", job.Attempt+1)))
+	start := time.Now()
 	err := s.parsePage(timed, page, render.PageKey(task.StorageKey, page.PageNo), render.IsPhoto(task.OriginalName))
+	telemetry.Finish(timed, span, start, "ocr.page", err != nil)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -87,7 +93,7 @@ func (s *Service) handlePage(ctx context.Context, body []byte) error {
 			return err
 		}
 		job.Attempt++
-		err = s.publishPage(ctx, job)
+		err = s.publishPage(trace.ContextWithSpan(ctx, span), job)
 		if err == nil {
 			return nil
 		}

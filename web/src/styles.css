@@ -270,8 +270,6 @@ label small { color: var(--muted); font-size: 12px; font-weight: 450; }
 }
 .view-switch button[aria-pressed="true"] { background: #fff; color: var(--accent-dark); box-shadow: 0 1px 3px #1d1d1f18; }
 .view-switch button:focus-visible { outline: 1px solid #73737a; outline-offset: -1px; }
-.admin-tabs button { border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 8px; padding: 7px 10px; display: inline-flex; align-items: center; gap: 7px; font-weight: 650; }
-.admin-tabs button.is-active { background: #e8eff9; color: var(--accent-dark); border-color: #dce5ef; }
 .mark-switch[aria-pressed="true"] { background: #eeeef0; color: var(--accent-dark); }
 .preview-toolbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 5px 10px; padding: 5px 8px; border-bottom: 1px solid var(--line); }
 .review-tone-layout, .mark-layout, .finding-layout, .score-layout {
@@ -437,7 +435,6 @@ label small { color: var(--muted); font-size: 12px; font-weight: 450; }
 .dialog-body footer { display: flex; justify-content: flex-end; gap: 9px; }
 .admin-heading { display: flex; align-items: center; gap: 14px; margin: 10px 0 22px; }
 .admin-mark { width: 50px; height: 50px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; }
-.admin-tabs { display: flex; gap: 6px; margin-bottom: 11px; }
 .admin-panel { overflow: hidden; }
 .admin-filters { padding: 14px 16px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .search-input, .select-filter { display: flex; align-items: center; gap: 5px; color: var(--muted); padding-left: 8px; border: 1px solid #ccd7e5; border-radius: 8px; }
@@ -453,7 +450,6 @@ label small { color: var(--muted); font-size: 12px; font-weight: 450; }
 .admin td { color: #4c5d75; max-width: 340px; overflow-wrap: anywhere; }
 .admin td.primary-cell { color: var(--ink); font-weight: 650; }
 .admin td small { color: var(--muted); font-weight: 460; display: block; }
-.admin .call-error { font-size: 12px; }
 .table-btn { min-height: 30px; padding: 3px 8px; font-size: 12px; }
 .pagination, .pagination div { display: flex; align-items: center; gap: 7px; }
 .pagination { justify-content: space-between; font-size: 12px; padding: 8px 14px; color: var(--muted); }

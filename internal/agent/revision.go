@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Fragmentaim/resume-review/internal/render"
+	"github.com/Fragmentaim/resume-review/internal/telemetry"
 	"github.com/Fragmentaim/resume-review/internal/workflow"
 	"github.com/cloudwego/eino/schema"
 )
@@ -56,7 +58,10 @@ func (w *workspace) file(name string) (string, error) {
 	return filepath.Join(w.folder, name), nil
 }
 
-func (e *Engine) Revise(ctx context.Context, input workflow.Input, onRender func(context.Context, int) error) (render.Asset, error) {
+func (e *Engine) Revise(ctx context.Context, input workflow.Input, onRender func(context.Context, int) error) (result render.Asset, err error) {
+	ctx, span := telemetry.Tracer.Start(ctx, "agent.revision")
+	start := time.Now()
+	defer func() { telemetry.Finish(ctx, span, start, "agent.revision", err != nil) }()
 	folder, err := os.MkdirTemp(e.renderer.Path(""), "draft-")
 	if err != nil {
 		return render.Asset{}, err

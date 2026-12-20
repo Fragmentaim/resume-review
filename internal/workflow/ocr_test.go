@@ -49,7 +49,7 @@ func TestOCRQueue(t *testing.T) {
 	}
 	docs := resume.New(db)
 	parser := &recordingParser{failSecond: true}
-	s := New(db, docs, renderer, nil, parser)
+	s := New(db, docs, renderer, nil, parser, nil)
 	doc, err := docs.CreateUpload(ctx, owner.ID, "test", render.Asset{ID: uuid.NewString(), OriginalName: "test.pdf", Pages: []render.Page{{No: 1}, {No: 2}}})
 	if err != nil {
 		t.Fatal(err)

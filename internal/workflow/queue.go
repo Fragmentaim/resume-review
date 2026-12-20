@@ -8,7 +8,12 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/Fragmentaim/resume-review/internal/telemetry"
 	amqp "github.com/rabbitmq/amqp091-go"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 )
 
 const (
@@ -93,8 +98,24 @@ func declareQueues(pub *amqp.Channel) error {
 }
 
 func publisher(pub *amqp.Channel) func(context.Context, string, []byte) error {
-	return func(ctx context.Context, route string, body []byte) error {
-		confirm, err := pub.PublishWithDeferredConfirmWithContext(ctx, "", route, false, false, amqp.Publishing{DeliveryMode: amqp.Persistent, Body: body})
+	return func(ctx context.Context, route string, body []byte) (publishErr error) {
+		// A review released by the last OCR page gets its own trace.
+		opts := []trace.SpanStartOption{trace.WithSpanKind(trace.SpanKindProducer)}
+		if route == runs {
+			opts = append(opts, trace.WithNewRoot(), trace.WithAttributes(attribute.String("run.id", string(body))))
+		}
+		ctx, span := telemetry.Tracer.Start(ctx, route+" publish", opts...)
+		start := time.Now()
+		defer func() {
+			telemetry.Finish(ctx, span, start, "queue.publish", publishErr != nil, attribute.String("queue", route))
+		}()
+		headers := propagation.MapCarrier{}
+		otel.GetTextMapPropagator().Inject(ctx, headers)
+		h := amqp.Table{}
+		for k, v := range headers {
+			h[k] = v
+		}
+		confirm, err := pub.PublishWithDeferredConfirmWithContext(ctx, "", route, false, false, amqp.Publishing{Headers: h, DeliveryMode: amqp.Persistent, Body: body})
 		if err != nil {
 			return err
 		}
@@ -116,7 +137,14 @@ func consume(ctx, work context.Context, name string, deliveries <-chan amqp.Deli
 		if ctx.Err() != nil {
 			return
 		}
-		err := handle(work, d.Body)
+		carrier := propagation.MapCarrier{}
+		for _, key := range otel.GetTextMapPropagator().Fields() {
+			if value, ok := d.Headers[key].(string); ok {
+				carrier[key] = value
+			}
+		}
+		delivery := otel.GetTextMapPropagator().Extract(work, carrier)
+		err := handle(delivery, d.Body)
 		if work.Err() != nil {
 			return
 		}
