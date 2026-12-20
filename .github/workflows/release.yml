@@ -120,6 +120,8 @@ jobs:
           chmod 755 "$RUNNER_TEMP/server/resume-server"
           if [[ -n "$ACR_IMAGE" ]]; then
             image="$ACR_IMAGE"
+            # ACR Personal rejects the OCI empty config in BuildKit attestations.
+            export BUILDX_NO_DEFAULT_ATTESTATIONS=1
             printf '%s\n' "${ACR_PASSWORD:?Missing ACR_PASSWORD}" | docker login "${image%%/*}" -u "${ACR_USERNAME:?Missing ACR_USERNAME}" --password-stdin
           else
             image="ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
@@ -169,7 +171,7 @@ jobs:
               require_missing_tag
               docker pull --platform linux/amd64 "$dep"
               docker tag "$dep" "$tag"
-              docker push "$tag"
+              docker push --platform linux/amd64 "$tag"
             fi
           done
 
