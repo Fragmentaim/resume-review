@@ -120,13 +120,13 @@ export function Preview({version, selected, annotations, onSelect}: {
       {groups.get(page.pageNo)?.map(({frame, marks}) => {
         const chosen = marks.find(mark => mark.id === selected)
         const previewed = openGroup?.frame.id === frame.id
-        const findingCount = new Set(marks.map(mark => mark.findingId)).size
+        const issueCount = new Set(marks.map(mark => mark.annotationId)).size
         return <Fragment key={frame.id}>
           <button type="button" id={'annotation-' + frame.id}
             className={'annotation mark-' + (chosen ?? frame).style + (chosen ? ' selected' : '') +
               (previewed ? ' previewed' : '')}
             style={boxStyle(frame.box)}
-            aria-label={findingCount > 1 ? '此处有 ' + findingCount + ' 条评审意见' : '定位意见：' + frame.text}
+            aria-label={issueCount > 1 ? '此处有 ' + issueCount + ' 条评审意见' : '定位意见：' + frame.text}
             aria-describedby={previewed ? tooltipId : undefined}
             onPointerEnter={event => {
               if (event.pointerType === 'mouse' || event.pointerType === 'pen') show(frame, event.currentTarget)
@@ -168,8 +168,7 @@ function boxStyle(box: Box) {
 
 function Outline({frame, mark}: {frame: Box; mark: Annotation}) {
   const {x, y, width, height} = mark.box
-  const vertices = mark.quad ?? [[x, y], [x + width, y], [x + width, y + height], [x, y + height]]
-  const points = vertices.map(([px, py]) => (px - frame.x) / frame.width + ',' + (py - frame.y) / frame.height)
+  const points = mark.quad.map(([px, py]) => (px - frame.x) / frame.width + ',' + (py - frame.y) / frame.height)
   return <svg aria-hidden="true" viewBox="0 0 1 1" preserveAspectRatio="none">
     <polygon points={points.join(' ')} vectorEffect="non-scaling-stroke" />
   </svg>

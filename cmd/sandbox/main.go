@@ -173,7 +173,7 @@ func provision() (string, error) {
 		}
 		mcp := `{"mcpServers":{"resume":{"type":"http","url":"` + local + `/mcp/` + role.id + `"}}}`
 		cmd := []string{"claude", "--model", os.Getenv("MODEL_NAME"), "--mcp-config", mcp, "--append-system-prompt-file", "/roles/" + role.id + ".md"}
-		env := fields{"CLAUDE_CONFIG_DIR": home, "ANTHROPIC_AUTH_TOKEN": "workspace", "ANTHROPIC_BASE_URL": local, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1", "ENABLE_TOOL_SEARCH": "false"}
+		env := fields{"CLAUDE_CONFIG_DIR": home, "ANTHROPIC_AUTH_TOKEN": "workspace", "ANTHROPIC_BASE_URL": local + "/model/" + role.id, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1", "ENABLE_TOOL_SEARCH": "false"}
 		if err := request("actor_add", fields{"group_id": group.ID, "actor_id": role.id, "title": role.title, "runtime": "claude", "command": cmd, "env": env, "by": "user"}, nil); err != nil {
 			return "", err
 		}

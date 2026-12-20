@@ -26,6 +26,29 @@ type message struct {
 	} `json:"data"`
 }
 
+func messages(id string) ([]message, error) {
+	var page struct {
+		Events []message `json:"events"`
+	}
+	err := request("ledger_search", fields{"group_id": id, "kind": "chat", "limit": 200}, &page)
+	return page.Events, err
+}
+
+func saveHistory(id string, history *transcript) error {
+	chat, err := messages(id)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(fields{"messages": chat, "activity": history.snapshot()})
+	if err != nil {
+		return err
+	}
+	if err = os.WriteFile("/bridge/history.tmp", data, 0600); err != nil {
+		return err
+	}
+	return os.Rename("/bridge/history.tmp", "/bridge/history.json")
+}
+
 func control(ctx context.Context, id string) error {
 	const socket = "/bridge/control.sock"
 	if err := os.Remove(socket); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -88,15 +111,13 @@ func control(ctx context.Context, id string) error {
 		}
 	})
 	mux.HandleFunc("GET /messages", func(w http.ResponseWriter, r *http.Request) {
-		var page struct {
-			Events []message `json:"events"`
-		}
-		if err := request("ledger_search", fields{"group_id": id, "kind": "chat", "limit": 200}, &page); err != nil {
+		chat, err := messages(id)
+		if err != nil {
 			http.Error(w, err.Error(), 502)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(page.Events); err != nil {
+		if err := json.NewEncoder(w).Encode(chat); err != nil {
 			log.Print(err)
 		}
 	})
@@ -135,8 +156,15 @@ func control(ctx context.Context, id string) error {
 	go func() { done <- server.Serve(listener) }()
 	defer server.Close()
 	client := http.Client{Timeout: 3 * time.Second}
+	idle := time.NewTimer(15 * time.Minute)
+	defer idle.Stop()
+	if err = saveHistory(id, &history); err != nil {
+		return err
+	}
 	for {
 		select {
+		case <-idle.C:
+			return request("group_stop", fields{"group_id": id, "by": "user"}, nil)
 		case <-ctx.Done():
 			return nil
 		case err := <-done:
@@ -152,6 +180,11 @@ func control(ctx context.Context, id string) error {
 					log.Print(err)
 					continue
 				}
+			}
+			idle.Reset(15 * time.Minute)
+			if err = saveHistory(id, &history); err != nil {
+				log.Print(err)
+				continue
 			}
 			resp, err := client.Post(local+"/changed", "application/json", nil)
 			if err != nil {

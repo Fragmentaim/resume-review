@@ -1,4 +1,4 @@
-package workflow
+package pagequeue
 
 import (
 	"context"
@@ -17,7 +17,6 @@ import (
 )
 
 const (
-	runs  = "resume.runs"
 	pages = "resume.pages"
 	dead  = "resume.dead"
 )
@@ -64,20 +63,18 @@ func (s *Service) Start(ctx context.Context, workers int, url string, stop conte
 	work, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.cancelWork = cancel
 	context.AfterFunc(ctx, func() { time.AfterFunc(20*time.Second, cancel) })
-	for name, handle := range map[string]func(context.Context, []byte) error{runs: s.handleRun, pages: s.handlePage} {
-		deliveries, err := ch.ConsumeWithContext(ctx, name, "", false, false, false, false, nil)
-		if err != nil {
-			return err
-		}
-		for range workers {
-			s.workers.Go(func() {
-				consume(ctx, work, name, deliveries, handle)
-				if ctx.Err() == nil {
-					slog.Error("RabbitMQ 消费通道已关闭", "queue", name)
-					stop()
-				}
-			})
-		}
+	deliveries, err := ch.ConsumeWithContext(ctx, pages, "", false, false, false, false, nil)
+	if err != nil {
+		return err
+	}
+	for range workers {
+		s.workers.Go(func() {
+			s.consume(ctx, work, deliveries)
+			if ctx.Err() == nil {
+				slog.Error("RabbitMQ 识别队列已关闭")
+				stop()
+			}
+		})
 	}
 	return nil
 }
@@ -85,7 +82,6 @@ func (s *Service) Start(ctx context.Context, workers int, url string, stop conte
 func declareQueues(pub *amqp.Channel) error {
 	for name, args := range map[string]amqp.Table{
 		dead:      nil,
-		runs:      {"x-dead-letter-exchange": "", "x-dead-letter-routing-key": dead},
 		pages:     {"x-dead-letter-exchange": "", "x-dead-letter-routing-key": dead},
 		delays[0]: {"x-message-ttl": 5000, "x-dead-letter-exchange": "", "x-dead-letter-routing-key": pages},
 		delays[1]: {"x-message-ttl": 30000, "x-dead-letter-exchange": "", "x-dead-letter-routing-key": pages},
@@ -99,12 +95,7 @@ func declareQueues(pub *amqp.Channel) error {
 
 func publisher(pub *amqp.Channel) func(context.Context, string, []byte) error {
 	return func(ctx context.Context, route string, body []byte) (publishErr error) {
-		// A review released by the last OCR page gets its own trace.
-		opts := []trace.SpanStartOption{trace.WithSpanKind(trace.SpanKindProducer)}
-		if route == runs {
-			opts = append(opts, trace.WithNewRoot(), trace.WithAttributes(attribute.String("run.id", string(body))))
-		}
-		ctx, span := telemetry.Tracer.Start(ctx, route+" publish", opts...)
+		ctx, span := telemetry.Tracer.Start(ctx, route+" publish", trace.WithSpanKind(trace.SpanKindProducer))
 		start := time.Now()
 		defer func() {
 			telemetry.Finish(ctx, span, start, "queue.publish", publishErr != nil, attribute.String("queue", route))
@@ -132,7 +123,7 @@ func publisher(pub *amqp.Channel) func(context.Context, string, []byte) error {
 	}
 }
 
-func consume(ctx, work context.Context, name string, deliveries <-chan amqp.Delivery, handle func(context.Context, []byte) error) {
+func (s *Service) consume(ctx, work context.Context, deliveries <-chan amqp.Delivery) {
 	for d := range deliveries {
 		if ctx.Err() != nil {
 			return
@@ -144,12 +135,12 @@ func consume(ctx, work context.Context, name string, deliveries <-chan amqp.Deli
 			}
 		}
 		delivery := otel.GetTextMapPropagator().Extract(work, carrier)
-		err := handle(delivery, d.Body)
+		err := s.handlePage(delivery, d.Body)
 		if work.Err() != nil {
 			return
 		}
 		if err != nil {
-			slog.Error("任务处理失败", "queue", name, "error", err)
+			slog.Error("任务处理失败", "queue", pages, "error", err)
 			err = d.Nack(false, false)
 		} else {
 			err = d.Ack(false)

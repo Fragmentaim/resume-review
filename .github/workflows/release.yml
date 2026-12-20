@@ -15,6 +15,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  team:
+    uses: ./.github/workflows/sandbox.yml
+
   test:
     runs-on: ubuntu-latest
     env:
@@ -129,7 +132,8 @@ jobs:
           fi
           # Timestamp rewriting requires a builder that can push without unpacking.
           docker buildx create --name release-builder --driver docker-container --use
-          runtime_version=$(sha256sum Dockerfile | cut -d ' ' -f 1)
+          # Shared Debian/Chromium/Office base. Bump this tag when the runtime stage changes.
+          runtime_version=ef47e471f31c832e5995b84d453775bcb7e5c5a8f583c309c5f91c695e3fef15
           runtime_tag="$image:runtime-$runtime_version"
           runtime_error="$RUNNER_TEMP/runtime-inspect-error"
           inspect_digest() {
@@ -177,7 +181,7 @@ jobs:
 
   deploy:
     if: vars.DEPLOY_HOST != ''
-    needs: publish
+    needs: [publish, team]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -186,6 +190,10 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: team-image
+          path: ${{ runner.temp }}/team
       - name: Deploy over SSH
         env:
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
@@ -213,8 +221,13 @@ jobs:
           target="$DEPLOY_USER@$DEPLOY_HOST"
           release="resume-review/releases/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           ssh "${ssh_options[@]}" "$target" "mkdir -p '$release'"
-          scp "${ssh_options[@]}" compose.yaml compose.deploy.yaml scripts/deploy.sh scripts/version-storage*.sql "$target:$release/"
+          scp "${ssh_options[@]}" compose.yaml compose.deploy.yaml scripts/deploy.sh scripts/install-team.sh scripts/launch-team.sh scripts/teams.sql "$target:$release/"
 
+          team_hash=$(git ls-files -s -- cmd/sandbox sandbox | sha256sum | cut -d ' ' -f 1)
+          team_image="resume-team:$team_hash"
+          if ! ssh "${ssh_options[@]}" "$target" "docker image inspect '$team_image' >/dev/null 2>&1"; then
+            ssh "${ssh_options[@]}" "$target" "docker load && docker tag resume-team:local '$team_image'" < "$RUNNER_TEMP/team/team-image.tar.gz"
+          fi
           remote_pull='
             set -e
             auth_dir=$(mktemp -d)
@@ -248,5 +261,5 @@ jobs:
           printf -v command 'bash -c %q _ %q %q' "$remote_pull" "$username" "$IMAGE_REF"
           printf '%s\n' "$password" | ssh "${ssh_options[@]}" "$target" "$command"
           echo "Deploying $GITHUB_SHA as $IMAGE_REF"
-          printf -v command 'bash %q %q' "$release/deploy.sh" "$IMAGE_REF"
+          printf -v command 'bash %q %q %q' "$release/deploy.sh" "$IMAGE_REF" "$team_image"
           ssh "${ssh_options[@]}" "$target" "$command"

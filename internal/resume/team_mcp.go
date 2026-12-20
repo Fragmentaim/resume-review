@@ -101,7 +101,7 @@ func (s *Team) mcp(w http.ResponseWriter, r *http.Request) {
 			reply["error"] = object{"code": -32602, "message": "该成员没有此工具权限"}
 			break
 		}
-		data, err := s.invoke(r.Context(), role, name, req.Params.Arguments)
+		data, err := s.toolCall(r.Context(), role, name, req.Params.Arguments)
 		if err == nil {
 			switch name {
 			case "write_draft", "submit_draft", "render_draft", "add_annotation", "show_job_match":
@@ -171,7 +171,13 @@ func (s *Team) invoke(ctx context.Context, role, name string, raw json.RawMessag
 		if err := decode(raw, &a); err != nil {
 			return nil, err
 		}
-		pages := s.version.Pages
+		pages, err := s.pages(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if len(pages) == 0 {
+			return nil, problem("该版本还没有可用页图")
+		}
 		if a.Page != nil {
 			if *a.Page < 1 || *a.Page > len(pages) {
 				return nil, problem("页码超出范围")

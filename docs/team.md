@@ -1,6 +1,6 @@
-# 简评团队试运行
+# 简评团队运行环境
 
-默认的 Compose 部署仍使用 Eino。以下流程只给一个已授权的简历版本开放团队面板，适合独立测试实例。选中其他版本不会改变这个工作组的目标。切换前先验证本机内存、真实模型、业务工具和历史恢复。不要把同一份会话目录绑定给另一份简历。
+每个版本独立保存 CCCC 群组和成员会话。登录用户只能向自己拥有的版本发送消息。
 
 ## 本地构建
 
@@ -24,17 +24,19 @@ bash sandbox/test/check.sh
 
 测试使用合成模型响应和测试 MCP，实际运行 CCCC、Claude Code 及两个独立的成员会话。它检查四人待命、顾问向设计师派发、工具可见范围、停止与重启恢复。业务 MCP 的权限、版本归属及确认保存由 Go 集成测试覆盖。设置 TEST_DATABASE_URL 和 CHROME_PATH 后运行 `go test -race ./internal/resume ./cmd/sandbox`。
 
-## 绑定简历
+## 单机安装
 
-1. 在独立的简评实例上传合成简历，等待 OCR 结束。从 GET /api/documents 返回的 currentVersionId 取得版本 UUID。
-2. 在 Go 进程环境设置 TEAM_VERSION_ID、TEAM_BRIDGE_DIR（短的私有绝对路径）和 MODEL_API_KEY。默认使用 https://api.deepseek.com/anthropic，可设置 TEAM_MODEL_URL 选择授权的 Anthropic 兼容网关。即便选择 fixture，显式启用团队后也会调用真实模型。测试实例不要使用真实简历。重启 Go 进程。仅此模式创建 annotations 和 job_matches。
-3. 在同一 Linux 主机上使用同一非 root 用户，给启动脚本设置相同的 TEAM_VERSION_ID、TEAM_BRIDGE_DIR，并指定独立的 TEAM_STATE_DIR。可选 MODEL_NAME，默认 deepseek-flash。运行 `bash sandbox/run.sh`。脚本按版本创建隔离容器，停止后保留会话目录。用 `docker stop "sandbox-$TEAM_VERSION_ID"` 停止。取消 TEAM_VERSION_ID 后重启 Go 服务即可退出试运行。
-4. 登录该版本所属账号并打开版本。预览旁可以选择成员、发消息、查看工具执行、处理批注和确认候选稿。选择其他版本仍能使用原有评审。候选稿须由审查员渲染并提交，用户采纳后才能单独保存。新版本沿用已有 OCR 投递链路。
+在 Linux amd64 上验证沙箱后执行以下命令。生产环境由发布脚本执行。应用容器的 resume 用户 UID 和 GID 均为 997。
 
-## 运行边界
+```sh
+docker tag resume-team:local resume-team:live
+sudo bash scripts/install-team.sh
+```
 
-- 应用持有数据库、文件和模型凭据。容器只挂对应版本的通信目录和会话目录，不挂 Docker Socket、应用目录或简历数据卷。容器没有外网，Claude 的回环代理通过 team.sock 访问有限的业务 MCP 和模型接口。control.sock 提供发言、组停止、成员、消息及执行记录。两个 socket 均位于同一用户的私有目录。
-- CCCC 负责启动成员和维护团队账本。补丁固定工具集合并使用 dontAsk。角色共享容器的操作系统身份，角色权限由固定 MCP 路由和服务端检查实施。禁止开放通用文件、命令、任意 HTTP、插件与成员管理能力。工作区隔离与容器内进程隔离的能力不同。
-- 已完成的 Claude 消息块从 JSONL 增量读取，按成员和调用 ID 合并工具结果。前端只接收公开文本、工具名和状态。最近 200 条消息和 200 个执行片段通过 SSE 快照更新。原始工具内容、图片和隐藏推理不进入执行面板。停止调用 CCCC group_stop，保留历史，未实现强制取消所有既有待投递消息。
-- 候选稿和当前稿位于来源版本的 draft 目录。每份用一个原子替换的 JSON 文件保存 HTML、CSS、修订标识、渲染引用和提交状态。预览显示 Chromium 生成的 PNG。未启用任意脚本执行。每个版本只运行一个 Go 实例，草稿并发检查在该进程内完成。
-- 试运行未接管生产工作流、旧历史、SLS 逐次模型观测、自动创建工作区和容器回收。现有 Eino 所用表和入口继续保留。正式切换前需要对目标机器单独完成端到端容量与隔离验收。
+宿主机只向应用挂载 /var/lib/jianping/bridge。系统服务从 launch.sock 接收版本 UUID，检查对应的 team.sock 后按需创建容器。沙箱没有外部网络、Docker socket、宿主机根目录或真实模型密钥。它只挂载本版本的通信目录和 /var/lib/jianping/teams 下的独立状态目录。上传的文件由 Go 按 MCP 请求读取。
+
+所有团队共享 jianping.slice 的内存上限。单个容器最多使用 2400 MiB 内存，内存加交换空间最多 4 GiB。宿主机需自行配置交换空间。容器停止后保留状态目录。手动运维时用 docker ps --filter label=app=jianping-team 查看团队实例。
+
+## 成员权限
+
+四个角色都能调用 view_resume、get_ocr_blocks 和 list_annotations。编辑师与设计师能标注、写候选稿。只有编辑师能提交岗位卡片。只有审查员能提交候选稿。审查员没有修改权限，顾问通过 CCCC 传达需求。用户直接指定成员时，消息只发给该成员。

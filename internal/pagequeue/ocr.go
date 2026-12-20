@@ -1,11 +1,14 @@
-package workflow
+package pagequeue
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"sync"
 	"time"
+
+	amqp "github.com/rabbitmq/amqp091-go"
+	"gorm.io/gorm"
 
 	"github.com/Fragmentaim/resume-review/internal/ocr"
 	"github.com/Fragmentaim/resume-review/internal/postgres"
@@ -20,12 +23,24 @@ type PageParser interface {
 	Wait(ctx context.Context, jobID string, page int) (ocr.Result, error)
 }
 
-type failedPage int
-
-func (p failedPage) Error() string {
-	return fmt.Sprintf("第 %d 页解析失败，请重试解析后重新发起评审。", p)
+type Service struct {
+	db         *gorm.DB
+	renderer   *render.Service
+	parser     PageParser
+	events     listeners
+	conn       *amqp.Connection
+	publish    func(context.Context, string, []byte) error
+	workers    sync.WaitGroup
+	cancelWork context.CancelFunc
 }
-func (p failedPage) PublicMessage() string { return p.Error() }
+
+func New(db *gorm.DB, renderer *render.Service, parser PageParser) *Service {
+	return &Service{db: db, renderer: renderer, parser: parser, events: newListeners()}
+}
+
+func (s *Service) recoverTasks(ctx context.Context) error {
+	return s.db.WithContext(ctx).Model(&postgres.ResumePage{}).Where("ocr_status = 'processing'").Update("ocr_status", "queued").Error
+}
 
 type pageTask struct {
 	postgres.ResumePage
@@ -60,7 +75,7 @@ func (s *Service) enqueue(ctx context.Context, id string, numbers []int) error {
 	}
 	if failed != nil {
 		s.events.notify(id)
-		return errors.Join(failed, s.dispatch(ctx, id))
+		return failed
 	}
 	return nil
 }
@@ -109,7 +124,7 @@ func (s *Service) handlePage(ctx context.Context, body []byte) error {
 		}
 	}
 	s.events.notify(page.VersionID)
-	return errors.Join(err, s.dispatch(ctx, page.VersionID))
+	return err
 }
 
 func (s *Service) parsePage(ctx context.Context, page *postgres.ResumePage, key string, photo bool) error {

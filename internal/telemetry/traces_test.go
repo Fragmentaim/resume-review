@@ -2,23 +2,24 @@ package telemetry
 
 import "testing"
 
-func TestAssembleOutOfOrder(t *testing.T) {
+func TestAssembleTeamCalls(t *testing.T) {
 	rows := []map[string]string{
-		{"traceId": "t", "spanId": "m", "spanName": "llm.chat", "parentSpanId": "a", "attributes": `{"llm.tokens.input":"25","llm.ttft":"0.05","model":"demo"}`, "startTime": "1100000000", "duration": "250000000"},
-		{"traceId": "t", "spanId": "a", "spanName": "agent.layout"},
-		{"traceId": "t", "spanId": "r", "spanName": "workflow.review", "attributes": `{"run.id":"run","kind":"review","workflow.wait_seconds":"0.1"}`, "startTime": "1000000000", "duration": "500000000", "statusCode": "2"},
-		{"traceId": "other", "spanName": "tool.read_file"},
+		{"traceId": "t", "spanId": "m", "spanName": "llm.chat", "attributes": `{"agent":"designer","run.id":"run","llm.tokens.input":"25","llm.ttft":"0.05","model":"demo"}`, "startTime": "1100000000", "duration": "250000000"},
+		{"traceId": "t2", "spanId": "n", "spanName": "tool.view_resume", "attributes": `{"agent":"editor","run.id":"other"}`, "startTime": "1200000000", "duration": "50000000", "statusCode": "2"},
+		{"spanName": "document.render"},
 	}
-	runs, err := assemble(rows)
-	if err != nil || len(runs) != 1 {
-		t.Fatal(runs, err)
+	calls, err := assemble(rows)
+	if err != nil || len(calls) != 2 {
+		t.Fatal(calls, err)
 	}
-	run := runs[0]
-	if run.Start != 900 || run.Duration != 600 || !run.Failed || len(run.Entries) != 1 {
-		t.Fatal(run)
-	}
-	e := run.Entries[0]
-	if e.Role != "layout" || e.Input != 25 || e.TTFT != 50 || e.Duration != 250 {
-		t.Fatal(e)
+	for _, r := range calls {
+		e := r.Entries[0]
+		if r.Kind == "model" {
+			if r.Start != 1100 || r.Duration != 250 || e.Role != "designer" || e.Input != 25 || e.TTFT != 50 {
+				t.Fatal(r)
+			}
+		} else if e.Name != "view_resume" || !r.Failed || e.Role != "editor" {
+			t.Fatal(r)
+		}
 	}
 }

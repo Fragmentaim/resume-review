@@ -18,7 +18,7 @@ import (
 )
 
 func TestTeamPermissions(t *testing.T) {
-	team := Team{changed: make(chan struct{}), version: postgres.ResumeVersion{ID: uuid.NewString(), Pages: []postgres.ResumePage{{PageNo: 1, OCRStatus: "failed"}}}}
+	team := Team{config: &teamRegistry{}, changed: make(chan struct{}), version: postgres.ResumeVersion{ID: uuid.NewString(), Pages: []postgres.ResumePage{{PageNo: 1, OCRStatus: "failed"}}}}
 	for _, tc := range []struct{ role, tool, params, expected string }{
 		{"advisor", "write_draft", "{}", "没有此工具权限"},
 		{"reviewer", "write_draft", "{}", "没有此工具权限"},
@@ -27,9 +27,7 @@ func TestTeamPermissions(t *testing.T) {
 		{"designer", "show_job_match", "{}", "没有此工具权限"},
 		{"advisor", "add_annotation", "{}", "没有此工具权限"},
 		{"editor", "get_ocr_blocks", `{"version_id":"foreign"}`, "按工具定义"},
-		{"editor", "get_ocr_blocks", `{"page_no":2}`, "页码超出范围"},
-		{"editor", "get_ocr_blocks", "{}", "failed"},
-		{"editor", "add_annotation", `{"block_ids":["P1-B98"],"problem":"未定位"}`, "段落编号无效"},
+
 		{"editor", "show_job_match", `{"job_title":"Go","requirements":[{"requirement":"Go","reason":"缺少证据"}]}`, "是否满足"},
 	} {
 		t.Run(tc.role+"_"+tc.tool, func(t *testing.T) {
@@ -80,11 +78,22 @@ func TestVersionBinding(t *testing.T) {
 	dir, err := os.MkdirTemp("/tmp", "jp-")
 	check(err)
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	check(docs.StartTeam(ctx, store, v1.ID, dir, "https://example.test", "local"))
-	team := docs.Team
+	t.Setenv("TEAM_BRIDGE_DIR", dir)
+	t.Setenv("MODEL_API_KEY", "local")
+	check(docs.ConfigureTeams(ctx, store, nil))
+	team := docs.TeamFor(v1)
+	if _, err := team.annotate(ctx, "editor", []string{"P1-B98"}, "未定位"); !IsInvalid(err) {
+		t.Fatal(err)
+	}
+	if _, err := team.invoke(ctx, "editor", "get_ocr_blocks", json.RawMessage(`{"page_no":2}`)); !IsInvalid(err) {
+		t.Fatal(err)
+	}
+	if _, err := team.Snapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
 	v2, err := docs.AddVersion(ctx, v1, asset())
 	check(err)
-	if team.Bound(v2.ID) {
+	if team == docs.TeamFor(v2) || team != docs.TeamFor(v1) {
 		t.Fatal("session followed a version switch")
 	}
 	_, err = team.annotate(ctx, "editor", []string{"P1-B01"}, "表达不清")
@@ -103,7 +112,7 @@ func TestVersionBinding(t *testing.T) {
 	}
 	check(docs.SelectVersion(ctx, v2))
 	check(db.Transaction(func(tx *gorm.DB) error {
-		_, err := AppendVersion(tx, v1, asset(), "ai")
+		_, err := appendVersion(tx, v1, asset(), "ai")
 		return err
 	}))
 	latest, err := docs.Document(ctx, owner.ID, doc.ID)

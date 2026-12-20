@@ -39,6 +39,7 @@ grep -q 'MCP /mcp/designer tools/call' "$root/provider.log"
 if grep -Eq 'UNEXPECTED TOOL|MCP /mcp/(editor|reviewer)' "$root/provider.log"; then exit 1; fi
 control members | jq -e 'all(.[];.enabled and (.id=="advisor" or .id=="designer" or (.running|not)))'
 docker stats --no-stream "$name"
+jq -e 'any(.messages[];.by=="advisor" and .data.to==["designer"])' "$root/bridge/history.json"
 control stop -X POST
 docker restart --timeout 25 "$name"
 ready

@@ -2,18 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, Check, CircleDashed, Square } from 'lucide-react'
 import { api, errorText, json } from './api'
 import { ErrorNote } from './ui'
-import type { Finding, FindingLocation, Version } from './types'
+import { roleLabel as people, type Role as Member, type Location, type Version } from './types'
+import { bounds, type Annotation } from './annotations'
 import './team.css'
 
-const people = {advisor: '简历顾问', editor: '编辑师', designer: '设计师', reviewer: '审查员'}
-type Member = keyof typeof people
 type Chat = {id: string; by: Member | 'user'; data: {text: string; to: string[] | null; message_mode: string}}
 type Mark = {id: string; agentId: 'editor' | 'designer'; problem: string; blockIds: string[]; ignored: boolean}
 type Match = {id: string; jobTitle: string; requirements: {requirement: string; matched: boolean; reason: string}[]}
 type Part = {actor: Member; text?: string; tool?: string; call?: string; status?: 'running' | 'done' | 'failed'}
 type State = {
   activity: Part[]
-  messages: Chat[]; annotations: Mark[]; locations: Record<string, FindingLocation>; jobs: Match[]
+  messages: Chat[]; annotations: Mark[]; locations: Record<string, Location>; jobs: Match[]
   revision: string; pages: number; submitted: boolean; accepted: boolean
 }
 
@@ -32,12 +31,18 @@ export function useTeam(id?: string) {
     return () => stream.close()
   }, [id])
   const state = snapshot?.id === id ? snapshot?.state : undefined
-  const findings: Finding[] = state ? (state.annotations ?? []).filter(mark => !mark.ignored).map(mark => ({
-    id: mark.id,
-    agent: mark.agentId === 'editor' ? 'content' : 'layout',
-    payload: {problem: mark.problem, locations: mark.blockIds.map(id => state.locations[id])},
-  })) : []
-  return {state, offline, findings}
+  const annotations: Annotation[] = []
+  for (const mark of state?.annotations ?? []) {
+    if (mark.ignored) continue
+    mark.blockIds.forEach((block, i) => {
+      const place = state?.locations[block]
+      if (place) annotations.push({
+        ...place, id: mark.id + '-l' + i, annotationId: mark.id, box: bounds(place.quad),
+        style: mark.agentId, text: mark.problem, locationCount: mark.blockIds.length,
+      })
+    })
+  }
+  return {state, offline, annotations}
 }
 
 function visible(message: Chat, member: Member) {
@@ -57,11 +62,17 @@ export function TeamPanel({id, state, offline, selected, locate, saved}: Props) 
   const [reply, setReply] = useState('')
   const [fault, setFault] = useState('')
   const [busy, setBusy] = useState(false)
+  const feed = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const route = '/versions/' + id + '/team/'
   const messages = state?.messages?.filter(m => visible(m, member)) ?? []
-  const activity = state?.activity.filter(item => item.actor === member) ?? []
+  const activity = state?.activity?.filter(item => item.actor === member) ?? []
   const marks = state?.annotations?.filter(m => member === 'advisor' || member === m.agentId) ?? []
+
+  useEffect(() => {
+    const pane = feed.current
+    if (pane && messages.length) pane.scrollTop = pane.scrollHeight
+  }, [member, messages.length])
 
   function compose(role: Member, value: string, question = '') {
     setMember(role)
@@ -81,7 +92,7 @@ export function TeamPanel({id, state, offline, selected, locate, saved}: Props) 
     finally { setBusy(false) }
   }
 
-  return <section id="review-controls" className="panel team-panel" aria-label="简评团队">
+  return <section id="team-controls" className="panel team-panel" aria-label="简评团队">
     <header>
       <div role="group" aria-label="选择对话成员">
         {(Object.keys(people) as Member[]).map(role =>
@@ -89,8 +100,12 @@ export function TeamPanel({id, state, offline, selected, locate, saved}: Props) 
       </div>
       <button className="icon-btn" aria-label="停止整个团队" title="停止整个团队" disabled={busy} onClick={() => void action('stop')}><Square size={14}/></button>
     </header>
-    <div className="team-feed">
+    <div className="team-feed" ref={feed}>
       {!messages.length && <p className="team-hint">{member === 'advisor' ? '想先聊聊哪段经历？' : '直接向' + people[member] + '提问'}</p>}
+      {!messages.length && member === 'advisor' && <div className="team-suggestions">
+        {['帮我评审这份简历，标出原文问题', '帮我优化这份简历，保留原排版'].map(prompt =>
+          <button type="button" key={prompt} onClick={() => compose(member, prompt)}>{prompt}</button>)}
+      </div>}
       {messages.map(({id, by, data}) => <article key={id} className={by === 'user' ? 'mine' : ''}>
         {by !== 'user' && <small>{people[by]}</small>}
         <p>{data.text}</p>
@@ -107,7 +122,7 @@ export function TeamPanel({id, state, offline, selected, locate, saved}: Props) 
         <small>{people[mark.agentId]} · {mark.ignored ? '已忽略' : '原文批注'}</small>
         <p>{mark.problem}</p>
         {!mark.ignored && <>
-          <button onClick={() => locate(mark.id + '-l0')}>定位</button>
+          {mark.blockIds.length > 0 && <button onClick={() => locate(mark.id + '-l0')}>定位</button>}
           <button onClick={() => compose(mark.agentId, '想讨论这条批注：' + mark.problem)}>讨论</button>
           <button onClick={() => compose('advisor', '请帮我修改这个问题：' + mark.problem)}>让 AI 修改</button>
         </>}
@@ -135,8 +150,8 @@ export function TeamPanel({id, state, offline, selected, locate, saved}: Props) 
     {fault && <ErrorNote message={fault}/>}
     {reply && <button className="btn btn-quiet" onClick={() => setReply('')}>正在回答{people[member]} · 取消关联</button>}
     <form onSubmit={event => {event.preventDefault(); void action('send', {role: member, text, reply})}}>
-      <textarea ref={input} aria-label="发送消息" rows={2} maxLength={12000} placeholder={'发给' + people[member]} value={text} onChange={event => setText(event.target.value)} />
-      <button className="icon-btn" aria-label="发送" disabled={!text.trim() || busy || offline}><ArrowUp size={19}/></button>
+      <textarea disabled={busy} ref={input} aria-label="发送消息" rows={2} maxLength={12000} placeholder={'发给' + people[member]} value={text} onChange={event => setText(event.target.value)} />
+      <button className="icon-btn" aria-label="发送" disabled={!text.trim() || busy || offline || !state}><ArrowUp size={19}/></button>
     </form>
   </section>
 }

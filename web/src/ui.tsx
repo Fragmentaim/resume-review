@@ -1,9 +1,6 @@
-import { AlertCircle, Check, ChevronLeft, ChevronRight, FileCheck2, FileText, LoaderCircle } from 'lucide-react'
+import { AlertCircle, ChevronLeft, ChevronRight, FileCheck2, FileText, LoaderCircle } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import type { Status } from './types'
-import { statusLabel } from './types'
-
 export function Brand() {
   return <Link className="brand" to="/" aria-label="简评首页">
     <span className="brand-mark"><FileCheck2 size={22} strokeWidth={1.8} /></span><span>简评</span>
@@ -19,9 +16,6 @@ export function Blank({title, children, action}: {title: string; children?: Reac
   return <div className="blank"><span className="blank-icon"><FileText size={22} strokeWidth={1.5} /></span>
     <h3>{title}</h3>{children && <p>{children}</p>}{action}
   </div>
-}
-export function StatusChip({status}: {status: Status}) {
-  return <span className={'chip status-' + status}>{status === 'succeeded' && <Check size={12} />}{statusLabel[status]}</span>
 }
 export function Pagination({page, total, turn}: {page: number; total: number; turn: (page: number) => void}) {
   const pages = Math.max(1, Math.ceil(total / 20))

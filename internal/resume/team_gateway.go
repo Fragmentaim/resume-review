@@ -1,37 +1,33 @@
 package resume
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httputil"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/Fragmentaim/resume-review/internal/postgres"
 	"github.com/google/uuid"
 )
 
-func (s *Team) start(ctx context.Context, dir, modelBase, key string) error {
-	base, err := url.Parse(modelBase)
-	if err != nil || base.Scheme != "https" || base.Host == "" || key == "" {
-		return errors.New("需要配置团队模型服务 HTTPS 地址与凭据")
-	}
-	dir = filepath.Join(dir, s.version.ID)
-	if err = os.MkdirAll(dir, 0700); err != nil {
+func (s *Team) listen() error {
+	dir := s.dir
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
 	socket := filepath.Join(dir, "team.sock")
-	if err = os.Remove(socket); err != nil && !os.IsNotExist(err) {
+	if err := os.Remove(socket); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	listener, err := net.Listen("unix", socket)
@@ -41,19 +37,19 @@ func (s *Team) start(ctx context.Context, dir, modelBase, key string) error {
 	s.control = http.Client{Timeout: 65 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(dir, "control.sock"))
 	}}}
-	s.changed = make(chan struct{})
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /mcp/{role}", s.mcp)
 	mux.HandleFunc("POST /changed", func(w http.ResponseWriter, r *http.Request) { s.notify(); w.WriteHeader(204) })
 	proxy := &httputil.ReverseProxy{Rewrite: func(p *httputil.ProxyRequest) {
-		p.SetURL(base)
-		p.Out.Host = base.Host
-		p.Out.Header = http.Header{"Content-Type": {"application/json"}, "Anthropic-Version": {"2023-06-01"}, "Authorization": {"Bearer " + key}}
+		p.Out.URL.Path = strings.TrimPrefix(p.In.URL.Path, "/model/"+p.In.PathValue("role"))
+		p.Out.URL.RawPath = ""
+		p.SetURL(s.config.base)
+		p.Out.Header = http.Header{"Content-Type": {"application/json"}, "Anthropic-Version": {"2023-06-01"}, "Authorization": {"Bearer " + s.config.key}}
 	}}
-	mux.Handle("POST /v1/messages", proxy)
-	mux.Handle("POST /v1/messages/count_tokens", proxy)
+	mux.Handle("POST /model/{role}/v1/messages", s.observeModel(proxy))
+	mux.Handle("POST /model/{role}/v1/messages/count_tokens", proxy)
 	server := http.Server{Handler: mux, ReadHeaderTimeout: 8 * time.Second}
-	context.AfterFunc(ctx, func() {
+	context.AfterFunc(s.config.lifetime, func() {
 		if err := server.Close(); err != nil {
 			slog.Error("关闭团队网关", "error", err)
 		}
@@ -66,7 +62,35 @@ func (s *Team) start(ctx context.Context, dir, modelBase, key string) error {
 	return nil
 }
 
-func (s *Team) Bound(id string) bool { return s != nil && id == s.version.ID }
+func (s *Team) wake(ctx context.Context) error {
+	s.launch.Lock()
+	defer s.launch.Unlock()
+	if !s.listening {
+		if err := s.listen(); err != nil {
+			return err
+		}
+		s.listening = true
+	}
+	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(s.config.root, "launch.sock"))
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if err = conn.SetDeadline(time.Now().Add(45 * time.Second)); err != nil {
+		return err
+	}
+	if _, err = fmt.Fprintln(conn, s.version.ID); err != nil {
+		return err
+	}
+	reply, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil {
+		return err
+	}
+	if reply != "ready\n" {
+		return errors.New("团队沙箱未能启动")
+	}
+	return nil
+}
 
 func (s *Team) notify() {
 	s.eventMu.Lock()
@@ -81,30 +105,24 @@ func (s *Team) Changes() <-chan struct{} {
 	return s.changed
 }
 
-func (s *Team) command(ctx context.Context, path string, payload any) (json.RawMessage, error) {
-	var body io.Reader
-	method := "GET"
-	if payload != nil {
-		method = "POST"
-		data, err := json.Marshal(payload)
-		if err != nil {
-			return nil, err
-		}
-		body = bytes.NewReader(data)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://sandbox/"+path, body)
+func (s *Team) command(ctx context.Context, action string, payload any) error {
+	data, err := json.Marshal(payload)
 	if err != nil {
-		return nil, err
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://sandbox/"+action, bytes.NewReader(data))
+	if err != nil {
+		return err
 	}
 	resp, err := s.control.Do(req)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("CCCC %s: %s", path, resp.Status)
+		return fmt.Errorf("CCCC %s: %s", action, resp.Status)
 	}
-	return io.ReadAll(resp.Body)
+	return nil
 }
 
 type Message struct{ Role, Text, Reply string }
@@ -113,21 +131,37 @@ func (s *Team) Send(ctx context.Context, m Message) error {
 	if !slices.Contains(all, m.Role) || strings.TrimSpace(m.Text) == "" {
 		return problem("请选择成员并输入消息")
 	}
-	_, err := s.command(ctx, "send", object{"id": uuid.NewString(), "role": m.Role, "text": m.Text, "reply": m.Reply})
-	return err
+	if err := s.wake(ctx); err != nil {
+		return err
+	}
+	return s.command(ctx, "send", object{"id": uuid.NewString(), "role": m.Role, "text": m.Text, "reply": m.Reply})
 }
 
 func (s *Team) Stop(ctx context.Context) error {
-	_, err := s.command(ctx, "stop", object{})
+	s.launch.Lock()
+	defer s.launch.Unlock()
+	if !s.listening {
+		return nil
+	}
+	err := s.command(ctx, "stop", object{})
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	return err
 }
 
 func (s *Team) Snapshot(ctx context.Context) (object, error) {
-	messages, err := s.command(ctx, "messages", nil)
-	if err != nil {
+	history := struct{ Messages, Activity json.RawMessage }{json.RawMessage("[]"), json.RawMessage("[]")}
+	file, err := os.OpenInRoot(s.dir, "history.json")
+	if err == nil {
+		defer file.Close()
+		if err = json.NewDecoder(file).Decode(&history); err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	activity, err := s.command(ctx, "activity", nil)
+	pages, err := s.pages(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -146,15 +180,15 @@ func (s *Team) Snapshot(ctx context.Context) (object, error) {
 		return nil, err
 	}
 	return object{
-		"messages": messages, "activity": activity,
-		"annotations": marks, "jobs": jobs, "locations": s.locations(),
+		"messages": history.Messages, "activity": history.Activity,
+		"annotations": marks, "jobs": jobs, "locations": locations(pages),
 		"revision": d.Revision, "submitted": d.Submitted, "pages": len(d.Preview.Pages), "accepted": d.accepted,
 	}, nil
 }
 
-func (s *Team) locations() object {
+func locations(pages []postgres.ResumePage) object {
 	locations := object{}
-	for _, p := range s.version.Pages {
+	for _, p := range pages {
 		for _, b := range p.OCRBlocks {
 			locations[b.ID] = object{"blockId": b.ID, "pageNo": p.PageNo, "quad": b.Quad}
 		}

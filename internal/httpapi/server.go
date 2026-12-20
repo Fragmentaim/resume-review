@@ -13,28 +13,27 @@ import (
 	"strings"
 
 	"github.com/Fragmentaim/resume-review/internal/account"
+	"github.com/Fragmentaim/resume-review/internal/pagequeue"
 	"github.com/Fragmentaim/resume-review/internal/postgres"
 	"github.com/Fragmentaim/resume-review/internal/render"
 	"github.com/Fragmentaim/resume-review/internal/resume"
-
 	"github.com/Fragmentaim/resume-review/internal/telemetry"
-	"github.com/Fragmentaim/resume-review/internal/workflow"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
 type Server struct {
-	accounts  *account.Service
-	resumes   *resume.Service
-	workflows *workflow.Service
-	renderer  *render.Service
-	archive   *telemetry.Archive
-	secure    bool
-	uploads   chan struct{}
+	accounts   *account.Service
+	resumes    *resume.Service
+	pagesQueue *pagequeue.Service
+	renderer   *render.Service
+	archive    *telemetry.Archive
+	secure     bool
+	uploads    chan struct{}
 }
 
-func New(accounts *account.Service, resumes *resume.Service, workflows *workflow.Service, renderer *render.Service, archive *telemetry.Archive, secure bool, webDir string) http.Handler {
-	server := &Server{accounts: accounts, resumes: resumes, workflows: workflows, renderer: renderer, archive: archive, secure: secure, uploads: make(chan struct{}, 3)}
+func New(accounts *account.Service, resumes *resume.Service, pagesQueue *pagequeue.Service, renderer *render.Service, archive *telemetry.Archive, secure bool, webDir string) http.Handler {
+	server := &Server{accounts: accounts, resumes: resumes, pagesQueue: pagesQueue, renderer: renderer, archive: archive, secure: secure, uploads: make(chan struct{}, 3)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/auth/code", server.sendEmailCode)
 	mux.HandleFunc("POST /api/auth/login", server.login)
@@ -52,10 +51,6 @@ func New(accounts *account.Service, resumes *resume.Service, workflows *workflow
 	mux.HandleFunc("PUT /api/versions/{id}/selection", server.withVersion(server.selectVersion))
 	mux.HandleFunc("PATCH /api/versions/{id}", server.withVersion(server.renameVersion))
 	mux.HandleFunc("GET /api/versions/{id}/file", server.withVersion(server.file))
-	mux.HandleFunc("POST /api/reviews/run", server.auth(false, server.start("review")))
-	mux.HandleFunc("POST /api/drafts/run", server.auth(false, server.start("revise")))
-	mux.HandleFunc("GET /api/runs/{runId}", server.auth(false, server.run))
-	mux.HandleFunc("GET /api/runs/{runId}/events", server.auth(false, server.events))
 	mux.HandleFunc("GET /api/admin/observations", server.auth(true, server.observations))
 	mux.HandleFunc("GET /api/admin/observations/{runId}/{callId}", server.auth(true, server.observations))
 	mux.HandleFunc("GET /api/admin/users", server.auth(true, server.users))

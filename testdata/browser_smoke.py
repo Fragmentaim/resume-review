@@ -1,7 +1,6 @@
-"""Desktop/mobile browser smoke test for a running fixture-mode application."""
+"""Desktop/mobile browser smoke test for a running local application."""
 import argparse
 import os
-import re
 import uuid
 from pathlib import Path
 
@@ -45,31 +44,14 @@ def run(base, chrome, screenshots):
         img = page.get_by_role("img", name="V1 简历第 1 页")
         expect(img).to_be_visible()
         assert img.evaluate("(img) => img.complete && img.naturalWidth > 0")
-        page.get_by_label("岗位 JD 或补充信息").fill("JD：必须具备 Go 开发经验。")
-        page.get_by_role("button", name=re.compile("开始评审|解析完成后自动评审")).click()
-        expect(page.get_by_role("button", name="根据意见生成改版")).to_be_visible(timeout=30000)
-        expect(page.locator(".finding")).to_have_count(3)
-        page.get_by_role("button", name="定位第 1 页", exact=True).first.click()
-        expect(page.locator(".annotation.selected")).to_have_count(1)
-        expect(page.locator(".annotation.selected polygon")).to_have_count(1)
-        page.get_by_role("group", name="意见筛选").get_by_role("button", name="内容审阅", exact=True).click()
-        expect(page.locator(".finding")).to_have_count(1)
-        page.get_by_role("button", name="全部", exact=True).click()
+        expect(page.get_by_role("region", name="简评团队")).to_be_visible()
+        for member in ["编辑师", "设计师", "审查员", "简历顾问"]:
+            page.get_by_role("button", name=member, exact=True).click()
+            expect(page.get_by_placeholder("发给" + member)).to_be_visible()
+        page.get_by_text("帮我评审这份简历，标出原文问题").click()
+        expect(page.get_by_role("button",name="发送",exact=True)).to_be_enabled()
         if screenshots:
-            page.screenshot(path=screenshots / "02-review.png", full_page=True)
-        page.reload()
-        expect(page.locator(".finding")).to_have_count(3)
-        page.get_by_role("button", name=re.compile("执行过程")).click()
-        expect(page.locator(".agent-lane")).to_have_count(3)
-        expect(page.locator(".agent-lane .trace-data")).to_have_count(3)
-        expect(page.get_by_text("本地演示已提交一条示例意见。").first).to_be_visible()
-        page.get_by_role("button", name="播放过程").click()
-        expect(page.get_by_role("button", name="暂停回放")).to_be_visible()
-        page.get_by_role("button", name="暂停回放").click()
-        page.get_by_role("button", name="显示全部记录").click()
-        expect(page.locator(".trace-data").first).to_be_visible()
-        if screenshots:
-            page.screenshot(path=screenshots / "02-replay.png")
+            page.screenshot(path=screenshots / "02-team.png")
         page.get_by_role("button", name="命名").click()
         page.get_by_label("版本名称").fill("投递版")
         page.get_by_role("button", name="保存", exact=True).click()
@@ -78,27 +60,17 @@ def run(base, chrome, screenshots):
         with page.expect_download() as download:
             page.get_by_role("link", name="原件 · sample.pdf").click()
         assert download.value.suggested_filename == "sample.pdf"
-        page.get_by_role("button", name="根据意见生成改版").click()
-        expect(page.get_by_role("region", name="版本对比")).to_be_visible(timeout=45000)
-        expect(page.get_by_role("heading", name="复评对比")).to_be_visible()
-        page.get_by_role("button", name="按原条件复评").click()
-        expect(page.get_by_text("原版 9/10（+1）")).to_have_count(2, timeout=15000)
-        expect(page.locator(".finding")).to_have_count(0)
-        page.get_by_role("button", name="查看评审详情").click()
-        expect(page.locator(".finding")).to_have_count(1)
-        page.get_by_role("button", name="收起评审详情").click()
-        if screenshots:
-            page.screenshot(path=screenshots / "03-compare.png", full_page=True)
-
         page.get_by_role("button", name="上传新版本").click()
         upload()
-        expect(page.get_by_role("img", name="V3 简历第 1 页")).to_be_visible()
+        expect(page.get_by_role("img", name="V2 简历第 1 页")).to_be_visible()
+        page.get_by_role("button", name="对比 V1").click()
+        expect(page.get_by_role("region",name="版本对比")).to_be_visible()
         page.locator(".version-item").first.click()
         expect(page.get_by_role("img", name="V1 简历第 1 页")).to_be_visible()
         page.reload()
         expect(page.get_by_role("img", name="V1 简历第 1 页")).to_be_visible()
         page.get_by_role("link", name="我的简历").first.click()
-        expect(page.get_by_text("3 个版本")).to_be_visible()
+        expect(page.get_by_text("2 个版本")).to_be_visible()
         if screenshots:
             page.screenshot(path=screenshots / "04-library.png")
         page.get_by_role("button", name="上传简历").click()
@@ -112,8 +84,8 @@ def run(base, chrome, screenshots):
         small.goto(doc_url)
         expect(small.get_by_role("heading", name="另一份独立简历")).to_be_visible()
         assert small.evaluate("document.documentElement.scrollWidth === innerWidth")
-        small.get_by_role("link", name="评审", exact=True).click()
-        expect(small.get_by_label("岗位 JD 或补充信息")).to_be_in_viewport()
+        small.get_by_role("link", name="对话", exact=True).click()
+        expect(small.get_by_label("发送消息")).to_be_in_viewport()
         if screenshots:
             small.screenshot(path=screenshots / "05-mobile.png", full_page=True)
         mobile.close()
