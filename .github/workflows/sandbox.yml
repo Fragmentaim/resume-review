@@ -1,7 +1,11 @@
 name: CCCC sandbox
 on:
+  push:
+    branches: [feat/managed-team]
+    paths: ['sandbox/**', 'cmd/sandbox/**', '.github/workflows/sandbox.yml']
   pull_request:
     paths: ['sandbox/**', 'cmd/sandbox/**', 'internal/resume/team_*.go', '.github/workflows/sandbox.yml']
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
@@ -42,3 +46,13 @@ jobs:
           go-version-file: go.mod
       - run: bash sandbox/build.sh cccc/target/debug/cccc
       - run: bash sandbox/test/check.sh
+      - name: Export verified runtime
+        if: github.event_name != 'pull_request'
+        run: docker save resume-team:local | gzip -1 > team-image.tar.gz
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request'
+        with:
+          name: team-image
+          path: team-image.tar.gz
+          compression-level: 0
+          retention-days: 2
