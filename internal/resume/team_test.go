@@ -167,12 +167,31 @@ func exerciseDraft(t *testing.T, team *Team) {
 		t.Fatal("user has not accepted yet")
 	}
 	check(team.Decide(d.Revision, true))
+	manifest, err := os.ReadFile(team.path("current"))
+	check(err)
 	newVersion, err := team.Commit(t.Context(), d.Revision)
 	check(err)
 	if newVersion.ParentVersionID == nil || *newVersion.ParentVersionID != team.version.ID || newVersion.VersionNo != 4 {
 		t.Fatal(newVersion)
 	}
+	// Recreate the committed pointer left by a failed unlink.
+	check(os.WriteFile(team.path("current"), manifest, 0600))
 	if _, err = team.Commit(t.Context(), d.Revision); !IsInvalid(err) {
 		t.Fatal("draft committed twice")
 	}
+	next, err := team.read()
+	check(err)
+	if next.Revision != team.version.ID {
+		t.Fatal("published asset loaded as a draft")
+	}
+	next.HTML = "<p>另一版</p>"
+	_, err = team.write("designer", next)
+	check(err)
+	_, err = team.render(t.Context(), "reviewer")
+	check(err)
+	pending, err := team.submit()
+	check(err)
+	check(team.Decide(pending["revision"].(string), true))
+	_, err = os.Stat(team.store.Path(render.PageKey(newVersion.StorageKey, 1)))
+	check(err)
 }

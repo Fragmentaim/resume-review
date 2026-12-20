@@ -57,6 +57,9 @@ def run(base, live, review_only=False):
     assert requests.get(base + "/api/versions/" + version + "/file").status_code == 401
     assert expect(session.get(base + f"/api/versions/{version}/file?original=1")).content == source.read_bytes()
     stranger = login(base, f"stranger-{suffix}@example.test")
+    assert stranger.put(base + f"/api/versions/{version}/selection").status_code == 404
+    assert stranger.get(base + f"/api/versions/{version}/team/events").status_code == 404
+    assert stranger.post(base + f"/api/versions/{version}/team/commit", json={}).status_code == 404
     assert stranger.get(base + f"/api/versions/{version}/ocr").status_code == 404
     assert stranger.post(base + f"/api/versions/{version}/ocr").status_code == 404
     assert stranger.get(base + "/api/documents/" + doc["id"]).status_code == 404

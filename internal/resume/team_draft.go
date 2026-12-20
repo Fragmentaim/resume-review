@@ -37,8 +37,22 @@ func (s *Team) readDraft(name string) (draft, error) {
 		return draft{}, err
 	}
 	var d draft
-	err = json.Unmarshal(data, &d)
-	return d, err
+	if err = json.Unmarshal(data, &d); err != nil {
+		return draft{}, err
+	}
+	if name == "current" {
+		// A commit can survive a crash or unlink failure. A published asset is never disposable.
+		var published bool
+		if err = s.db.Raw("SELECT EXISTS (SELECT 1 FROM resume_versions WHERE storage_key = ?)", d.Preview.ID).Scan(&published).Error; err != nil {
+			return draft{}, err
+		}
+		if published {
+			return draft{}, os.ErrNotExist
+		}
+		d.accepted = true
+		d.Submitted = false
+	}
+	return d, nil
 }
 
 func (s *Team) load() (draft, error) {
@@ -49,10 +63,6 @@ func (s *Team) load() (draft, error) {
 		}
 		if err != nil {
 			return draft{}, err
-		}
-		if name == "current" {
-			d.Submitted = false
-			d.accepted = true
 		}
 		return d, nil
 	}
@@ -115,7 +125,6 @@ func (s *Team) write(role string, edit change) (object, error) {
 		return nil, problem("缺少草稿内容")
 	}
 	old := d.Preview
-
 	d.Preview = render.Asset{}
 	d.Revision = uuid.NewString()
 	if err = s.persist(d); err != nil {
@@ -180,6 +189,9 @@ func structure(markup string) string {
 		}
 		if kind != html.TextToken || raw {
 			out.Write(z.Raw())
+		}
+		if kind == html.EndTagToken {
+			raw = false
 		}
 		if kind == html.StartTagToken {
 			name, _ := z.TagName()

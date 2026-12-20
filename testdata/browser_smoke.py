@@ -93,6 +93,10 @@ def run(base, chrome, screenshots):
         page.get_by_role("button", name="上传新版本").click()
         upload()
         expect(page.get_by_role("img", name="V3 简历第 1 页")).to_be_visible()
+        page.locator(".version-item").first.click()
+        expect(page.get_by_role("img", name="V1 简历第 1 页")).to_be_visible()
+        page.reload()
+        expect(page.get_by_role("img", name="V1 简历第 1 页")).to_be_visible()
         page.get_by_role("link", name="我的简历").first.click()
         expect(page.get_by_text("3 个版本")).to_be_visible()
         if screenshots:

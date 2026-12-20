@@ -76,6 +76,10 @@ func (s *Server) start(kind string) userHandler {
 			replyError(w, 404, "not_found", "找不到该简历版本")
 			return
 		}
+		if s.resumes.Team.Bound(version.ID) {
+			replyError(w, 409, "team_version", "该版本已交给简评团队，请从对话发起任务")
+			return
+		}
 		err = s.workflows.Submit(r.Context(), request, documentID)
 		if errors.Is(err, workflow.ErrConflict) {
 			replyError(w, 409, "run_conflict", err.Error())
