@@ -58,7 +58,7 @@ Application 显式组装对象。Sandbox 负责容器内的控制接口，Cccc �
 
 ## 升级与运行
 
-生产环境使用 [release.yml](../.github/workflows/release.yml)。Java、前端和 CCCC 沙箱分别构建验证。应用镜像按摘要拉取，沙箱按对应源文件的 Git 索引摘要复用。部署脚本安装 systemd 启动器，更新应用并检查首页。升级时运行中的团队会停止，会话目录保留。
+生产环境使用 [release.yml](../.github/workflows/release.yml)。Java、前端和 CCCC 沙箱分别构建验证。GitHub Actions 将经过测试的 JAR、运行时和静态文件经 SSH 送到 ECS。ECS 复用 ACR 中按摘要固定的文档处理基础层，经内网推送新镜像，再按摘要部署。沙箱按对应源文件的 Git 索引摘要复用。部署脚本安装 systemd 启动器，更新应用并检查首页。升级时运行中的团队会停止，会话目录保留。
 
 从旧任务表迁移前备份数据库、文件卷和配置，等待未完成任务结束。部署脚本停止旧服务并执行 teams.sql。验证批注、岗位卡片和新入口后，管理员在 PostgreSQL 执行 retire-runs.sql，并仅在旧队列空闲且无消息时删除 resume.runs。旧运行日志、评分与回放仅保留于备份。删除旧表后如需恢复旧系统，应使用匹配的备份。
 
