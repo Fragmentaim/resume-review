@@ -1,7 +1,7 @@
 @startuml
 actor 用户
 participant React
-participant "Go HTTP" as API
+participant "Java HTTP" as API
 database PostgreSQL as DB
 queue RabbitMQ as MQ
 participant "OCR Worker" as OCR

@@ -30,8 +30,9 @@ export SSL_CERT_FILE="$MAIL_ROOT/inbox.crt" COOKIE_SECURE=false
 export CHROME_PATH=/usr/bin/google-chrome
 npm --prefix web ci
 npm --prefix web run build
-go build -o "$MAIL_ROOT/server" ./cmd/server
-"$MAIL_ROOT/server" &
+mvn -B package
+keytool -importcert -alias inbox -keystore "$MAIL_ROOT/trust" -storepass changeit -file "$MAIL_ROOT/inbox.crt" -noprompt
+java -Djavax.net.ssl.trustStore="$MAIL_ROOT/trust" -Djavax.net.ssl.trustStorePassword=changeit -cp 'target/classes:target/dependency/*' cn.byfragments.resume.Application &
 server_pid=$!
 ```
 

@@ -35,8 +35,7 @@ UPDATE users SET role = 'admin' WHERE email = 'admin@example.test';
 ## 验证与运维
 
 ```sh
-go test -race ./...
-go vet ./...
+mvn clean package
 npm --prefix web ci
 npm --prefix web run build
 ```

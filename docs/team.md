@@ -4,7 +4,7 @@
 
 ## 本地构建
 
-在原生 Linux amd64、Ubuntu 24.04 上，从仓库根目录执行。需要 Rust 1.91 以上、CMake、OpenSSL 开发包、Go 1.25、Docker 和现有简评依赖。GitHub Actions 的 CCCC sandbox 工作流执行同样的构建和离线测试。
+在原生 Linux amd64、Ubuntu 24.04 上，从仓库根目录执行。需要 Rust 1.91 以上、CMake、OpenSSL 开发包、JDK 17、Maven 3.9、Docker 和现有简评依赖。GitHub Actions 的 CCCC sandbox 工作流执行同样的构建和离线测试。
 
 ```sh
 root=$PWD
@@ -22,11 +22,11 @@ bash sandbox/build.sh "$src/target/debug/cccc"
 bash sandbox/test/check.sh
 ```
 
-测试使用合成模型响应和测试 MCP，实际运行 CCCC、Claude Code 及两个独立的成员会话。它检查四人待命、顾问向设计师派发、工具可见范围、停止与重启恢复。业务 MCP 的权限、版本归属及确认保存由 Go 集成测试覆盖。设置 TEST_DATABASE_URL 和 CHROME_PATH 后运行 `go test -race ./internal/resume ./cmd/sandbox`。
+测试使用合成模型响应和测试 MCP，实际运行 CCCC、Claude Code 及两个独立的成员会话。它检查四人待命、顾问向设计师派发、工具可见范围、停止与重启恢复。业务 MCP 的权限、版本归属及确认保存由 Java 集成测试覆盖。设置 TEST_DATABASE_URL 和 CHROME_PATH 后运行 `mvn test`。
 
 ## 角色配置
 
-每个 `sandbox/roles/<角色>/` 目录包含系统提示 `CLAUDE.md`、Microsoft APM 清单 `apm.yml` 和锁文件。构建时将角色提示与公共通信说明 `sandbox/team.md` 合成一份系统提示，由 Claude Code 启动参数加载，每个角色通过清单选择 `sandbox/skills/` 中的 Skill 和自己的简评 MCP 地址。CCCC 在启动会话时另行注入协作 MCP，业务权限仍由 Go 校验。
+每个 `sandbox/roles/<角色>/` 目录包含系统提示 `CLAUDE.md`、Microsoft APM 清单 `apm.yml` 和锁文件。构建时将角色提示与公共通信说明 `sandbox/team.md` 合成一份系统提示，由 Claude Code 启动参数加载，每个角色通过清单选择 `sandbox/skills/` 中的 Skill 和自己的简评 MCP 地址。CCCC 在启动会话时另行注入协作 MCP，业务权限仍由 Java 校验。
 
 构建时使用 APM 1.0.0 执行冻结安装。镜像只带角色提示、`.claude/skills` 和 `.mcp.json`，运行时无需安装 APM。仅修改系统提示无需更新锁文件。改动 Skill 或 MCP 后，在仓库根目录使用同版本的 `apm` 重新生成锁文件并检查差异。
 
@@ -52,7 +52,7 @@ docker tag resume-team:local resume-team:live
 sudo bash scripts/install-team.sh
 ```
 
-宿主机只向应用挂载 /var/lib/jianping/bridge。系统服务从 launch.sock 接收版本 UUID，检查对应的 team.sock 后按需创建容器。沙箱没有外部网络、Docker socket、宿主机根目录或真实模型密钥。它只挂载本版本的通信目录和 /var/lib/jianping/teams 下的独立状态目录。原始存储目录由 Go 管理。
+宿主机只向应用挂载 /var/lib/jianping/bridge。系统服务从 launch.sock 接收版本 UUID，检查对应的 team.sock 后按需创建容器。沙箱没有外部网络、Docker socket、宿主机根目录或真实模型密钥。它只挂载本版本的通信目录和 /var/lib/jianping/teams 下的独立状态目录。原始存储目录由 Java 管理。
 
 所有团队共享 jianping.slice 的内存上限。单个容器最多使用 2400 MiB 内存，内存加交换空间最多 4 GiB。宿主机需自行配置交换空间。容器停止后保留状态目录。手动运维时用 docker ps --filter label=app=jianping-team 查看团队实例。
 
@@ -70,10 +70,10 @@ render_draft 读取共享文件并生成不可变预览快照。审查后如文�
 
 ## 排查角色中途退出
 
-观测后台选择“运行事件”，按版本 ID、角色或会话 ID 筛选。Claude Code 的 SessionStart、SessionEnd 和工具调用钩子通过版本专属 socket 发给 Go 网关。PreToolUse 与 PostToolUse 或 PostToolUseFailure 用工具调用 ID 配对。文件访问被拒会在对应事件的 reason 中标明。运行事件只带元数据，耗时表示事件上报耗时。调用统计仅包含原有模型与业务工具。
+观测后台选择“运行事件”，按版本 ID、角色或会话 ID 筛选。Claude Code 的 SessionStart、SessionEnd 和工具调用钩子通过版本专属 socket 发给 Java 网关。PreToolUse 与 PostToolUse 或 PostToolUseFailure 用工具调用 ID 配对。文件访问被拒会在对应事件的 reason 中标明。运行事件只带元数据，耗时表示事件上报耗时。调用统计仅包含原有模型与业务工具。
 
 进程被强制结束时可能缺少 SessionEnd。查同一版本和角色的 ActorStop，核对 CCCC 返回的 reason、exit_code 与容器累计 oom_kill_total。累计值只说明该容器的历史，不能单独证明某个进程的退出原因。整个容器突然消失时仍需查宿主机日志。
 
 未配置云端归档时查应用标准输出中的 agent.runtime。CI 通过离线接收端打印 RUNTIME。云端沿用已有 ARMS 与 SLS，计数指标 agent.runtime.events 只按角色、事件类别和失败标记分组。
 
-Linux 沙箱在 SessionStart 注册 pidfd，按 PID 监听 Claude 进程退出。ProcessExit 的 missing_session_end 表示没有观测到对应的结束钩子。Claude 可能在同一会话中重启，排查时同时核对 PID 和 session_id。仅凭这条记录无法判定信号来源。每个进程的 PID 仅在当前容器中有意义。
+Linux 沙箱在 SessionStart 注册 ProcessHandle.onExit()，按 PID 监听 Claude 进程退出。ProcessExit 的 missing_session_end 表示没有观测到对应的结束钩子。Claude 可能在同一会话中重启，排查时同时核对 PID 和 session_id。仅凭这条记录无法判定信号来源。每个进程的 PID 仅在当前容器中有意义。
