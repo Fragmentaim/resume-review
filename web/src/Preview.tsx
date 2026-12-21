@@ -10,7 +10,7 @@ function DownloadResume({version, showVersion}: {version: Version; showVersion: 
   const upload = version.source === 'upload'
   const pdf = !/\.(png|jpe?g|pdf)$/i.test(version.originalName ?? '')
   return <details className="download-menu">
-    <summary className="btn btn-quiet document-download"><Download size={16}/>下载{showVersion && ' ' + vlabel(version)}</summary>
+    <summary title="下载" aria-label="下载" className="document-download"><Download size={17}/>{showVersion && ' ' + vlabel(version)}</summary>
     <div onClick={event => event.currentTarget.closest('details')?.removeAttribute('open')}>
       {upload && <a href={fileURL(version.id, undefined, 'original')}>原件 · {version.originalName}</a>}
       {pdf && <a href={fileURL(version.id, undefined, 'pdf')}>PDF 文档</a>}
@@ -24,7 +24,7 @@ export function PreviewToolbar({version, parent, comparing, onCompare, annotatio
   version: Version; parent?: Version; comparing: boolean; onCompare: (comparing: boolean) => void;
   annotationRoles: ReviewRole[]; filter: ReviewFilter; onFilter: (value: ReviewFilter) => void;
 }) {
-  return <div className="preview-toolbar">
+  return <>
     {comparing && parent && <DownloadResume version={parent} showVersion />}
     <DownloadResume version={version} showVersion={comparing} />
     {parent && <div className="view-switch" role="group" aria-label="预览方式">
@@ -37,7 +37,7 @@ export function PreviewToolbar({version, parent, comparing, onCompare, annotatio
         <span className="review-swatch" aria-hidden="true" />{roleLabel[role]}
       </button>)}
     </div>}
-  </div>
+  </>
 }
 
 function PageImage({version, page, id, eager, children}: {

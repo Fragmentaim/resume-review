@@ -212,7 +212,7 @@ func (s *Team) draftFile(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "没有修改权限", http.StatusForbidden)
 			return
 		}
-		var edit change
+		var edit fileEdit
 		if err := json.NewDecoder(r.Body).Decode(&edit); err != nil {
 			http.Error(w, "无效草稿", http.StatusBadRequest)
 			return

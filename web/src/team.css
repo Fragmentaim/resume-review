@@ -1,6 +1,6 @@
 .team-panel {
-  display:flex; flex-direction:column; min-height:400px; flex:1;
-  border-radius:20px; overflow:hidden; color:#24262c; container-type:inline-size;
+  display:flex; flex-direction:column; min-height:0; flex:1;
+  border-radius:17px; border-color:#00000010; overflow:hidden; color:#24262c; container-type:inline-size;
   box-shadow:0 3px 14px #17213706, 0 1px 2px #12213b05;
 }
 .team-panel button { border:0; padding:0; background:none; font:inherit; }
@@ -88,7 +88,7 @@
 .team-panel .to-bottom { position:absolute; bottom:8px; right:16px; border-radius:50%; padding:8px; display:grid; background:#fff; border:1px solid #e1e2e8; box-shadow:0 3px 12px #23284516; }
 .composer { margin:6px 13px 13px; padding:11px 12px 10px; border-radius:18px; border:1px solid #dddfe6; box-shadow:0 2px 8px #1c22370a; }
 .composer:focus-within { border-color:#9daecb; box-shadow:0 0 0 3px #728cc013; }
-.composer textarea { resize:none; border:none; outline:none; font-size:15px; min-height:46px; max-height:128px; padding:0 2px; field-sizing:content; }
+.composer textarea { resize:none; border:none; outline:none; font-size:15px; min-height:58px; max-height:128px; padding:0 2px; field-sizing:content; }
 .composer textarea:focus-visible { outline:none; }
 .composer footer,.recipient,.composer .answering { display:flex; align-items:center; gap:6px; }
 .composer footer { padding-top:5px; color:#656a77; font-size:12px; }
@@ -122,17 +122,8 @@
   .key-guide { display:none; }
   .ask-card,.team-mark { padding:11px; }
 }
-@media(min-width:721px) {
-  .workspace-sidebar { display:flex; flex-direction:column; }
-  .workspace-sidebar .document-controls { padding:10px 14px; gap:6px; }
-  .workspace-sidebar .document-controls-head h2 { font-size:16px; }
-  .workspace-sidebar .version-tree { max-height:min(20svh,170px); }
-  .workspace-head { display:flex; align-items:center; gap:12px; padding:0; }
-  .workspace-head h1 { font-size:20px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
-  .workspace-head .workspace-back { min-height:36px; font-size:13px; padding:6px 10px; }
-}
 @media(max-width:720px) {
-  .team-panel { height:calc(100dvh - var(--mobile-dock-height) - 36px); scroll-margin-top:12px; }
+  .team-panel { flex:none; height:calc(100dvh - var(--mobile-dock-height) - 36px); scroll-margin-top:12px; }
   .composer textarea { font-size:16px; }
 }
 @media(prefers-reduced-motion: reduce){.thinking i {animation:none}}

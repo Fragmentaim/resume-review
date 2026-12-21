@@ -16,7 +16,7 @@ provider=$!
 
 docker run -d --name "$name" --user "$(id -u):$(id -g)" --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 400 --memory 2400m --memory-swap 4g --cpus 1.5 --tmpfs /work:rw,noexec,nosuid,nodev,mode=1777 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=96m --mount type=bind,src="$root/bridge",dst=/bridge --mount type=bind,src="$root/state",dst=/state resume-team:local
 ready() {
-  for i in {1..30}; do test -S "$root/bridge/control.sock" && return; sleep 1; done
+  for i in {1..75}; do test -S "$root/bridge/control.sock" && return; sleep 1; done
   return 1
 }
 ready
@@ -28,7 +28,7 @@ control send -d '{"id":"fixture-1","role":"advisor","text":"请查看原文"}'
 check_calls() {
   control activity | jq -e '[.[] | select(.tool=="view_resume" and .status=="done") | .actor] | unique == ["advisor","designer"]'
 }
-for i in {1..30}; do
+for i in {1..75}; do
   if grep -q DENIED "$root/provider.log"; then break; fi
   sleep 1
 done

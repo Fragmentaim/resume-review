@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Sparkles } from 'lucide-react'
+import { ArrowLeft, Sparkles, Minus, Plus, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import { api, errorText, json } from '../api'
 import type { Annotation } from '../annotations'
@@ -7,6 +7,7 @@ import { Compare, Preview, PreviewToolbar } from '../Preview'
 import { TeamPanel, useTeam } from '../TeamPanel'
 import { Busy, ErrorNote } from '../ui'
 import { Upload } from '../Upload'
+import { useZoom } from '../useZoom'
 import { WorkspaceControls } from '../WorkspaceControls'
 import { isRunning, reviewRoles, type Detail, type Page, type ReviewFilter, type Version } from '../types'
 
@@ -26,6 +27,9 @@ function WorkspaceDocument({id}: {id: string}) {
   const [showAnnotations, setShowAnnotations] = useState(true)
   const documentPane = useRef<HTMLDivElement>(null)
   const currentVersion = detail?.versions.find(item => item.id === detail.currentVersionId) ?? detail?.versions[0]
+  const [hidden, setHidden] = useState(false)
+  const previewKey = currentVersion?.id + (comparing ? '/compare' : '/preview')
+  const {zoom, change} = useZoom(documentPane, previewKey)
   const team = useTeam(currentVersion?.id)
   const pages = currentVersion?.pages ?? []
   const parsing = pages.some(page => isRunning(page.ocrStatus))
@@ -111,6 +115,7 @@ function WorkspaceDocument({id}: {id: string}) {
     setSelected('')
   }
   function locate(mark: string, pageNo?: number) {
+    setHidden(false)
     setComparing(false)
     setShowAnnotations(true)
     setSelected(mark)
@@ -136,37 +141,49 @@ function WorkspaceDocument({id}: {id: string}) {
   </main>
   const comparison = !!(parent && comparing)
   return <main className="shell workspace">
-    <div className="workspace-grid">
-      <section className="panel document-pane" aria-label={comparison ? '版本对比' : '简历预览'}>
-        <PreviewToolbar version={currentVersion} parent={parent} comparing={comparison}
-          annotationRoles={showAnnotations && !comparison ? reviewRoles.filter(role => annotatedRoles.has(role)) : []}
-          filter={filter} onFilter={changeFilter} onCompare={value => {
-          if (value === comparison) return
-          setComparing(value)
-          scrollToPreviewStart()
-        }} />
-        <div key={currentVersion.id + '/' + (comparison ? 'compare' : 'preview')} className="document-scroll"
-          ref={documentPane} tabIndex={0} role="region" aria-label="简历阅读区">
-          {comparison && parent ? <Compare before={parent} after={currentVersion} /> :
-            <Preview version={currentVersion} selected={selected} annotations={showAnnotations ? visibleAnnotations : []} onSelect={onMark} />}
-        </div>
-      </section>
-      <aside className="workspace-sidebar" aria-label="简历与团队对话">
-        <header className="workspace-head">
-          <div className="workspace-nav">
-            <Link className="btn workspace-back" to="/"><ArrowLeft size={20} aria-hidden="true" />返回我的简历</Link>
-            <a href="#team-controls" className="btn btn-quiet mobile-review"><Sparkles size={16} />对话</a>
-          </div>
-          <h1>{detail.title}</h1>
-          {fault && <div className="retry-line"><ErrorNote message={fault} /><button className="btn btn-quiet" onClick={() => void refresh()}>刷新</button></div>}
-        </header>
-        {disconnected && <ErrorNote message="解析进度连接中断，正在重连…" />}
-        <WorkspaceControls onRename={rename} versions={detail.versions} current={currentVersion}
+    <header className="workspace-bar">
+      <div className="document-title">
+        <Link to="/" aria-label="返回我的简历" title="返回我的简历"><ArrowLeft size={18}/></Link>
+        <button aria-label={hidden ? '展开简历' : '收起简历'} aria-expanded={!hidden} title={hidden ? '展开简历' : '收起简历'}
+          onClick={() => setHidden(!hidden)}>{hidden ? <PanelLeftOpen size={18}/> : <PanelLeftClose size={18}/>}</button>
+        <h1 title={detail.title}>{detail.title}</h1>
+        <a href="#team-controls" className="mobile-review"><Sparkles size={15}/>对话</a>
+      </div>
+      <div className="document-tools">
+        <WorkspaceControls key={currentVersion.id} onRename={rename} versions={detail.versions} current={currentVersion}
           hasAnnotations={!comparison && annotations.length > 0}
           showAnnotations={showAnnotations} onToggleAnnotations={() => setShowAnnotations(value => !value)}
           onVersion={selectVersion} onUpload={() => setUpload(true)}
           failedPages={failedPages} parsing={parsing} onRetry={retryOCR} retrying={retrying}
         />
+        <div className="preview-tools">
+          <PreviewToolbar version={currentVersion} parent={parent} comparing={comparison}
+            annotationRoles={showAnnotations && !comparison ? reviewRoles.filter(role => annotatedRoles.has(role)) : []}
+            filter={filter} onFilter={changeFilter} onCompare={value => {
+              setHidden(false)
+              setComparing(value)
+              scrollToPreviewStart()
+            }} />
+        </div>
+        {!hidden && <div className="zoom-tools">
+          <button aria-label="缩小" title="缩小" disabled={zoom <= 50} onClick={() => change(zoom - 10)}><Minus size={15}/></button>
+          <button aria-label="适合宽度" title="适合宽度" onClick={() => change(100)}>{zoom}%</button>
+          <button aria-label="放大" title="放大" disabled={zoom >= 300} onClick={() => change(zoom + 10)}><Plus size={15}/></button>
+        </div>}
+      </div>
+    </header>
+    {fault && <div className="retry-line"><ErrorNote message={fault} /><button className="btn btn-quiet" onClick={() => void refresh()}>刷新</button></div>}
+    {disconnected && <ErrorNote message="解析进度连接中断，正在重连…" />}
+    <div className={'workspace-grid' + (hidden ? ' chat-only' : '')}>
+      <section hidden={hidden} className="document-pane" aria-label={comparison ? '版本对比' : '简历预览'}>
+        <div key={previewKey} className="document-scroll" ref={documentPane} tabIndex={0} role="region" aria-label="简历阅读区">
+          <div className="paper-stack">
+            {comparison && parent ? <Compare before={parent} after={currentVersion} /> :
+              <Preview version={currentVersion} selected={selected} annotations={showAnnotations ? visibleAnnotations : []} onSelect={onMark} />}
+          </div>
+        </div>
+      </section>
+      <aside className="workspace-sidebar" aria-label="简历与团队对话">
         <TeamPanel key={currentVersion.id} id={currentVersion.id} state={team.state} offline={team.offline}
           selected={selected} locate={locate} saved={id => void refresh().then(data => { if (data?.currentVersionId === id) setVersion(id, true) })} />
       </aside>

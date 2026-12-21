@@ -40,3 +40,9 @@ sudo bash scripts/install-team.sh
 ## 成员权限
 
 四个角色都能调用 view_resume、get_ocr_blocks 和 list_annotations。编辑师与设计师能标注、写候选稿。只有编辑师能提交岗位卡片。只有审查员能提交候选稿。审查员没有修改权限，顾问通过 CCCC 传达需求。用户直接指定成员时，消息只发给该成员。
+
+## 候选稿工作目录
+
+每个版本的容器在 /work 挂载临时文件系统。Claude Code 的 Read 通过 PreToolUse 从版本专属网关获取最新草稿，写入 /work/角色/resume.html 或 resume.css 并记录该文件的修订号。只有原件时内容为空，设计师用页图和 OCR 还原。原始上传件与正式版本不挂载到工作目录。
+
+顾问和审查员只读，编辑师只能改 HTML 正文，设计师可改 HTML 与 CSS。Write 或 Edit 完成后，PostToolUse 用读取时的修订号同步单个文件。若其他成员抢先修改，网关拒绝覆盖，成员重新 Read 后再改。只有成功同步的草稿会持久化。render_draft 继续负责生成预览，submit_draft 继续负责提交审核结果。

@@ -73,6 +73,7 @@ export function From({by, to, ts}: {by: Speaker; to?: Speaker[] | null; ts?: str
 }
 
 const tools: Record<string, string> = {
+  Read: '读取草稿', Edit: '编辑草稿', Write: '写入草稿',
   view_resume: '查看简历原图', get_ocr_blocks: '读取简历段落', list_annotations: '查看已有批注',
   add_annotation: '添加原文批注', show_job_match: '核对岗位要求', read_draft: '读取草稿',
   write_draft: '修改草稿', render_draft: '预览排版', submit_draft: '提交候选稿',
@@ -80,6 +81,7 @@ const tools: Record<string, string> = {
   cccc_inbox_mark_read: '标记已读', cccc_context_get: '查看团队进度', cccc_task: '管理团队任务',
 }
 const fields: Record<string, string> = {
+  file_path:'文件', content:'文件内容', old_string:'原文', new_string:'改为',
   to:'收件人', text:'内容', page_no:'页码', block_ids:'段落', problem:'问题', job_title:'岗位', requirements:'岗位要求',
   title:'标题', action:'操作', checklist:'检查项', notes:'说明', detail:'范围', insight:'判断依据', summary:'摘要',
   prompt:'问题', options:'选项', label:'选项', consequence:'影响', question:'提问', mode:'方式', limit:'数量',

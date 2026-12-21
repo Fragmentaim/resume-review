@@ -1,4 +1,4 @@
-import { ChevronRight, Pencil, CircleCheck, FileUp, RotateCcw, ScanLine } from 'lucide-react'
+import { ChevronRight, ChevronDown, Check, Pencil, X, CircleCheck, FileUp, RotateCcw, ScanLine } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { errorText } from './api'
 import { Busy } from './ui'
@@ -55,61 +55,73 @@ function VersionBranch({node, selected, onVersion}: {
   </li>
 }
 
-function Rename({version, save}: {version: Version; save: Props['onRename']}) {
+export function WorkspaceControls({
+  versions, current, parsing, failedPages, retrying, onRetry, hasAnnotations, showAnnotations, onRename, onVersion, onUpload, onToggleAnnotations,
+}: Props) {
+  const menu = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  if (!editing) return <button className="btn btn-quiet" onClick={() => setEditing(true)}><Pencil size={13}/>命名</button>
-  return <form className="rename-version" onSubmit={async event => {
-    event.preventDefault()
-    const name = String(new FormData(event.currentTarget).get('name')).trim()
+  const pages = current.pages ?? []
+  const complete = pages.filter(page => page.ocrStatus === 'succeeded').length
+  const label = current.name || versionSource(current)
+  useEffect(() => {
+    if (!open) return
+    menu.current?.querySelector('[aria-current="true"]')?.scrollIntoView({block:'nearest'})
+    function dismiss(e: PointerEvent) {
+      if (!menu.current?.contains(e.target as Node)) setOpen(false)
+    }
+    function escape(e: KeyboardEvent) {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [open])
+  async function save(name: string) {
+    if (name === current.name) { setEditing(false); return }
     setSaving(true)
     try {
-      await save(version, name)
+      await onRename(current, name)
       setEditing(false)
     } catch (err) {
       setError(errorText(err))
     } finally { setSaving(false) }
-  }}>
-    <input aria-label="版本名称" name="name" maxLength={40} defaultValue={version.name} placeholder={vlabel(version) + ' · 输入版本名称'} autoFocus />
-    <button className="btn btn-quiet" disabled={saving}>保存</button>
-    <button type="button" className="btn btn-quiet" onClick={() => {setEditing(false); setError('')}}>取消</button>
-    {error && <span className="trace-error">{error}</span>}
-  </form>
-}
-
-export function WorkspaceControls({
-  versions, current, parsing, failedPages, retrying, onRetry, hasAnnotations, showAnnotations, onRename, onVersion, onUpload, onToggleAnnotations,
-}: Props) {
-  const tree = useRef<HTMLUListElement>(null)
-  const roots = buildVersionTree(versions)
-  const pages = current.pages ?? []
-  const complete = pages.filter(page => page.ocrStatus === 'succeeded').length
-  useEffect(() => {
-    const list = tree.current
-    const row = list?.querySelector('[aria-current="true"]')
-    if (!list || !row) return
-    const bounds = list.getBoundingClientRect()
-    const selected = row.getBoundingClientRect()
-    if (selected.top < bounds.top) list.scrollTop += selected.top - bounds.top
-    else if (selected.bottom > bounds.bottom) list.scrollTop += selected.bottom - bounds.bottom
-  }, [current.id, versions])
-  return <section className="panel document-controls" aria-labelledby="document-controls-title">
-    <div className="document-controls-head">
-      <h2 id="document-controls-title">简历版本</h2>
-      <Rename key={current.id} version={current} save={onRename}/>
-      <button className="btn btn-quiet version-upload" type="button" onClick={onUpload}><FileUp size={16} aria-hidden="true" />上传新版本</button>
+  }
+  return <>
+    <div className="version-switch" ref={menu}>
+      {editing ? <form className="rename-version" onSubmit={e => {
+        e.preventDefault()
+        void save(String(new FormData(e.currentTarget).get('name')).trim())
+      }} onKeyDown={e => { if (e.key === 'Escape' && !e.nativeEvent.isComposing) setEditing(false) }}>
+        <input name="name" aria-label="版本名称" placeholder="版本名称" autoFocus onFocus={e => e.target.select()}
+          maxLength={40} defaultValue={current.name} disabled={saving} />
+        <button disabled={saving} title="保存" aria-label="保存"><Check size={16}/></button>
+        <button disabled={saving} type="button" title="取消" aria-label="取消" onClick={() => setEditing(false)}><X size={16}/></button>
+        {error && <span role="alert">{error}</span>}
+      </form> : <>
+        <button className="version-trigger" aria-expanded={open} title="切换版本" aria-label="切换版本" onClick={() => setOpen(!open)}>
+          <strong>{vlabel(current)}</strong><span>{label}</span><ChevronDown size={14}/>
+        </button>
+        <button className="rename-trigger" aria-label="重命名" title="重命名" onClick={() => {
+          setOpen(false); setError(''); setEditing(true)
+        }}><Pencil size={14}/></button>
+      </>}
+      {open && <ul className="version-tree" aria-label="版本关系" role="list">
+        {buildVersionTree(versions).map(node => <VersionBranch key={node.version.id} node={node} selected={current.id}
+          onVersion={id => {setOpen(false); onVersion(id)}} />)}
+      </ul>}
     </div>
-    <ul key={current.id} className="version-tree" ref={tree} aria-label="版本关系" role="list">
-      {roots.map(node => <VersionBranch key={node.version.id} node={node} selected={current.id} onVersion={onVersion} />)}
-    </ul>
-    <div className="page-progress" role="status">
-      {failedPages.length > 0 ?
-        <><span className="trace-error">第 {failedPages.join('、')} 页解析失败</span>
-          <button className="btn btn-quiet" type="button" disabled={retrying} onClick={onRetry}><RotateCcw size={14} />重试失败页</button></>
-        : parsing ? <Busy label={'正在识别简历 · ' + complete + ' / ' + pages.length + ' 页'} />
-        : <span><CircleCheck size={15} />已解析 {complete} 页</span>}
-    {hasAnnotations && <button className="btn btn-quiet mark-switch" type="button" aria-pressed={showAnnotations} onClick={onToggleAnnotations}><ScanLine size={16} aria-hidden="true" />标注</button>}
-    </div>
-  </section>
+    <button className="upload-version" title="上传新版本" aria-label="上传新版本" onClick={onUpload}><FileUp size={17}/></button>
+    <span className="page-progress" role="status">
+      {failedPages.length ? <button className="trace-error" title={'第 ' + failedPages.join('、') + ' 页解析失败'} disabled={retrying} onClick={onRetry}><RotateCcw size={14}/>重试</button>
+        : parsing ? <Busy label={complete + '/' + pages.length} />
+        : <span title={'已解析 ' + complete + ' 页'}><CircleCheck size={14}/>{complete} 页</span>}
+    </span>
+    {hasAnnotations && <button title="显示标注" aria-label="显示标注" aria-pressed={showAnnotations} onClick={onToggleAnnotations}><ScanLine size={17}/></button>}
+  </>
 }
