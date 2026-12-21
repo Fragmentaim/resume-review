@@ -95,100 +95,12 @@ jobs:
           path: web/dist/
           retention-days: 1
 
-  publish:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: [test, web]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    outputs:
-      image: ${{ steps.image.outputs.ref }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
-        with:
-          name: server
-          path: ${{ runner.temp }}/server/src/target
-      - uses: actions/download-artifact@v8
-        with:
-          name: web
-          path: ${{ runner.temp }}/frontend/src/web/dist
-      - name: Build and publish image
-        id: image
-        env:
-          ACR_IMAGE: ${{ vars.ACR_IMAGE }}
-          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
-          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [[ -n "$ACR_IMAGE" ]]; then
-            image="$ACR_IMAGE"
-            # ACR Personal rejects the OCI empty config in BuildKit attestations.
-            export BUILDX_NO_DEFAULT_ATTESTATIONS=1
-            printf '%s\n' "${ACR_PASSWORD:?Missing ACR_PASSWORD}" | docker login "${image%%/*}" -u "${ACR_USERNAME:?Missing ACR_USERNAME}" --password-stdin
-          else
-            image="ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
-            printf '%s\n' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          fi
-          # Timestamp rewriting requires a builder that can push without unpacking.
-          docker buildx create --name release-builder --driver docker-container --use
-          # Shared Office/Chromium base from the last release. The JRE is a separate layer.
-          runtime_version=ef47e471f31c832e5995b84d453775bcb7e5c5a8f583c309c5f91c695e3fef15
-          runtime_tag="$image:runtime-$runtime_version"
-          runtime_error="$RUNNER_TEMP/runtime-inspect-error"
-          inspect_digest() {
-            docker buildx imagetools inspect "$1" --format '{{ .Manifest.Digest }}' 2>"$runtime_error"
-          }
-          require_missing_tag() {
-            if ! grep -Eiq ': not found|manifest unknown' "$runtime_error"; then
-              cat "$runtime_error" >&2
-              exit 1
-            fi
-          }
-          if runtime_digest=$(inspect_digest "$runtime_tag"); then
-            echo "Reusing runtime image $image@$runtime_digest"
-          else
-            require_missing_tag
-            docker buildx build --platform linux/amd64 --target runtime --push \
-              --tag "$runtime_tag" --metadata-file "$RUNNER_TEMP/runtime.json" .
-            runtime_digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/runtime.json")
-            echo "Published runtime image $image@$runtime_digest"
-          fi
-          # Named contexts replace the Dockerfile build stages with the tested outputs.
-          docker buildx build --platform linux/amd64 \
-            --build-context server="$RUNNER_TEMP/server" \
-            --build-context web="$RUNNER_TEMP/frontend" \
-            --output type=image,push=true,rewrite-timestamp=true \
-            --build-arg SOURCE_DATE_EPOCH=0 \
-            --build-arg "RUNTIME_IMAGE=$image@$runtime_digest" \
-            --tag "$image:$GITHUB_SHA" \
-            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --metadata-file "$RUNNER_TEMP/image.json" .
-          digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")
-          echo "Published $image@$digest for $GITHUB_SHA"
-          echo "ref=$image@$digest" >> "$GITHUB_OUTPUT"
-          # Seed a new registry once. Routine releases only update the application.
-          for dep in postgres:16 rabbitmq:4-alpine; do
-            tag="$image:${dep/:/-}"
-            if ! inspect_digest "$tag" >/dev/null; then
-              require_missing_tag
-              docker pull --platform linux/amd64 "$dep"
-              docker tag "$dep" "$tag"
-              docker push --platform linux/amd64 "$tag"
-            fi
-          done
-
   deploy:
-    if: vars.DEPLOY_HOST != ''
-    needs: [publish, team]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_HOST != ''
+    needs: [test, web, team]
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: read
     steps:
       - uses: actions/checkout@v6
         with:
@@ -197,13 +109,23 @@ jobs:
         with:
           name: team-image
           path: ${{ runner.temp }}/team
+      - uses: actions/download-artifact@v8
+        with:
+          name: server
+          path: ${{ runner.temp }}/payload/app
+      - uses: actions/download-artifact@v8
+        with:
+          name: web
+          path: ${{ runner.temp }}/payload/app/web/dist
+      - name: Prepare runtime files
+        run: bash scripts/payload.sh
       - name: Deploy over SSH
         env:
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
           DEPLOY_USER: ${{ vars.DEPLOY_USER }}
           SSH_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          IMAGE_REF: ${{ needs.publish.outputs.image }}
+          ACR_IMAGE: ${{ vars.ACR_IMAGE }}
           ACR_PULL_HOST: ${{ vars.ACR_PULL_HOST }}
           ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
           ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
@@ -231,38 +153,12 @@ jobs:
           if ! ssh "${ssh_options[@]}" "$target" "docker image inspect '$team_image' >/dev/null 2>&1"; then
             ssh "${ssh_options[@]}" "$target" "docker load && docker tag resume-team:local '$team_image'" < "$RUNNER_TEMP/team/team-image.tar.gz"
           fi
-          remote_pull='
-            set -e
-            auth_dir=$(mktemp -d)
-            trap "rm -rf \"$auth_dir\"" EXIT
-            docker --config "$auth_dir" login "${2%%/*}" --username "$1" --password-stdin
-            started=$SECONDS
-            docker --config "$auth_dir" pull "$2"
-            echo "Application image pull took $((SECONDS - started))s"
-            if ! docker image inspect rabbitmq:4-alpine >/dev/null 2>&1; then
-              mq_image="${2%%@*}:rabbitmq-4-alpine"
-              docker --config "$auth_dir" pull "$mq_image"
-              docker tag "$mq_image" rabbitmq:4-alpine
-            fi
-            if ! docker image inspect postgres:16 >/dev/null 2>&1; then
-              postgres_image="${2%%@*}:postgres-16"
-              docker --config "$auth_dir" pull "$postgres_image"
-              docker tag "$postgres_image" postgres:16
-            fi
-          '
-          if [[ "$IMAGE_REF" == ghcr.io/* ]]; then
-            username=$GITHUB_ACTOR
-            password=$GH_TOKEN
-          else
-            # Keep the repository and immutable digest from the publish job.
-            if [[ -n "$ACR_PULL_HOST" ]]; then
-              IMAGE_REF="$ACR_PULL_HOST/${IMAGE_REF#*/}"
-            fi
-            username=${ACR_USERNAME:?Missing ACR_USERNAME}
-            password=${ACR_PASSWORD:?Missing ACR_PASSWORD}
-          fi
-          printf -v command 'bash -c %q _ %q %q' "$remote_pull" "$username" "$IMAGE_REF"
-          printf '%s\n' "$password" | ssh "${ssh_options[@]}" "$target" "$command"
+          repo="${ACR_PULL_HOST:?Set ACR_PULL_HOST}/${ACR_IMAGE#*/}"
+          scp "${ssh_options[@]}" scripts/publish.sh "$RUNNER_TEMP/payload.tgz" "$target:$release/"
+          printf -v command 'cd %q && bash publish.sh %q %q %q' "$release" "$repo" "$GITHUB_SHA" "${ACR_USERNAME:?Missing ACR_USERNAME}"
+          printf '%s\n' "${ACR_PASSWORD:?Missing ACR_PASSWORD}" | ssh "${ssh_options[@]}" "$target" "$command"
+          IMAGE_REF=$(ssh "${ssh_options[@]}" "$target" "head -1 '$release/image-ref'")
+          [[ "$IMAGE_REF" == "$repo@sha256:"* ]]
           echo "Deploying $GITHUB_SHA as $IMAGE_REF"
           printf -v command 'bash %q %q %q' "$release/deploy.sh" "$IMAGE_REF" "$team_image"
           ssh "${ssh_options[@]}" "$target" "$command"
