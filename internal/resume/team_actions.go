@@ -53,10 +53,20 @@ func (s *Team) Decide(revision string, accept bool) error {
 			return err
 		}
 		old = previous.Preview
+		if err = s.resetSource(d.draftSource); err != nil {
+			return err
+		}
 		if err = os.Rename(s.path("candidate"), s.path("current")); err != nil {
 			return err
 		}
 	} else {
+		base, err := s.baseDraft()
+		if err != nil {
+			return err
+		}
+		if err = s.resetSource(base.draftSource); err != nil {
+			return err
+		}
 		if err = os.Remove(s.path("candidate")); err != nil {
 			return err
 		}

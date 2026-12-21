@@ -1,7 +1,6 @@
 package resume
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,19 +9,17 @@ import (
 	"strings"
 
 	"github.com/Fragmentaim/resume-review/internal/render"
-	"github.com/google/uuid"
-	"golang.org/x/net/html"
 )
 
-type change struct {
-	Revision string `json:"revision"`
-	HTML     string `json:"html"`
-	CSS      string `json:"css"`
+type draftSource struct {
+	HTML string `json:"html"`
+	CSS  string `json:"css"`
 }
 
 type draft struct {
 	accepted bool
-	change
+	draftSource
+	Revision  string       `json:"revision"`
 	Preview   render.Asset `json:"preview"`
 	Submitted bool         `json:"submitted"`
 }
@@ -56,17 +53,19 @@ func (s *Team) readDraft(name string) (draft, error) {
 }
 
 func (s *Team) load() (draft, error) {
-	for _, name := range []string{"candidate", "current"} {
-		d, err := s.readDraft(name)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return draft{}, err
-		}
-		return d, nil
+	d, err := s.readDraft("candidate")
+	if errors.Is(err, os.ErrNotExist) {
+		return s.baseDraft()
 	}
-	d := draft{change: change{Revision: s.version.ID}}
+	return d, err
+}
+
+func (s *Team) baseDraft() (draft, error) {
+	d, err := s.readDraft("current")
+	if !errors.Is(err, os.ErrNotExist) {
+		return d, err
+	}
+	d = draft{Revision: s.version.ID}
 	if s.version.Source == "ai" {
 		data, err := os.ReadFile(s.store.Path(render.HTMLKey(s.version.StorageKey)))
 		if err != nil {
@@ -92,56 +91,6 @@ func (s *Team) persist(d draft) error {
 	return os.Rename(s.path("writing"), s.path("candidate"))
 }
 
-func (s *Team) read() (change, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	d, err := s.load()
-	return d.change, err
-}
-
-type fileEdit struct {
-	Revision string  `json:"revision"`
-	HTML     string  `json:"html"`
-	CSS      *string `json:"css"`
-}
-
-func (s *Team) write(role string, edit fileEdit) (object, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	d, err := s.load()
-	if err != nil {
-		return nil, err
-	}
-	if d.Submitted {
-		return nil, problem("用户尚未处理候选稿")
-	}
-	if edit.Revision != d.Revision {
-		return nil, problem("草稿已变化，请重新读取")
-	}
-	if role == "editor" && (edit.CSS != nil || d.HTML == "" || structure(edit.HTML) != structure(d.HTML)) {
-		return nil, problem("编辑师只能修改已有正文，首次还原和样式修改请交给视觉设计师")
-	}
-	if edit.HTML != "" {
-		d.HTML = edit.HTML
-	}
-	if edit.CSS != nil {
-		d.CSS = *edit.CSS
-	}
-	if strings.TrimSpace(d.HTML) == "" || edit.HTML == "" && edit.CSS == nil {
-		return nil, problem("缺少草稿内容")
-	}
-	old := d.Preview
-	d.Preview = render.Asset{}
-	d.Revision = uuid.NewString()
-	if err = s.persist(d); err != nil {
-		return nil, err
-	}
-	if !d.accepted && old.ID != "" {
-		s.store.Discard(old)
-	}
-	return object{"revision": d.Revision}, nil
-}
-
 func (s *Team) render(ctx context.Context, role string) (content, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -149,18 +98,31 @@ func (s *Team) render(ctx context.Context, role string) (content, error) {
 	if err != nil {
 		return nil, err
 	}
-	if d.accepted || d.Revision == s.version.ID {
+	src, err := s.workingSource()
+	if err != nil {
+		return nil, err
+	}
+	changed := src != d.draftSource
+	if changed && d.Submitted {
+		return nil, problem("用户尚未处理候选稿")
+	}
+	if strings.TrimSpace(src.HTML) == "" || !changed && (d.accepted || d.Revision == s.version.ID) {
 		return nil, problem("还没有候选稿")
 	}
-	if d.Preview.ID == "" {
-		d.Preview, err = s.store.Draft(ctx, d.HTML, d.CSS)
+	if changed || d.Preview.ID == "" {
+		asset, err := s.store.Draft(ctx, src.HTML, src.CSS)
 		if err != nil {
 			return nil, err
 		}
-		if err = s.persist(d); err != nil {
-			s.store.Discard(d.Preview)
+		next := draft{draftSource: src, Revision: asset.ID, Preview: asset}
+		if err = s.persist(next); err != nil {
+			s.store.Discard(asset)
 			return nil, err
 		}
+		if !d.accepted && d.Preview.ID != "" {
+			s.store.Discard(d.Preview)
+		}
+		d = next
 	}
 	pages, err := s.images(d.Preview.ID, 1, len(d.Preview.Pages))
 	if err == nil && role == "reviewer" {
@@ -179,29 +141,13 @@ func (s *Team) submit() (object, error) {
 	if d.accepted || d.Preview.ID == "" || s.checked != d.Revision {
 		return nil, problem("请先审阅最新渲染结果")
 	}
+	src, err := s.workingSource()
+	if err != nil {
+		return nil, err
+	}
+	if src != d.draftSource {
+		return nil, problem("候选稿已变化，请重新渲染并审阅")
+	}
 	d.Submitted = true
 	return object{"revision": d.Revision, "status": "pending"}, s.persist(d)
-}
-
-// Text may change, but all tags, attributes, styles and scripts must stay byte-identical.
-func structure(markup string) string {
-	z := html.NewTokenizer(strings.NewReader(markup))
-	var out bytes.Buffer
-	var raw bool
-	for {
-		kind := z.Next()
-		if kind == html.ErrorToken {
-			return out.String()
-		}
-		if kind != html.TextToken || raw {
-			out.Write(z.Raw())
-		}
-		if kind == html.EndTagToken {
-			raw = false
-		}
-		if kind == html.StartTagToken {
-			name, _ := z.TagName()
-			raw = string(name) == "style" || string(name) == "script"
-		}
-	}
 }

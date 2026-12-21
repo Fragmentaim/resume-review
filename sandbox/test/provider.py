@@ -10,12 +10,7 @@ import uuid
 
 class TestProvider(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path in ("/draft/designer", "/draft/advisor"):
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(b'{"revision":"r1","html":"","css":""}')
-        else:
-            self.send_error(405)
+        self.send_error(405)
 
     def do_POST(self):
         b = json.loads(
@@ -25,12 +20,6 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
             print("RUNTIME", self.path, b, flush=True)
             self.send_response(204)
             self.end_headers()
-            return
-        if self.path == "/draft/designer":
-            print("FILE", b, flush=True)
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(b'{"revision":"r2"}')
             return
         if self.path == "/changed":
             self.send_response(204)
@@ -92,7 +81,7 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
         tools = [i["name"] for i in b.get("tools", []) if "name" in i]
         print("TOOLS", b.get("model"), b.get("output_config"), b.get("max_tokens"), tools, flush=True)
         designer = "/designer/" in self.path
-        allowed = {"Read", "mcp__resume__view_resume"}
+        allowed = {"Read", "Glob", "Grep", "mcp__resume__view_resume"}
         if designer:
             allowed.update(["Write", "Edit"])
         if any(not name.startswith("mcp__cccc__") and name not in allowed for name in tools):
@@ -105,7 +94,7 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
             if isinstance(part, dict) and part["type"] == "tool_use"
         ]
         role = "designer" if designer else "advisor"
-        path = f"/work/{role}/resume.html"
+        path = "/work/draft/resume.html"
         steps = [
             ("Read", {"file_path": path}),
             ("mcp__resume__view_resume", {}),
@@ -114,6 +103,8 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
             steps.extend([
                 ("Write", {"file_path": path, "content": "<p>draft</p>"}),
                 ("Edit", {"file_path": path, "old_string": "draft", "new_string": "ready"}),
+                ("Read", {"file_path": "/work/draft/resume.css"}),
+                ("Write", {"file_path": "/work/draft/resume.css", "content": "p{color:navy}"}),
                 ("Read", {"file_path": "/etc/passwd"}),
             ])
             if "只能访问" in str(b["messages"]) and "root:x:" not in str(b["messages"]):
