@@ -178,7 +178,7 @@ func toolInput(raw json.RawMessage) json.RawMessage {
 	}
 	for k := range args {
 		switch k {
-		case "file_path", "old_string", "new_string", "content", "page_no", "block_ids", "problem", "job_title", "requirements", "html", "css", "title", "notes", "action", "text", "to", "insight", "mode", "detail", "checklist", "question", "status", "limit":
+		case "file_path", "old_string", "new_string", "content", "page_no", "block_ids", "problem", "job_title", "requirements", "html", "css", "title", "assignee", "notes", "action", "text", "to", "insight", "mode", "detail", "checklist", "question", "status", "limit":
 		default:
 			delete(args, k)
 		}

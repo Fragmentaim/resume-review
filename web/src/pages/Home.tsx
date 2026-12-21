@@ -24,12 +24,16 @@ export function Home() {
   return <main className="shell home">
     <div className="home-heading">
       <h1>我的简历</h1>
-      <label className="library-search"><Search size={16}/><input type="search" placeholder="搜索简历" aria-label="搜索简历" value={query} onChange={e=>setQuery(e.target.value)}/></label>
-      <button type="button" className="btn btn-primary" onClick={openUpload}><Plus size={18} />上传简历</button>
+      {!!docs?.length && <label className="library-search"><Search size={16}/><input type="search" placeholder="搜索简历" aria-label="搜索简历" value={query} onChange={e=>setQuery(e.target.value)}/></label>}
+      {!!docs?.length && <button type="button" className="btn btn-primary" onClick={openUpload}><Plus size={18} />上传简历</button>}
     </div>
     {error && <div className="retry-line"><ErrorNote message={error} /><button className="btn btn-quiet" onClick={load}>重试</button></div>}
     {!docs && !error && <div className="panel loading-panel"><Busy label="正在加载简历" /></div>}
-    {docs?.length === 0 && <div className="panel home-empty"><Blank title="上传第一份简历">添加文档或图片后即可开始评审。</Blank></div>}
+    {docs?.length === 0 && <section className="empty-library">
+      <div className="empty-sheet" aria-hidden="true"><span/><i/><i/><i/><i/></div>
+      <h2>从一份简历开始</h2>
+      <button className="btn btn-primary" onClick={openUpload}><Plus size={17}/>上传简历</button>
+    </section>}
     {docs?.length && !visible?.length ? <Blank title="没有匹配的简历">试试更短的关键词</Blank> : null}
     {!!visible?.length && <div className="doc-grid">
       {visible.map(doc => <article key={doc.id} className="doc-card"><Link to={'/documents/' + doc.id}>

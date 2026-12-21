@@ -125,28 +125,11 @@ function WorkspaceDocument({id}: {id: string}) {
     setFilter(value)
     setSelected('')
   }
-  function locate(mark: string, pageNo?: number) {
-    setHidden(false)
-    setCandidate(false)
-    setComparing(false)
-    setShowAnnotations(true)
-    setFilter('all')
-    setSelected(mark)
-    window.requestAnimationFrame(() => {
-      const target = document.getElementById('annotation-' + mark)
-      if (target) target.scrollIntoView({ block: 'center' })
-      else {
-        const page = pageNo === undefined ? null : document.getElementById('resume-page-' + pageNo)
-        if (page) page.scrollIntoView({ block: 'start' })
-        else scrollToPreviewStart()
-      }
-    })
-  }
   function onMark(mark: Annotation) {
     setSelected(mark.id)
-    window.requestAnimationFrame(() => {
-      document.getElementById('finding-' + mark.annotationId)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'nearest' })
-    })
+    if (matchMedia('(max-width:720px)').matches) {
+      requestAnimationFrame(() => document.getElementById('team-controls')?.scrollIntoView())
+    }
   }
   if (!detail || !currentVersion) return <main className="shell workspace">
     <div className="workspace-loading-nav"><Link className="btn workspace-back" to="/"><ArrowLeft size={20} aria-hidden="true" />返回我的简历</Link></div>
@@ -155,6 +138,7 @@ function WorkspaceDocument({id}: {id: string}) {
   function showDraft() {
     setHidden(false)
     setComparing(false)
+    setSelected('')
     setCandidate(true)
     requestAnimationFrame(() => documentPane.current?.scrollIntoView({block:'nearest'}))
   }
@@ -207,13 +191,22 @@ function WorkspaceDocument({id}: {id: string}) {
         </div>
         {!hidden && <div className="zoom-tools">
           <button aria-label="缩小" title="缩小" disabled={zoom <= 50} onClick={() => change(zoom - 10)}><Minus size={15}/></button>
-          <button aria-label="适合宽度" title="适合宽度" onClick={() => change(100)}>{zoom}%</button>
+          <button aria-label="适合宽度" title="恢复适合宽度" onClick={() => change(100)}>{zoom}%</button>
           <button aria-label="放大" title="放大" disabled={zoom >= 300} onClick={() => change(zoom + 10)}><Plus size={15}/></button>
         </div>}
       </section>
+      {!hidden && <div className="splitter" role="separator" aria-label="调整简历宽度" aria-orientation="vertical"
+        title="拖动调整宽度，双击恢复" onDoubleClick={e => e.currentTarget.parentElement!.style.removeProperty('--split')}
+        onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)}
+        onPointerMove={e => {
+          if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+          const grid = e.currentTarget.parentElement!
+          const rect = grid.getBoundingClientRect()
+          grid.style.setProperty('--split', (100 * (e.clientX - rect.left) / rect.width) + '%')
+        }}/>}
       <aside className="workspace-sidebar" aria-label="简历与团队对话">
         <TeamPanel key={currentVersion.id} id={currentVersion.id} state={team.state} offline={team.offline}
-          preview={showDraft} selected={selected} locate={locate} saved={id => void refresh().then(data => { if (data?.currentVersionId === id) setVersion(id, true) })} />
+          preview={showDraft} selected={selected} clearMark={() => setSelected('')} saved={id => void refresh().then(data => { if (data?.currentVersionId === id) setVersion(id, true) })} />
       </aside>
     </div>
     {upload && <Upload documentId={id} parent={currentVersion} close={() => setUpload(false)} done={item => {

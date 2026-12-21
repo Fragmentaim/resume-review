@@ -50,6 +50,9 @@ export function From({by, to, ts}: {by: Speaker; to?: Speaker[] | null; ts?: str
 }
 
 const tools: Record<string, string> = {
+  cccc_actor:'查看团队成员', cccc_agent_state:'同步工作状态', cccc_repo:'查看工作区',
+  cccc_capability_search:'查找可用工具', cccc_capability_use:'使用团队能力', cccc_help:'查看协作说明',
+  cccc_message_history:'查看历史消息', cccc_file:'读取工作区文件',
   Skill: '加载技能', Glob: '查找文件', Grep: '搜索正文', cccc_bootstrap: '了解团队分工',
   Read: '读取草稿', Edit: '编辑草稿', Write: '写入草稿',
   view_resume: '查看简历原图', get_ocr_blocks: '读取简历段落', list_annotations: '查看已有批注',
@@ -90,18 +93,52 @@ function format(value: unknown): string {
 function result(text: string) {
   try { return JSON.parse(text) } catch { return text }
 }
-export function receipt(part: Part) {
+function receipt(part: Part) {
   if (!part.tool?.startsWith('cccc_message_') || !part.output?.length) return
   return result(part.output[0])?.event
 }
 
-export function Tool({part, version}: {part: Part; version: string}) {
+function toolLabel(part: Part) {
+  const action = part.input?.action
+  if (part.tool === 'cccc_task') {
+    if (action === 'create') {
+      const assignee = part.input?.assignee
+      return typeof assignee === 'string' && assignee ? '分配任务给' + person(assignee) : '创建任务'
+    }
+    if (action === 'update') return '更新任务'
+    if (action === 'list' || action === 'get') return '查看任务'
+  }
+  return tools[part.tool!] ?? part.tool
+}
+
+function failedCall(part: Part) {
+  return part.status === 'failed' || (part.tool?.startsWith('cccc_') && part.output?.some(text => result(text)?.error?.code))
+}
+
+export function ToolGroup({calls, version}: {calls: Part[]; version: string}) {
+  const [open, setOpen] = useState(false)
+  const running = calls.find(p => p.status === 'running')
+  const assigned = calls.filter(p => p.tool === 'cccc_task' && p.input?.action === 'create' &&
+    p.input.assignee && p.status === 'done' && !failedCall(p)).length
+  const failed = calls.filter(failedCall).length
+  return <details className="tool-group" onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary>
+      {running ? <><LoaderCircle className="spin" size={14}/>{person(running.actor)}正在{toolLabel(running)}</> :
+        <>{assigned > 0 && '已分配 ' + assigned + ' 项任务，'}调用了 {calls.length} 次工具</>}
+      {!!failed && <span>{failed} 次失败</span>}
+      <ChevronRight size={14}/>
+    </summary>
+    {open && calls.map((part,i) => <Tool key={part.call ?? i} part={part} version={version}/>)}
+  </details>
+}
+
+function Tool({part, version}: {part: Part; version: string}) {
   const [open, setOpen] = useState(false)
   const name = part.tool!
-  const error = part.status === 'failed'
+  const error = failedCall(part)
   const active = part.status === 'running'
   const page = Number(part.input?.page_no)
-  const label = tools[name] ?? '调用工具'
+  const label = toolLabel(part)
   const input = format(part.input) || (['view_resume','get_ocr_blocks'].includes(name) ? '简历全部页面' : '无需额外参数')
   const output = () => {
     if (active) return '等待返回…'
@@ -131,7 +168,7 @@ export function Tool({part, version}: {part: Part; version: string}) {
   return <details className="chat-tool" onToggle={e => setOpen(e.currentTarget.open)}>
     <summary>
       {active ? <LoaderCircle size={14} className="spin"/> : error ? <CircleAlert size={14}/> : <CircleCheck size={14}/>}
-      {label}{page > 0 && <span>第 {page} 页</span>}
+      <small>{person(part.actor)}</small>{label}{page > 0 && <span>第 {page} 页</span>}
       <span className="tool-state">{active ? '执行中' : error ? '失败' : '完成'}</span><ChevronRight size={14}/>
     </summary>
     {open && <div className="tool-data">

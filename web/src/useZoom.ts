@@ -12,12 +12,15 @@ export function useZoom(pane: RefObject<HTMLDivElement | null>, view: string) {
     const prev = scale.current
     if (!el || next === prev) return
     const rect = el.getBoundingClientRect()
-    const x = point ? point.clientX - rect.left : el.clientWidth / 2
-    const y = point ? point.clientY - rect.top : el.clientHeight / 2
-    const left = (el.scrollLeft + x - Math.max(0, (100 - prev) * el.clientWidth / 200)) * next / prev - x
-    const top = (el.scrollTop + y) * next / prev - y
+    const x = point?.clientX ?? rect.left + el.clientWidth / 2
+    const y = point?.clientY ?? rect.top + el.clientHeight / 2
+    const paper = el.firstElementChild!
+    const before = paper.getBoundingClientRect()
     el.style.setProperty('--paper-width', next + '%')
-    el.scrollTo(left, top)
+    const after = paper.getBoundingClientRect()
+    const ratio = after.width / before.width
+    el.scrollBy(after.left + (x - before.left) * ratio - x,
+      after.top + (y - before.top) * ratio - y)
     scale.current = next
     setZoom(next)
   }
