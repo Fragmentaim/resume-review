@@ -3,6 +3,7 @@ import json
 import os
 import socketserver
 import sys
+import time
 import uuid
 
 
@@ -133,6 +134,8 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
         if call:
             name, args = steps[len(calls)]
             print("STEP", role, name, flush=True)
+        # Pace the synthetic stream so the PTY sees distinct model turns.
+        time.sleep(0.8)
         mid = uuid.uuid4().hex[:10]
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")

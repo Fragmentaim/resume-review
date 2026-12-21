@@ -4,6 +4,7 @@ root=$(mktemp -d)
 name=jp-test-$$
 cleanup() {
   docker exec "$name" sh -c 'cat /sys/fs/cgroup/memory.events; tail -n 6 /state/*/daemon.log' || true
+  grep -hE '"kind":"(actor.stop|runtime.delivery)"' "$root"/state/cccc/groups/*/ledger.jsonl || true
   docker logs "$name" 2>&1 | tail -15
   docker rm -fv "$name"
   kill "$provider"
