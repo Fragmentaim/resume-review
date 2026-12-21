@@ -115,6 +115,7 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
             steps.extend([
                 ("mcp__cccc__cccc_bootstrap", {"group_id": group.name}),
                 ("mcp__cccc__cccc_help", {"group_id": group.name}),
+                ("mcp__cccc__cccc_task", {"group_id": group.name, "action": "create", "title": "检查版式", "assignee": "designer"}),
             ])
             steps.append(("mcp__cccc__cccc_message_send", {
                 "to": ["designer"],

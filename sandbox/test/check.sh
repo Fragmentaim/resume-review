@@ -31,6 +31,7 @@ control() {
 control members | jq -e '[.[]|select(.enabled and (.running|not))]|length==4'
 control send -d '{"id":"fixture-1","role":"advisor","text":"请查看原文"}'
 check_calls() {
+  jq -e 'any(.tasks[]; .title=="检查版式" and .assignee=="designer" and .id and .status)' "$root/bridge/history.json"
   control activity | jq -e '[.[] | select(.tool=="view_resume" and .status=="done") | .actor] | unique == ["advisor","designer"]'
 }
 for i in {1..75}; do

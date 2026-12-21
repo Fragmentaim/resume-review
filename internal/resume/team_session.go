@@ -21,18 +21,19 @@ import (
 // A session is pinned to an immutable version for the lifetime of its socket.
 // Neither a message nor MCP arguments can select another user's version.
 type Team struct {
-	version   postgres.ResumeVersion
-	db        *gorm.DB
-	store     *render.Service
-	mu        sync.Mutex
-	checked   string
-	config    *teamRegistry
-	dir       string
-	control   http.Client
-	launch    sync.Mutex
-	listening bool
-	eventMu   sync.Mutex
-	changed   chan struct{}
+	version      postgres.ResumeVersion
+	db           *gorm.DB
+	store        *render.Service
+	mu           sync.Mutex
+	checked      string
+	config       *teamRegistry
+	dir          string
+	control      http.Client
+	launch       sync.Mutex
+	closeGateway func()
+	deleted      bool
+	eventMu      sync.Mutex
+	changed      chan struct{}
 }
 
 type annotation struct {

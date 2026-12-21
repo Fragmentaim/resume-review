@@ -51,3 +51,31 @@ export function useZoom(pane: RefObject<HTMLDivElement | null>, view: string) {
   }, [pane, view])
   return {zoom, change}
 }
+
+export function usePan(pane: RefObject<HTMLDivElement | null>, view: string) {
+  useEffect(() => {
+    if (!pane.current) return
+    const el = pane.current
+    let start: {id: number; x: number; y: number} | undefined
+    function down(e: PointerEvent) {
+      if (e.pointerType === 'touch' || e.button !== 0) return
+      start = {id:e.pointerId, x:e.clientX + el.scrollLeft, y:e.clientY + el.scrollTop}
+    }
+    function move(e: PointerEvent) {
+      if (start?.id !== e.pointerId || !(e.buttons & 1)) return
+      const x = start.x - e.clientX
+      const y = start.y - e.clientY
+      if (!el.hasPointerCapture(e.pointerId)) {
+        if (Math.hypot(x-el.scrollLeft,y-el.scrollTop) < 5) return
+        el.setPointerCapture(e.pointerId)
+      }
+      el.scrollTo(x,y)
+    }
+    el.addEventListener('pointerdown',down)
+    el.addEventListener('pointermove',move)
+    return () => {
+      el.removeEventListener('pointerdown',down)
+      el.removeEventListener('pointermove',move)
+    }
+  }, [pane,view])
+}

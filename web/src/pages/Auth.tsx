@@ -207,6 +207,7 @@ export function Auth({onUser}: {onUser: (user: User) => void}) {
     <ReviewDemo />
     <form className="auth-form" onSubmit={submit}>
       <h1>登录简评</h1>
+      <p className="auth-caption">{codeSent ? '验证码已发送，请查收邮件' : '用邮箱登录，继续打磨你的简历'}</p>
       <div className="auth-fields">
         <label className="auth-field"><Mail size={18} strokeWidth={1.65} aria-hidden="true" /><span className="visually-hidden">邮箱</span>
           <input type="email" name="email" autoComplete="email" value={email} disabled={busy} onChange={event => {

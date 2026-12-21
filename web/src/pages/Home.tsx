@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { ChevronRight, Clock3, Layers2, Plus } from 'lucide-react'
+import { Clock3, Layers2, Plus, Search } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, errorText, fileURL } from '../api'
 import { Blank, Busy, ErrorNote } from '../ui'
 import { Upload } from '../Upload'
 import { timestamp } from '../types'
 import type { DocSummary } from '../types'
+import { Manage } from '../Manage'
 
 export function Home() {
   const nav = useNavigate()
@@ -17,29 +18,32 @@ export function Home() {
     api<DocSummary[]>('/documents').then(setDocs).catch(err => setError(errorText(err)))
   }
   useEffect(load, [])
+  const [query, setQuery] = useState('')
+  const visible = docs?.filter(doc => doc.title.toLowerCase().includes(query.trim().toLowerCase()))
   function openUpload() { setUpload(true) }
   return <main className="shell home">
     <div className="home-heading">
       <h1>我的简历</h1>
+      <label className="library-search"><Search size={16}/><input type="search" placeholder="搜索简历" aria-label="搜索简历" value={query} onChange={e=>setQuery(e.target.value)}/></label>
       <button type="button" className="btn btn-primary" onClick={openUpload}><Plus size={18} />上传简历</button>
     </div>
     {error && <div className="retry-line"><ErrorNote message={error} /><button className="btn btn-quiet" onClick={load}>重试</button></div>}
     {!docs && !error && <div className="panel loading-panel"><Busy label="正在加载简历" /></div>}
     {docs?.length === 0 && <div className="panel home-empty"><Blank title="上传第一份简历">添加文档或图片后即可开始评审。</Blank></div>}
-    {!!docs?.length && <div className="doc-grid">
-      {docs.map(doc => <Link key={doc.id} className="doc-card" to={'/documents/' + doc.id}>
+    {docs?.length && !visible?.length ? <Blank title="没有匹配的简历">试试更短的关键词</Blank> : null}
+    {!!visible?.length && <div className="doc-grid">
+      {visible.map(doc => <article key={doc.id} className="doc-card"><Link to={'/documents/' + doc.id}>
         <div className="doc-cover"><img src={fileURL(doc.currentVersionId, 1)} alt="" loading="lazy" decoding="async" /></div>
         <div className="doc-info">
           <div className="doc-name">
             <h2 title={doc.title}>{doc.title}</h2>
-            <span className="card-arrow" aria-hidden="true"><ChevronRight size={17} /></span>
           </div>
           <div className="doc-meta">
             <span><Layers2 size={14} strokeWidth={1.7} aria-hidden="true" />{doc.versionCount} 个版本</span>
             <time dateTime={doc.updatedAt}><Clock3 size={14} strokeWidth={1.7} aria-hidden="true" />更新于 {timestamp(doc.updatedAt)}</time>
           </div>
         </div>
-      </Link>)}
+      </Link><Manage doc={doc} changed={load}/></article>)}
     </div>}
     {upload && <Upload close={() => setUpload(false)} done={item => nav('/documents/' + item.id)} />}
   </main>

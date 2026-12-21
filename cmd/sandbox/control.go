@@ -70,6 +70,15 @@ func members(id string) ([]member, error) {
 	return result.Actors, err
 }
 
+type task struct {
+	ID           string   `json:"id"`
+	Title        string   `json:"title"`
+	Status       string   `json:"status"`
+	Assignee     string   `json:"assignee"`
+	WaitingOn    string   `json:"waiting_on,omitempty"`
+	Dependencies []string `json:"open_blocked_by,omitempty"`
+}
+
 func saveHistory(id string, history *transcript) error {
 	chat, err := messages(id)
 	if err != nil {
@@ -79,13 +88,19 @@ func saveHistory(id string, history *transcript) error {
 	if err != nil {
 		return err
 	}
+	var board struct {
+		Tasks []task `json:"tasks"`
+	}
+	if err := request("task_list", fields{"group_id": id}, &board); err != nil {
+		return err
+	}
 	working := []string{}
 	for _, a := range actors {
 		if a.Running && a.State == "working" {
 			working = append(working, a.ID)
 		}
 	}
-	data, err := json.Marshal(fields{"messages": chat, "activity": history.snapshot(), "working": working})
+	data, err := json.Marshal(fields{"messages": chat, "activity": history.snapshot(), "working": working, "tasks": board.Tasks})
 	if err != nil {
 		return err
 	}

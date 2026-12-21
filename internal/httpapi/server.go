@@ -42,6 +42,9 @@ func New(accounts *account.Service, resumes *resume.Service, pagesQueue *pageque
 	mux.HandleFunc("POST /api/documents", server.auth(false, server.upload))
 	mux.HandleFunc("GET /api/documents", server.auth(false, server.documents))
 	mux.HandleFunc("GET /api/documents/{id}", server.auth(false, server.document))
+	mux.HandleFunc("PATCH /api/documents/{id}", server.auth(false, server.manageDocument))
+	mux.HandleFunc("DELETE /api/documents/{id}", server.auth(false, server.manageDocument))
+	mux.HandleFunc("DELETE /api/versions/{id}", server.auth(false, server.deleteVersion))
 	mux.HandleFunc("POST /api/documents/{id}/versions", server.auth(false, server.upload))
 	mux.HandleFunc("GET /api/versions/{id}/team/events", server.withTeam(server.teamEvents))
 	mux.HandleFunc("GET /api/versions/{id}/team/preview", server.withTeam(server.teamPreview))
@@ -144,6 +147,10 @@ func replyError(w http.ResponseWriter, status int, code, message string) {
 }
 
 func serverError(w http.ResponseWriter, err error) {
+	if resume.IsInvalid(err) {
+		replyError(w, 409, "conflict", err.Error())
+		return
+	}
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		replyError(w, 404, "not_found", "找不到该记录")
 		return
