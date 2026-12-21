@@ -8,7 +8,7 @@ cleanup() {
   docker logs "$name" 2>&1 | tail -15
   docker rm -fv "$name"
   kill "$provider"
-  grep -E "RUNTIME |STEP |RESULT |MCP |TOOLS |UNEXPECTED|FILE|DENIED" "$root/provider.log" || cat "$root/provider.log"
+  grep -E "RUNTIME |STEP |RESULT |MCP |TOOLS |UNEXPECTED|MISSING|FILE|DENIED" "$root/provider.log" || cat "$root/provider.log"
   rm -rf "$root"
 }
 trap cleanup EXIT
@@ -35,6 +35,7 @@ for i in {1..75}; do
   sleep 1
 done
 check_calls
+control activity | jq -e '[.[] | select(.actor=="advisor" and .status=="done") | .tool] | contains(["cccc_bootstrap","cccc_help"])'
 grep -q DENIED "$root/provider.log"
 grep -q 'RUNTIME /runtime/advisor .*PreToolUse.*cccc_message_send' "$root/provider.log"
 grep -q 'RUNTIME /runtime/designer .*PostToolUse.*Edit' "$root/provider.log"
@@ -43,7 +44,7 @@ grep -q "TOOLS deepseek-flash .*max" "$root/provider.log"
 control messages | jq -e 'any(.[];.by=="advisor" and .data.to==["designer"])'
 grep -q 'MCP /mcp/advisor tools/call' "$root/provider.log"
 grep -q 'MCP /mcp/designer tools/call' "$root/provider.log"
-if grep -Eq 'UNEXPECTED TOOL|MCP /mcp/(editor|reviewer)' "$root/provider.log"; then exit 1; fi
+if grep -Eq 'UNEXPECTED TOOL|MISSING TOOL|MCP /mcp/(editor|reviewer)' "$root/provider.log"; then exit 1; fi
 control members | jq -e 'all(.[];.enabled and (.id=="advisor" or .id=="designer" or (.running|not)))'
 docker stats --no-stream "$name"
 jq -e 'any(.messages[];.by=="advisor" and .data.to==["designer"])' "$root/bridge/history.json"

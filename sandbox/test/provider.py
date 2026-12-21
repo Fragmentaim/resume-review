@@ -1,6 +1,7 @@
 import http.server
 import json
 import os
+from pathlib import Path
 import socketserver
 import sys
 import time
@@ -91,21 +92,10 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
         tools = [i["name"] for i in b.get("tools", []) if "name" in i]
         print("TOOLS", b.get("model"), b.get("output_config"), b.get("max_tokens"), tools, flush=True)
         designer = "/designer/" in self.path
-        allowed = {
-            "mcp__cccc__cccc_" + name
-            for name in [
-                "message_send",
-                "message_reply",
-                "inbox_read",
-                "inbox_mark_read",
-                "context_get",
-                "task",
-            ]
-        } | {"mcp__resume__view_resume"}
-        allowed.add("Read")
+        allowed = {"Read", "mcp__resume__view_resume"}
         if designer:
             allowed.update(["Write", "Edit"])
-        if set(tools) - allowed:
+        if any(not name.startswith("mcp__cccc__") and name not in allowed for name in tools):
             print("UNEXPECTED TOOL", tools, flush=True)
         calls = [
             part["name"]
@@ -129,6 +119,11 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
             if "只能访问" in str(b["messages"]) and "root:x:" not in str(b["messages"]):
                 print("DENIED", flush=True)
         else:
+            group, = (Path(sys.argv[1]).parent / "state/cccc/groups").glob("g_*")
+            steps.extend([
+                ("mcp__cccc__cccc_bootstrap", {"group_id": group.name}),
+                ("mcp__cccc__cccc_help", {"group_id": group.name}),
+            ])
             steps.append(("mcp__cccc__cccc_message_send", {
                 "to": ["designer"],
                 "text": "请检查版式",
@@ -138,6 +133,8 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
         call = tools and len(calls) < len(steps)
         if call:
             name, args = steps[len(calls)]
+            if name not in tools:
+                print("MISSING TOOL", role, name, flush=True)
             print("STEP", role, name, flush=True)
         # Pace the synthetic stream so the PTY sees distinct model turns.
         time.sleep(0.8)
