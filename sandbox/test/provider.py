@@ -8,7 +8,7 @@ import uuid
 
 class TestProvider(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path == "/draft/designer":
+        if self.path in ("/draft/designer", "/draft/advisor"):
             self.send_response(200)
             self.end_headers()
             self.wfile.write(b'{"revision":"r1","html":"","css":""}')
@@ -95,28 +95,30 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
             for part in msg["content"]
             if isinstance(part, dict) and part["type"] == "tool_use"
         ]
-        call = not calls and "mcp__resume__view_resume" in tools
-        send = (
-            calls == ["mcp__resume__view_resume"]
-            and "请查看原文" in str(b["messages"])
-            and "mcp__cccc__cccc_message_send" in tools
-        )
-        name = "mcp__cccc__cccc_message_send" if send else "mcp__resume__view_resume"
-        args = {}
-        call = call or send
-        if designer and calls:
-            path = "/work/designer/resume.html"
-            steps = [
-                ("Read", {"file_path": path}),
+        role = "designer" if designer else "advisor"
+        path = f"/work/{role}/resume.html"
+        steps = [
+            ("Read", {"file_path": path}),
+            ("mcp__resume__view_resume", {}),
+        ]
+        if designer:
+            steps.extend([
                 ("Write", {"file_path": path, "content": "<p>draft</p>"}),
-                ("Edit", {"file_path": path, "old_string":"draft", "new_string":"ready"}),
+                ("Edit", {"file_path": path, "old_string": "draft", "new_string": "ready"}),
                 ("Read", {"file_path": "/etc/passwd"}),
-            ]
-            if len(calls) <= len(steps):
-                name, args = steps[len(calls)-1]
-                call = True
-            elif "只能访问" in str(b["messages"]) and "root:x:" not in str(b["messages"]):
+            ])
+            if "只能访问" in str(b["messages"]) and "root:x:" not in str(b["messages"]):
                 print("DENIED", flush=True)
+        else:
+            steps.append(("mcp__cccc__cccc_message_send", {
+                "to": ["designer"],
+                "text": "请检查版式",
+                "insight": "页首信息过密，请核对原图中联系方式与求职意向是否应该分行。",
+                "mode": "send",
+            }))
+        call = tools and len(calls) < len(steps)
+        if call:
+            name, args = steps[len(calls)]
         mid = uuid.uuid4().hex[:10]
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -165,16 +167,7 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
                 index=1,
                 delta=dict(
                     type="input_json_delta",
-                    partial_json=json.dumps(
-                        {
-                            "to": ["designer"],
-                            "text": "请检查版式",
-                            "insight": "页首信息过密，请核对原图中联系方式与求职意向是否应该分行。",
-                            "mode": "send",
-                        }
-                        if send
-                        else args
-                    ),
+                    partial_json=json.dumps(args),
                 ),
             )
             emit("content_block_stop", index=1)
