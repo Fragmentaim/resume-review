@@ -1,6 +1,6 @@
 --- a/crates/cccc-daemon/src/ops/codex_voice_analyst/claude/command.rs
 +++ b/crates/cccc-daemon/src/ops/codex_voice_analyst/claude/command.rs
-@@ -120,7 +120,12 @@
+@@ -120,7 +120,11 @@
          ]),
          SessionPurpose::Actor => {}
      }
@@ -8,7 +8,6 @@
 +    arguments.extend([
 +        "--permission-mode".into(), "dontAsk".into(),
 +        "--disable-slash-commands".into(), "--strict-mcp-config".into(),
-+        "--tools".into(), String::new(),
 +        "--allowedTools".into(), "mcp__cccc".into(), "mcp__resume".into(),
 +    ]);
 

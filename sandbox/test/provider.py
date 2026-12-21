@@ -8,12 +8,23 @@ import uuid
 
 class TestProvider(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_error(405)
+        if self.path == "/draft/designer":
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"revision":"r1","html":"","css":""}')
+        else:
+            self.send_error(405)
 
     def do_POST(self):
         b = json.loads(
             self.rfile.read(int(self.headers.get("content-length", "0"))) or "{}"
         )
+        if self.path == "/draft/designer":
+            print("FILE", b, flush=True)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"revision":"r2"}')
+            return
         if self.path == "/changed":
             self.send_response(204)
             self.end_headers()
@@ -59,7 +70,8 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b'{"input_tokens":200}')
             return
         tools = [i["name"] for i in b.get("tools", []) if "name" in i]
-        print("TOOLS", b.get("model"), tools, flush=True)
+        print("TOOLS", b.get("model"), b.get("output_config"), b.get("max_tokens"), tools, flush=True)
+        designer = "/designer/" in self.path
         allowed = {
             "mcp__cccc__cccc_" + name
             for name in [
@@ -71,6 +83,9 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
                 "task",
             ]
         } | {"mcp__resume__view_resume"}
+        allowed.add("Read")
+        if designer:
+            allowed.update(["Write", "Edit"])
         if set(tools) - allowed:
             print("UNEXPECTED TOOL", tools, flush=True)
         calls = [
@@ -86,7 +101,22 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
             and "请查看原文" in str(b["messages"])
             and "mcp__cccc__cccc_message_send" in tools
         )
+        name = "mcp__cccc__cccc_message_send" if send else "mcp__resume__view_resume"
+        args = {}
         call = call or send
+        if designer and calls:
+            path = "/work/designer/resume.html"
+            steps = [
+                ("Read", {"file_path": path}),
+                ("Write", {"file_path": path, "content": "<p>draft</p>"}),
+                ("Edit", {"file_path": path, "old_string":"draft", "new_string":"ready"}),
+                ("Read", {"file_path": "/etc/passwd"}),
+            ]
+            if len(calls) <= len(steps):
+                name, args = steps[len(calls)-1]
+                call = True
+            elif "只能访问" in str(b["messages"]) and "root:x:" not in str(b["messages"]):
+                print("DENIED", flush=True)
         mid = uuid.uuid4().hex[:10]
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -126,9 +156,7 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
                 content_block=dict(
                     type="tool_use",
                     id="toolu_" + mid,
-                    name="mcp__cccc__cccc_message_send"
-                    if send
-                    else "mcp__resume__view_resume",
+                    name=name,
                     input={},
                 ),
             )
@@ -145,7 +173,7 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
                             "mode": "send",
                         }
                         if send
-                        else {}
+                        else args
                     ),
                 ),
             )
