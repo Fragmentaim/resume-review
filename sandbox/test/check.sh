@@ -8,7 +8,7 @@ cleanup() {
   docker logs "$name" 2>&1 | tail -15
   docker rm -fv "$name"
   kill "$provider"
-  grep -E "STEP |RESULT |MCP |TOOLS |UNEXPECTED|FILE|DENIED" "$root/provider.log" || cat "$root/provider.log"
+  grep -E "RUNTIME |STEP |RESULT |MCP |TOOLS |UNEXPECTED|FILE|DENIED" "$root/provider.log" || cat "$root/provider.log"
   rm -rf "$root"
 }
 trap cleanup EXIT
@@ -36,6 +36,8 @@ for i in {1..75}; do
 done
 check_calls
 grep -q DENIED "$root/provider.log"
+grep -q 'RUNTIME /runtime/advisor .*PreToolUse.*cccc_message_send' "$root/provider.log"
+grep -q 'RUNTIME /runtime/designer .*PostToolUse.*Edit' "$root/provider.log"
 grep -q "FILE .*<p>ready</p>.*r2" "$root/provider.log"
 grep -q "TOOLS deepseek-flash .*max" "$root/provider.log"
 control messages | jq -e 'any(.[];.by=="advisor" and .data.to==["designer"])'

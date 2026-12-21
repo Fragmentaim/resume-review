@@ -46,3 +46,13 @@ sudo bash scripts/install-team.sh
 每个版本的容器在 /work 挂载临时文件系统。Claude Code 的 Read 通过 PreToolUse 从版本专属网关获取最新草稿，写入 /work/角色/resume.html 或 resume.css 并记录该文件的修订号。只有原件时内容为空，设计师用页图和 OCR 还原。原始上传件与正式版本不挂载到工作目录。
 
 顾问和审查员只读，编辑师只能改 HTML 正文，设计师可改 HTML 与 CSS。Write 或 Edit 完成后，PostToolUse 用读取时的修订号同步单个文件。若其他成员抢先修改，网关拒绝覆盖，成员重新 Read 后再改。只有成功同步的草稿会持久化。render_draft 继续负责生成预览，submit_draft 继续负责提交审核结果。
+
+## 排查角色中途退出
+
+观测后台选择“运行事件”，按版本 ID、角色或会话 ID 筛选。Claude Code 的 SessionStart、SessionEnd 和工具调用钩子通过版本专属 socket 发给 Go 网关。PreToolUse 与 PostToolUse 或 PostToolUseFailure 用工具调用 ID 配对。文件访问被拒和同步失败会在对应事件的 reason 中标明。运行事件只带元数据，耗时表示事件上报耗时。调用统计仅包含原有模型与业务工具。
+
+进程被强制结束时可能缺少 SessionEnd。查同一版本和角色的 ActorStop，核对 CCCC 返回的 reason、exit_code 与容器累计 oom_kill_total。累计值只说明该容器的历史，不能单独证明某个进程的退出原因。整个容器突然消失时仍需查宿主机日志。
+
+未配置云端归档时查应用标准输出中的 agent.runtime。CI 通过离线接收端打印 RUNTIME。云端沿用已有 ARMS 与 SLS，计数指标 agent.runtime.events 只按角色、事件类别和失败标记分组。
+
+Linux 沙箱在 SessionStart 注册 pidfd，按 PID 监听 Claude 进程退出。ProcessExit 的 missing_session_end 表示没有观测到对应的结束钩子。Claude 可能在同一会话中重启，排查时同时核对 PID 和 session_id。仅凭这条记录无法判定信号来源。每个进程的 PID 仅在当前容器中有意义。

@@ -39,6 +39,7 @@ func (s *Team) listen() error {
 	}}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /mcp/{role}", s.mcp)
+	mux.HandleFunc("POST /runtime/{role}", s.runtimeEvent)
 	mux.HandleFunc("GET /draft/{role}", s.draftFile)
 	mux.HandleFunc("POST /draft/{role}", s.draftFile)
 	mux.HandleFunc("POST /changed", func(w http.ResponseWriter, r *http.Request) { s.notify(); w.WriteHeader(204) })

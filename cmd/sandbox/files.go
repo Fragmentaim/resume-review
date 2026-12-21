@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/Fragmentaim/resume-review/internal/runtimeevent"
 )
 
 func fileTools(role string) ([]string, error) {
@@ -17,15 +19,11 @@ func fileTools(role string) ([]string, error) {
 	if role == "designer" || role == "editor" {
 		tools = "Read,Write,Edit"
 	}
-	hook := func(matcher string) []fields {
-		return []fields{{"matcher": matcher, "hooks": []fields{{
-			"type": "command", "command": "/usr/local/bin/sandbox file " + role,
-		}}}}
+	hooks := fields{}
+	for _, name := range []string{"SessionStart", "SessionEnd", "PreToolUse", "PostToolUse", "PostToolUseFailure"} {
+		hooks[name] = []fields{{"hooks": []fields{{"type": "command", "command": "exec /usr/local/bin/sandbox hook " + role}}}}
 	}
-	settings, err := json.Marshal(fields{"hooks": fields{
-		"PreToolUse":  hook("^(Read|Write|Edit)$"),
-		"PostToolUse": hook("^(Write|Edit)$"),
-	}})
+	settings, err := json.Marshal(fields{"hooks": hooks})
 	if err != nil {
 		return nil, err
 	}
@@ -33,18 +31,36 @@ func fileTools(role string) ([]string, error) {
 }
 
 type fileEvent struct {
-	Event string `json:"hook_event_name"`
-	Tool  string `json:"tool_name"`
+	runtimeevent.Event
 	Input struct {
 		Path string `json:"file_path"`
 	} `json:"tool_input"`
 }
 
-func fileHook(role string) error {
+func claudeHook(role string) error {
 	var event fileEvent
 	if err := json.NewDecoder(os.Stdin).Decode(&event); err != nil {
 		return err
 	}
+	var err error
+	switch event.Tool {
+	case "Read", "Write", "Edit":
+		if event.Kind == "PreToolUse" || (event.Kind == "PostToolUse" && event.Tool != "Read") {
+			err = fileHook(role, event)
+			if err != nil {
+				event.Reason = "draft_sync"
+				if event.Kind == "PreToolUse" {
+					event.Reason = "file_access"
+				}
+			}
+		}
+	}
+	event.PID = os.Getppid()
+	report(role, event.Event)
+	return err
+}
+
+func fileHook(role string, event fileEvent) error {
 	path, err := filepath.Abs(event.Input.Path)
 	if err != nil {
 		return err
@@ -59,7 +75,7 @@ func fileHook(role string) error {
 	if err := syncFile(local+"/draft/"+role, path, event); err != nil {
 		return err
 	}
-	if event.Event == "PreToolUse" {
+	if event.Kind == "PreToolUse" {
 		fmt.Println(`{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}`)
 	}
 	return nil
@@ -89,7 +105,7 @@ func syncFile(endpoint, path string, event fileEvent) error {
 	if errors.Is(err, os.ErrNotExist) {
 		return errors.New("请先用 Read 读取目标文件")
 	}
-	if err != nil || event.Event == "PreToolUse" {
+	if err != nil || event.Kind == "PreToolUse" {
 		return err
 	}
 	content, err := os.ReadFile(path)

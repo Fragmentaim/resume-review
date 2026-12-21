@@ -23,3 +23,17 @@ func TestAssembleTeamCalls(t *testing.T) {
 		}
 	}
 }
+
+func TestRuntimeToolEvent(t *testing.T) {
+	runs, err := assemble([]map[string]string{{
+		"spanName": "runtime.PostToolUseFailure", "statusCode": "2", "startTime": "1000000", "duration": "100",
+		"attributes": `{"run.id":"run","version.id":"v1","session.id":"s1","tool.id":"t1","agent":"designer","tool":"Edit"}`,
+	}})
+	if err != nil || len(runs) != 1 {
+		t.Fatal(runs, err)
+	}
+	r := runs[0]
+	if !r.Failed || r.Kind != "runtime" || r.Version != "v1" || r.Session != "s1" || r.Call != "t1" || r.Tool != "Edit" || r.Entries[0].Name != "PostToolUseFailure" {
+		t.Fatal(r)
+	}
+}

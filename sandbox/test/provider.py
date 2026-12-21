@@ -20,6 +20,11 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
         b = json.loads(
             self.rfile.read(int(self.headers.get("content-length", "0"))) or "{}"
         )
+        if self.path.startswith("/runtime/"):
+            print("RUNTIME", self.path, b, flush=True)
+            self.send_response(204)
+            self.end_headers()
+            return
         if self.path == "/draft/designer":
             print("FILE", b, flush=True)
             self.send_response(200)

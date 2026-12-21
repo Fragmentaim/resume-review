@@ -10,6 +10,10 @@ import (
 )
 
 type Run struct {
+	Version  string  `json:"version,omitempty"`
+	Session  string  `json:"session,omitempty"`
+	Call     string  `json:"call,omitempty"`
+	Tool     string  `json:"tool,omitempty"`
 	ID       string  `json:"id"`
 	Kind     string  `json:"kind"`
 	Trace    string  `json:"trace"`
@@ -50,7 +54,10 @@ func assemble(logs []map[string]string) ([]Run, error) {
 	out := make([]Run, 0, len(logs))
 	for _, row := range logs {
 		name := row["spanName"]
-		if name != "llm.chat" && !strings.HasPrefix(name, "tool.") {
+		kind, operation, _ := strings.Cut(name, ".")
+		if name == "llm.chat" {
+			kind, operation = "model", name
+		} else if kind != "tool" && kind != "runtime" {
 			continue
 		}
 		var attrs map[string]string
@@ -64,14 +71,10 @@ func assemble(logs []map[string]string) ([]Run, error) {
 		if err != nil {
 			return nil, err
 		}
-		kind := "tool"
-		if name == "llm.chat" {
-			kind = "model"
-		}
-		run := &Run{ID: attrs["run.id"], Trace: row["traceId"], Kind: kind, Start: start, Duration: duration, Failed: row["statusCode"] == "2"}
+		run := &Run{Version: attrs["version.id"], Session: attrs["session.id"], Call: attrs["tool.id"], Tool: attrs["tool"], ID: attrs["run.id"], Trace: row["traceId"], Kind: kind, Start: start, Duration: duration, Failed: row["statusCode"] == "2"}
 
 		role := attrs["agent"]
-		entry := Entry{ID: row["spanId"], Role: role, Name: strings.TrimPrefix(name, "tool."), Start: start, Duration: duration, Model: attrs["model"], Error: attrs["error.type"]}
+		entry := Entry{ID: row["spanId"], Role: role, Name: operation, Start: start, Duration: duration, Model: attrs["model"], Error: attrs["error.type"]}
 		if row["statusCode"] == "2" && entry.Error == "" {
 			entry.Error = "执行失败"
 		}

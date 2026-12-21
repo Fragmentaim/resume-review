@@ -27,8 +27,8 @@ var roles = [...]struct{ id, title string }{
 }
 
 func main() {
-	if len(os.Args) == 3 && os.Args[1] == "file" {
-		if err := fileHook(os.Args[2]); err != nil {
+	if len(os.Args) == 3 && os.Args[1] == "hook" {
+		if err := claudeHook(os.Args[2]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
@@ -52,7 +52,10 @@ func run() error {
 	}, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", "/bridge/team.sock")
 	}}}
-	srv := http.Server{Handler: proxy, ReadHeaderTimeout: 10 * time.Second}
+	mux := http.NewServeMux()
+	mux.Handle("/", proxy)
+	watchSessions(mux, proxy)
+	srv := http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := srv.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 			log.Print(err)
