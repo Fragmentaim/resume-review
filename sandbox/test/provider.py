@@ -1,6 +1,7 @@
 import http.server
 import json
 import os
+from pathlib import Path
 import socketserver
 import sys
 import time
@@ -9,12 +10,7 @@ import uuid
 
 class TestProvider(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path in ("/draft/designer", "/draft/advisor"):
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(b'{"revision":"r1","html":"","css":""}')
-        else:
-            self.send_error(405)
+        self.send_error(405)
 
     def do_POST(self):
         b = json.loads(
@@ -24,12 +20,6 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
             print("RUNTIME", self.path, b, flush=True)
             self.send_response(204)
             self.end_headers()
-            return
-        if self.path == "/draft/designer":
-            print("FILE", b, flush=True)
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(b'{"revision":"r2"}')
             return
         if self.path == "/changed":
             self.send_response(204)
@@ -91,21 +81,10 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
         tools = [i["name"] for i in b.get("tools", []) if "name" in i]
         print("TOOLS", b.get("model"), b.get("output_config"), b.get("max_tokens"), tools, flush=True)
         designer = "/designer/" in self.path
-        allowed = {
-            "mcp__cccc__cccc_" + name
-            for name in [
-                "message_send",
-                "message_reply",
-                "inbox_read",
-                "inbox_mark_read",
-                "context_get",
-                "task",
-            ]
-        } | {"mcp__resume__view_resume"}
-        allowed.add("Read")
+        allowed = {"Skill", "Read", "Glob", "Grep", "mcp__resume__view_resume"}
         if designer:
             allowed.update(["Write", "Edit"])
-        if set(tools) - allowed:
+        if any(not name.startswith("mcp__cccc__") and name not in allowed for name in tools):
             print("UNEXPECTED TOOL", tools, flush=True)
         calls = [
             part["name"]
@@ -115,20 +94,28 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
             if isinstance(part, dict) and part["type"] == "tool_use"
         ]
         role = "designer" if designer else "advisor"
-        path = f"/work/{role}/resume.html"
+        path = "/work/draft/resume.html"
         steps = [
             ("Read", {"file_path": path}),
+            ("Skill", {"skill": "resume-workspace"}),
             ("mcp__resume__view_resume", {}),
         ]
         if designer:
             steps.extend([
                 ("Write", {"file_path": path, "content": "<p>draft</p>"}),
                 ("Edit", {"file_path": path, "old_string": "draft", "new_string": "ready"}),
+                ("Read", {"file_path": "/work/draft/resume.css"}),
+                ("Write", {"file_path": "/work/draft/resume.css", "content": "p{color:navy}"}),
                 ("Read", {"file_path": "/etc/passwd"}),
             ])
             if "只能访问" in str(b["messages"]) and "root:x:" not in str(b["messages"]):
                 print("DENIED", flush=True)
         else:
+            group, = (Path(sys.argv[1]).parent / "state/cccc/groups").glob("g_*")
+            steps.extend([
+                ("mcp__cccc__cccc_bootstrap", {"group_id": group.name}),
+                ("mcp__cccc__cccc_help", {"group_id": group.name}),
+            ])
             steps.append(("mcp__cccc__cccc_message_send", {
                 "to": ["designer"],
                 "text": "请检查版式",
@@ -138,6 +125,8 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
         call = tools and len(calls) < len(steps)
         if call:
             name, args = steps[len(calls)]
+            if name not in tools:
+                print("MISSING TOOL", role, name, flush=True)
             print("STEP", role, name, flush=True)
         # Pace the synthetic stream so the PTY sees distinct model turns.
         time.sleep(0.8)

@@ -23,7 +23,7 @@ import (
 
 func (s *Team) listen() error {
 	dir := s.dir
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err := s.prepareWorkspace(); err != nil {
 		return err
 	}
 	socket := filepath.Join(dir, "team.sock")
@@ -40,8 +40,6 @@ func (s *Team) listen() error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /mcp/{role}", s.mcp)
 	mux.HandleFunc("POST /runtime/{role}", s.runtimeEvent)
-	mux.HandleFunc("GET /draft/{role}", s.draftFile)
-	mux.HandleFunc("POST /draft/{role}", s.draftFile)
 	mux.HandleFunc("POST /changed", func(w http.ResponseWriter, r *http.Request) { s.notify(); w.WriteHeader(204) })
 	proxy := &httputil.ReverseProxy{Rewrite: func(p *httputil.ProxyRequest) {
 		p.Out.URL.Path = strings.TrimPrefix(p.In.URL.Path, "/model/"+p.In.PathValue("role"))
@@ -202,44 +200,4 @@ func locations(pages []postgres.ResumePage) object {
 		}
 	}
 	return locations
-}
-
-func (s *Team) draftFile(w http.ResponseWriter, r *http.Request) {
-	role := r.PathValue("role")
-	var result any
-	var err error
-	if r.Method == http.MethodPost {
-		if !slices.Contains(writers, role) {
-			http.Error(w, "没有修改权限", http.StatusForbidden)
-			return
-		}
-		var edit fileEdit
-		if err := json.NewDecoder(r.Body).Decode(&edit); err != nil {
-			http.Error(w, "无效草稿", http.StatusBadRequest)
-			return
-		}
-		result, err = s.write(role, edit)
-		if err == nil {
-			s.notify()
-		}
-	} else {
-		if !slices.Contains(all, role) {
-			http.NotFound(w, r)
-			return
-		}
-		result, err = s.read()
-	}
-	if err != nil {
-		if IsInvalid(err) {
-			http.Error(w, err.Error(), http.StatusConflict)
-			return
-		}
-		slog.Error("草稿同步失败", "error", err)
-		http.Error(w, "草稿同步失败", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(result); err != nil {
-		slog.Warn("返回草稿", "error", err)
-	}
 }

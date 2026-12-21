@@ -1,0 +1,14 @@
+name: resume-advisor
+version: 0.1.0
+description: 简评 advisor
+targets: [claude]
+dependencies:
+  apm:
+    - ../../skills/resume-workspace
+    - ../../skills/resume-review
+    - ../../skills/resume-revision
+  mcp:
+    - name: resume
+      registry: false
+      transport: http
+      url: http://127.0.0.1:9741/mcp/advisor

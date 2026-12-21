@@ -1,0 +1,116 @@
+lockfile_version: '4'
+apm_version: 1.0.0
+manifest_targets:
+- claude
+dependencies:
+- repo_url: _local/layout-design
+  name: layout-design
+  version: unknown
+  package_type: claude_skill
+  deployed_files:
+  - .claude/skills/layout-design
+  - .claude/skills/layout-design/SKILL.md
+  deployed_file_hashes:
+    .claude/skills/layout-design/SKILL.md: sha256:ef1da0ebe337392a1f7ff0fcabcc437ecfdf9a790618261bd9a05c732587917c
+  source: local
+  local_path: ../../skills/layout-design
+  content_hash: sha256:3ac46137d2ed1001d46e3ed098cba1f2862eaf0640698475e480e9648b2dfe95
+- repo_url: _local/layout-review
+  name: layout-review
+  version: unknown
+  package_type: claude_skill
+  deployed_files:
+  - .claude/skills/layout-review
+  - .claude/skills/layout-review/SKILL.md
+  deployed_file_hashes:
+    .claude/skills/layout-review/SKILL.md: sha256:bb5eccd6105cd2ab1451d01814adb95343dd372a39d68cb3493e6a42c6c653b1
+  source: local
+  local_path: ../../skills/layout-review
+  content_hash: sha256:fb6df7d784e497170dd5ed6e739c8a9cc8b33b05aa5d69ccc1c9be90ce9bac03
+- repo_url: _local/resume-workspace
+  name: resume-workspace
+  version: unknown
+  package_type: claude_skill
+  deployed_files:
+  - .claude/skills/resume-workspace
+  - .claude/skills/resume-workspace/SKILL.md
+  deployed_file_hashes:
+    .claude/skills/resume-workspace/SKILL.md: sha256:9cbe048fc5544e2dd0698f3459a5e11c3692171625ccdfd30f97110cba301b4b
+  source: local
+  local_path: ../../skills/resume-workspace
+  content_hash: sha256:4501b84538a198b378c3e3f685cf49cf2a71e3120b9bdaf05c30426adc77f72a
+deployments:
+- kind: project-relative
+  target: claude
+  value: .claude/skills/layout-design
+  runtime: null
+  scope: project
+  owners:
+  - ../../skills/layout-design
+  active_owner: ../../skills/layout-design
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/layout-design/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ../../skills/layout-design
+  active_owner: ../../skills/layout-design
+  content_hash: sha256:ef1da0ebe337392a1f7ff0fcabcc437ecfdf9a790618261bd9a05c732587917c
+- kind: project-relative
+  target: claude
+  value: .claude/skills/layout-review
+  runtime: null
+  scope: project
+  owners:
+  - ../../skills/layout-review
+  active_owner: ../../skills/layout-review
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/layout-review/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ../../skills/layout-review
+  active_owner: ../../skills/layout-review
+  content_hash: sha256:bb5eccd6105cd2ab1451d01814adb95343dd372a39d68cb3493e6a42c6c653b1
+- kind: project-relative
+  target: claude
+  value: .claude/skills/resume-workspace
+  runtime: null
+  scope: project
+  owners:
+  - ../../skills/resume-workspace
+  active_owner: ../../skills/resume-workspace
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/resume-workspace/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ../../skills/resume-workspace
+  active_owner: ../../skills/resume-workspace
+  content_hash: sha256:9cbe048fc5544e2dd0698f3459a5e11c3692171625ccdfd30f97110cba301b4b
+- kind: uri
+  target: mcp
+  value: resume
+  runtime: claude
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:c5c97049d0fe919f5853816e4453481ecb04162a6c5e42e63d8bb45132eb3354
+mcp_servers:
+- resume
+mcp_configs:
+  resume:
+    name: resume
+    transport: http
+    registry: false
+    url: http://127.0.0.1:9741/mcp/designer
+mcp_target_servers:
+  claude:
+  - resume

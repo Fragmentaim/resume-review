@@ -53,10 +53,20 @@ func (s *Team) Decide(revision string, accept bool) error {
 			return err
 		}
 		old = previous.Preview
+		if err = s.resetSource(d.draftSource); err != nil {
+			return err
+		}
 		if err = os.Rename(s.path("candidate"), s.path("current")); err != nil {
 			return err
 		}
 	} else {
+		base, err := s.baseDraft()
+		if err != nil {
+			return err
+		}
+		if err = s.resetSource(base.draftSource); err != nil {
+			return err
+		}
 		if err = os.Remove(s.path("candidate")); err != nil {
 			return err
 		}
@@ -87,6 +97,9 @@ func (s *Team) Commit(ctx context.Context, revision string) (postgres.ResumeVers
 	})
 	if err != nil {
 		return v, err
+	}
+	if err = s.clearPublishedSource(d.draftSource); err != nil {
+		slog.Error("版本已创建，工作目录清理失败", "version", v.ID, "error", err)
 	}
 	if err = os.Remove(s.path("current")); err != nil {
 		slog.Error("版本已创建，草稿清理失败", "version", v.ID, "error", err)

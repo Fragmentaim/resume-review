@@ -169,9 +169,6 @@ func provision() (string, error) {
 			}
 			op = "actor_update"
 		}
-		if err := os.MkdirAll("/work/"+role.id, 0700); err != nil {
-			return "", err
-		}
 		home := "/state/" + role.id
 		if err := os.MkdirAll(home, 0700); err != nil {
 			return "", err
@@ -184,8 +181,8 @@ func provision() (string, error) {
 		} else if err != nil {
 			return "", err
 		}
-		mcp := `{"mcpServers":{"resume":{"type":"http","url":"` + local + `/mcp/` + role.id + `"}}}`
-		cmd := []string{"claude", "--mcp-config", mcp, "--append-system-prompt-file", "/roles/" + role.id + ".md"}
+		dir := "/roles/" + role.id
+		cmd := []string{"claude", "--add-dir", dir, "--mcp-config", dir + "/.mcp.json", "--append-system-prompt-file", dir + "/CLAUDE.md"}
 		fileArgs, err := fileTools(role.id)
 		if err != nil {
 			return "", err
@@ -197,7 +194,8 @@ func provision() (string, error) {
 			"ANTHROPIC_DEFAULT_SONNET_MODEL":           "deepseek-flash[1m]",
 			"ANTHROPIC_DEFAULT_HAIKU_MODEL":            "deepseek-flash",
 			"CLAUDE_CODE_SUBAGENT_MODEL":               "deepseek-flash",
-			"CLAUDE_CODE_EFFORT_LEVEL":                 "max",
+			"CLAUDE_CODE_EFFORT_LEVEL":                 "high",
+			"CLAUDE_CODE_MAX_OUTPUT_TOKENS":            "64000",
 			"CLAUDE_CODE_AUTO_COMPACT_WINDOW":          "786432",
 			"CLAUDE_CONFIG_DIR":                        home,
 			"ANTHROPIC_AUTH_TOKEN":                     "workspace",

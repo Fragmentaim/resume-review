@@ -1,12 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,9 +12,9 @@ import (
 )
 
 func fileTools(role string) ([]string, error) {
-	tools := "Read"
+	tools := "Read,Glob,Grep,Skill"
 	if role == "designer" || role == "editor" {
-		tools = "Read,Write,Edit"
+		tools += ",Write,Edit"
 	}
 	hooks := fields{}
 	for _, name := range []string{"SessionStart", "SessionEnd", "PreToolUse", "PostToolUse", "PostToolUseFailure"} {
@@ -33,7 +30,9 @@ func fileTools(role string) ([]string, error) {
 type fileEvent struct {
 	runtimeevent.Event
 	Input struct {
-		Path string `json:"file_path"`
+		File    string `json:"file_path"`
+		Path    string `json:"path"`
+		Pattern string `json:"pattern"`
 	} `json:"tool_input"`
 }
 
@@ -43,15 +42,14 @@ func claudeHook(role string) error {
 		return err
 	}
 	var err error
-	switch event.Tool {
-	case "Read", "Write", "Edit":
-		if event.Kind == "PreToolUse" || (event.Kind == "PostToolUse" && event.Tool != "Read") {
-			err = fileHook(role, event)
+	if event.Kind == "PreToolUse" {
+		switch event.Tool {
+		case "Read", "Write", "Edit", "Glob", "Grep":
+			err = checkPath(role, event)
 			if err != nil {
-				event.Reason = "draft_sync"
-				if event.Kind == "PreToolUse" {
-					event.Reason = "file_access"
-				}
+				event.Reason = "file_access"
+			} else {
+				fmt.Println(`{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}`)
 			}
 		}
 	}
@@ -60,83 +58,29 @@ func claudeHook(role string) error {
 	return err
 }
 
-func fileHook(role string, event fileEvent) error {
-	path, err := filepath.Abs(event.Input.Path)
-	if err != nil {
-		return err
-	}
-	dir := "/work/" + role
-	if filepath.Dir(path) != dir || (filepath.Base(path) != "resume.html" && filepath.Base(path) != "resume.css") {
-		return fmt.Errorf("只能访问 %s 下的 resume.html 和 resume.css", dir)
-	}
-	if event.Tool != "Read" && role != "designer" && !(role == "editor" && filepath.Ext(path) == ".html") {
-		return errors.New("当前角色无权修改此文件")
-	}
-	if err := syncFile(local+"/draft/"+role, path, event); err != nil {
-		return err
-	}
-	if event.Kind == "PreToolUse" {
-		fmt.Println(`{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}`)
-	}
-	return nil
-}
-
-// Each file carries the revision seen by this role's last Read. Never refresh a
-// stale writer's revision from another role's newer draft before a write.
-func syncFile(endpoint, path string, event fileEvent) error {
-	key := strings.TrimPrefix(filepath.Ext(path), ".")
-	stamp := path + ".revision"
-	if event.Tool == "Read" {
-		resp, err := http.Get(endpoint)
-		if err != nil {
-			return err
+func checkPath(role string, event fileEvent) error {
+	path := event.Input.File
+	if event.Tool == "Glob" || event.Tool == "Grep" {
+		path = event.Input.Path
+		if event.Tool == "Glob" && !filepath.IsLocal(event.Input.Pattern) {
+			return errors.New("请在 /work 内使用相对路径匹配文件")
 		}
-		defer resp.Body.Close()
-		d, err := draftResponse(resp)
-		if err != nil {
-			return err
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join("/work", path)
+	}
+	path = filepath.Clean(path)
+	if event.Tool == "Read" || event.Tool == "Glob" || event.Tool == "Grep" {
+		if path == "/work" || strings.HasPrefix(path, "/work/") {
+			return nil
 		}
-		if err := os.WriteFile(path, []byte(d[key]), 0600); err != nil {
-			return err
+		if event.Tool == "Read" && strings.HasPrefix(path, "/state/"+role+"/projects/-work/"+event.Session+"/tool-results/") {
+			return nil
 		}
-		return os.WriteFile(stamp, []byte(d["revision"]), 0600)
+		return errors.New("只能访问 /work 和本会话的工具结果")
 	}
-	rev, err := os.ReadFile(stamp)
-	if errors.Is(err, os.ErrNotExist) {
-		return errors.New("请先用 Read 读取目标文件")
+	if strings.HasPrefix(path, "/work/tmp/") || path == "/work/draft/resume.html" || (role == "designer" && path == "/work/draft/resume.css") {
+		return nil
 	}
-	if err != nil || event.Kind == "PreToolUse" {
-		return err
-	}
-	content, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	data, err := json.Marshal(map[string]string{"revision": string(rev), key: string(content)})
-	if err != nil {
-		return err
-	}
-	resp, err := http.Post(endpoint, "application/json", bytes.NewReader(data))
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	d, err := draftResponse(resp)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(stamp, []byte(d["revision"]), 0600)
-}
-
-func draftResponse(resp *http.Response) (map[string]string, error) {
-	if resp.StatusCode != http.StatusOK {
-		body, err := io.ReadAll(resp.Body)
-		if err != nil {
-			return nil, err
-		}
-		return nil, fmt.Errorf("候选稿未同步，请重新 Read。%s", body)
-	}
-	var data map[string]string
-	err := json.NewDecoder(resp.Body).Decode(&data)
-	return data, err
+	return errors.New("请在 /work/tmp 创建临时文件，候选稿位于 /work/draft，样式由设计师修改")
 }

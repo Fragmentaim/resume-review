@@ -24,6 +24,25 @@ bash sandbox/test/check.sh
 
 测试使用合成模型响应和测试 MCP，实际运行 CCCC、Claude Code 及两个独立的成员会话。它检查四人待命、顾问向设计师派发、工具可见范围、停止与重启恢复。业务 MCP 的权限、版本归属及确认保存由 Go 集成测试覆盖。设置 TEST_DATABASE_URL 和 CHROME_PATH 后运行 `go test -race ./internal/resume ./cmd/sandbox`。
 
+## 角色配置
+
+每个 `sandbox/roles/<角色>/` 目录包含系统提示 `CLAUDE.md`、Microsoft APM 清单 `apm.yml` 和锁文件。构建时将角色提示与公共通信说明 `sandbox/team.md` 合成一份系统提示，由 Claude Code 启动参数加载，每个角色通过清单选择 `sandbox/skills/` 中的 Skill 和自己的简评 MCP 地址。CCCC 在启动会话时另行注入协作 MCP，业务权限仍由 Go 校验。
+
+构建时使用 APM 1.0.0 执行冻结安装。镜像只带角色提示、`.claude/skills` 和 `.mcp.json`，运行时无需安装 APM。仅修改系统提示无需更新锁文件。改动 Skill 或 MCP 后，在仓库根目录使用同版本的 `apm` 重新生成锁文件并检查差异。
+
+```sh
+(
+  set -eu
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  cp -R sandbox/roles sandbox/skills "$tmp/"
+  for role in "$tmp"/roles/*; do
+    (cd "$role" && apm install --target claude)
+    cp "$role/apm.lock.yaml" "sandbox/roles/${role##*/}/"
+  done
+)
+```
+
 ## 单机安装
 
 在 Linux amd64 上验证沙箱后执行以下命令。生产环境由发布脚本执行。应用容器的 resume 用户 UID 和 GID 均为 997。
@@ -33,7 +52,7 @@ docker tag resume-team:local resume-team:live
 sudo bash scripts/install-team.sh
 ```
 
-宿主机只向应用挂载 /var/lib/jianping/bridge。系统服务从 launch.sock 接收版本 UUID，检查对应的 team.sock 后按需创建容器。沙箱没有外部网络、Docker socket、宿主机根目录或真实模型密钥。它只挂载本版本的通信目录和 /var/lib/jianping/teams 下的独立状态目录。上传的文件由 Go 按 MCP 请求读取。
+宿主机只向应用挂载 /var/lib/jianping/bridge。系统服务从 launch.sock 接收版本 UUID，检查对应的 team.sock 后按需创建容器。沙箱没有外部网络、Docker socket、宿主机根目录或真实模型密钥。它只挂载本版本的通信目录和 /var/lib/jianping/teams 下的独立状态目录。原始存储目录由 Go 管理。
 
 所有团队共享 jianping.slice 的内存上限。单个容器最多使用 2400 MiB 内存，内存加交换空间最多 4 GiB。宿主机需自行配置交换空间。容器停止后保留状态目录。手动运维时用 docker ps --filter label=app=jianping-team 查看团队实例。
 
@@ -43,13 +62,15 @@ sudo bash scripts/install-team.sh
 
 ## 候选稿工作目录
 
-每个版本的容器在 /work 挂载临时文件系统。Claude Code 的 Read 通过 PreToolUse 从版本专属网关获取最新草稿，写入 /work/角色/resume.html 或 resume.css 并记录该文件的修订号。只有原件时内容为空，设计师用页图和 OCR 还原。原始上传件与正式版本不挂载到工作目录。
+同一版本的四个成员使用同一个 /work。首次启动时只复制当前版本的 PDF（如有）和 PNG 页图到只读的 /work/original。/work/draft/resume.html 与 resume.css 持久化在该版本的 bridge/draft 下，首次从候选稿、已采纳稿或正式 HTML 初始化。只有上传原件时从空白文件开始。容器重启后继续使用现有工作文件。/work/tmp 供临时处理，重启后清空。
 
-顾问和审查员只读，编辑师只能改 HTML 正文，设计师可改 HTML 与 CSS。Write 或 Edit 完成后，PostToolUse 用读取时的修订号同步单个文件。若其他成员抢先修改，网关拒绝覆盖，成员重新 Read 后再改。只有成功同步的草稿会持久化。render_draft 继续负责生成预览，submit_draft 继续负责提交审核结果。
+四个成员都能通过 Read、Glob 和 Grep 查阅工作区。Read 还可读取本会话的工具结果。顾问和审查员只读，编辑师能修改 HTML，设计师能修改 HTML 和 CSS。文件直接由 Claude Code 读写，保留工具事件上报。同一文件同时写入可能丢失修改，需通过团队交接避免。编辑师仅修改正文属于角色指令，文件系统仅区分文件权限。
+
+render_draft 读取共享文件并生成不可变预览快照。审查后如文件内容变化，submit_draft 会要求重新渲染和验收。用户采纳的始终是已提交的快照。拒绝时恢复上一次已采纳稿或源版本。模型使用 deepseek-flash[1m]，推理强度 high，单次请求输出预算 64000，自动压缩窗口 786432。
 
 ## 排查角色中途退出
 
-观测后台选择“运行事件”，按版本 ID、角色或会话 ID 筛选。Claude Code 的 SessionStart、SessionEnd 和工具调用钩子通过版本专属 socket 发给 Go 网关。PreToolUse 与 PostToolUse 或 PostToolUseFailure 用工具调用 ID 配对。文件访问被拒和同步失败会在对应事件的 reason 中标明。运行事件只带元数据，耗时表示事件上报耗时。调用统计仅包含原有模型与业务工具。
+观测后台选择“运行事件”，按版本 ID、角色或会话 ID 筛选。Claude Code 的 SessionStart、SessionEnd 和工具调用钩子通过版本专属 socket 发给 Go 网关。PreToolUse 与 PostToolUse 或 PostToolUseFailure 用工具调用 ID 配对。文件访问被拒会在对应事件的 reason 中标明。运行事件只带元数据，耗时表示事件上报耗时。调用统计仅包含原有模型与业务工具。
 
 进程被强制结束时可能缺少 SessionEnd。查同一版本和角色的 ActorStop，核对 CCCC 返回的 reason、exit_code 与容器累计 oom_kill_total。累计值只说明该容器的历史，不能单独证明某个进程的退出原因。整个容器突然消失时仍需查宿主机日志。
 

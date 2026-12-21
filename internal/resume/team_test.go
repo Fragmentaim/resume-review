@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -130,23 +131,9 @@ func exerciseDraft(t *testing.T, team *Team) {
 			t.Fatal(err)
 		}
 	}
-	d, err := team.read()
-	check(err)
-	css := "p {color: navy}"
-	edit := fileEdit{Revision: d.Revision, HTML: "<p>Go</p>", CSS: &css}
-	if _, err = team.write("editor", edit); !IsInvalid(err) {
-		t.Fatal("CSS permission", err)
-	}
-	_, err = team.write("designer", edit)
-	check(err)
-	if _, err = team.write("designer", edit); !IsInvalid(err) {
-		t.Fatal("stale edit accepted")
-	}
-	d, err = team.read()
-	check(err)
-	if _, err = team.write("editor", fileEdit{Revision: d.Revision, HTML: "<p style='display:none'>Go</p>"}); !IsInvalid(err) {
-		t.Fatal("inline CSS change accepted")
-	}
+	src := draftSource{HTML: "<p>Go</p>", CSS: "p { color: navy }"}
+	check(team.resetSource(src))
+	var err error
 	if _, err = team.submit(); !IsInvalid(err) {
 		t.Fatal("unreviewed draft accepted")
 	}
@@ -155,11 +142,11 @@ func exerciseDraft(t *testing.T, team *Team) {
 	}
 	_, err = team.render(t.Context(), "reviewer")
 	check(err)
-	d, err = team.read()
-	check(err)
-	edit = fileEdit{Revision: d.Revision, HTML: "<p>Go 后端实习</p>"}
-	_, err = team.write("editor", edit)
-	check(err)
+	src.HTML = "<p>Go 后端实习</p>"
+	check(team.resetSource(src))
+	if _, err = team.submit(); !IsInvalid(err) {
+		t.Fatal("edited source submitted after review")
+	}
 	_, err = team.render(t.Context(), "designer")
 	check(err)
 	if _, err = team.submit(); !IsInvalid(err) {
@@ -169,12 +156,18 @@ func exerciseDraft(t *testing.T, team *Team) {
 	check(err)
 	_, err = team.submit()
 	check(err)
-	d, err = team.read()
+	d, err := team.load()
 	check(err)
 	if _, err = team.Commit(t.Context(), d.Revision); !IsInvalid(err) {
 		t.Fatal("user has not accepted yet")
 	}
+	check(team.resetSource(draftSource{HTML: "<p>unreviewed</p>"}))
 	check(team.Decide(d.Revision, true))
+	restored, err := team.workingSource()
+	check(err)
+	if restored != src {
+		t.Fatal("accepted draft was changed after review")
+	}
 	manifest, err := os.ReadFile(team.path("current"))
 	check(err)
 	newVersion, err := team.Commit(t.Context(), d.Revision)
@@ -182,18 +175,22 @@ func exerciseDraft(t *testing.T, team *Team) {
 	if newVersion.ParentVersionID == nil || *newVersion.ParentVersionID != team.version.ID || newVersion.VersionNo != 4 {
 		t.Fatal(newVersion)
 	}
+	restored, err = team.workingSource()
+	check(err)
+	if restored != (draftSource{}) {
+		t.Fatal("published draft still visible in source workspace")
+	}
 	// Recreate the committed pointer left by a failed unlink.
 	check(os.WriteFile(team.path("current"), manifest, 0600))
 	if _, err = team.Commit(t.Context(), d.Revision); !IsInvalid(err) {
 		t.Fatal("draft committed twice")
 	}
-	next, err := team.read()
+	next, err := team.load()
 	check(err)
 	if next.Revision != team.version.ID {
 		t.Fatal("published asset loaded as a draft")
 	}
-	_, err = team.write("designer", fileEdit{Revision: next.Revision, HTML: "<p>另一版</p>"})
-	check(err)
+	check(team.resetSource(draftSource{HTML: "<p>另一版</p>"}))
 	_, err = team.render(t.Context(), "reviewer")
 	check(err)
 	pending, err := team.submit()
@@ -216,44 +213,59 @@ func TestRejectInvalidAnswerBeforeLaunch(t *testing.T) {
 	}
 }
 
-func TestDraftFiles(t *testing.T) {
+func TestSharedWorkspace(t *testing.T) {
 	store, err := render.New(t.TempDir(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	team := Team{store: store, version: postgres.ResumeVersion{ID: "v1", StorageKey: uuid.NewString()}, changed: make(chan struct{})}
-	call := func(role, body string, status int) change {
+	team := Team{dir: t.TempDir(), store: store, version: postgres.ResumeVersion{ID: "v1", StorageKey: "asset"}, changed: make(chan struct{})}
+	must := func(err error) {
 		t.Helper()
-		method := "POST"
-		if body == "" {
-			method = "GET"
+		if err != nil {
+			t.Fatal(err)
 		}
-		req := httptest.NewRequest(method, "/draft/"+role, strings.NewReader(body))
-		req.SetPathValue("role", role)
-		w := httptest.NewRecorder()
-		team.draftFile(w, req)
-		if w.Code != status {
-			t.Fatalf("%s %d %s", role, w.Code, w.Body.String())
-		}
-		var d change
-		if status == 200 {
-			if err := json.Unmarshal(w.Body.Bytes(), &d); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return d
 	}
-	initial := `{"html":"<p>Go</p>","revision":"v1"}`
-	call("advisor", initial, 403)
-	call("reviewer", initial, 403)
-	call("editor", initial, 409)
-	html := call("designer", initial, 200)
-	style := call("designer", `{"css":"p{color:red}","revision":"`+html.Revision+`"}`, 200)
-	call("editor", `{"html":"<p>stale</p>","revision":"`+html.Revision+`"}`, 409)
-	clear := `{"css":"","revision":"` + style.Revision + `"}`
-	call("editor", clear, 409)
-	call("designer", clear, 200)
-	if d := call("reviewer", "", 200); d.HTML != "<p>Go</p>" || d.CSS != "" {
-		t.Fatal(d)
+	must(os.Mkdir(store.Path("asset"), 0700))
+	must(os.WriteFile(store.Path("asset/resume.pdf"), []byte("PDF"), 0600))
+	must(os.WriteFile(store.Path("asset/page-1.png"), []byte("PNG"), 0600))
+	must(os.WriteFile(store.Path("asset/private"), []byte("private"), 0600))
+	must(team.prepareWorkspace())
+	for _, name := range []string{"resume.pdf", "page-1.png"} {
+		_, err := os.Stat(filepath.Join(team.dir, "original", name))
+		must(err)
+	}
+	if _, err = os.Stat(filepath.Join(team.dir, "original", "private")); !os.IsNotExist(err) {
+		t.Fatal("unexpected source file")
+	}
+	write := func(name, body string) {
+		t.Helper()
+		must(os.WriteFile(filepath.Join(team.dir, "draft", name), []byte(body), 0600))
+	}
+	write("resume.html", "<p>one</p>")
+	write("resume.css", "p{color:red}")
+	must(team.prepareWorkspace())
+	src, err := team.workingSource()
+	must(err)
+	if src.HTML != "<p>one</p>" || src.CSS != "p{color:red}" {
+		t.Fatal(src)
+	}
+	write("resume.css", "")
+	src, err = team.workingSource()
+	must(err)
+	if src.CSS != "" || src.HTML != "<p>one</p>" {
+		t.Fatal(src)
+	}
+	must(team.clearPublishedSource(draftSource{HTML: "earlier"}))
+	latest, err := team.workingSource()
+	must(err)
+	if latest != src {
+		t.Fatal("new edits lost after publishing")
+	}
+	must(team.persist(draft{draftSource: src, Revision: "snapshot", Submitted: true}))
+	must(team.Decide("snapshot", false))
+	src, err = team.workingSource()
+	must(err)
+	if src != (draftSource{}) {
+		t.Fatal("rejected content left on disk")
 	}
 }
