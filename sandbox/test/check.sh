@@ -3,10 +3,11 @@ set -euo pipefail
 root=$(mktemp -d)
 name=jp-test-$$
 cleanup() {
+  docker exec "$name" sh -c 'cat /sys/fs/cgroup/memory.events; tail -n 6 /state/*/daemon.log' || true
   docker logs "$name" 2>&1 | tail -15
   docker rm -fv "$name"
   kill "$provider"
-  grep -E "MCP |TOOLS |UNEXPECTED|FILE|DENIED" "$root/provider.log" || cat "$root/provider.log"
+  grep -E "STEP |RESULT |MCP |TOOLS |UNEXPECTED|FILE|DENIED" "$root/provider.log" || cat "$root/provider.log"
   rm -rf "$root"
 }
 trap cleanup EXIT

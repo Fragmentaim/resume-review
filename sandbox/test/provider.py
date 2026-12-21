@@ -69,6 +69,19 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b'{"input_tokens":200}')
             return
+        if not b.get("stream"):
+            data = json.dumps(dict(id="msg_test", type="message", role="assistant",
+                model=b["model"], content=[dict(type="text", text="working")],
+                stop_reason="end_turn", usage=dict(input_tokens=10, output_tokens=1))).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        for part in b["messages"][-1]["content"]:
+            if isinstance(part, dict) and part.get("type") == "tool_result":
+                print("RESULT", str(part.get("content"))[:300], flush=True)
         tools = [i["name"] for i in b.get("tools", []) if "name" in i]
         print("TOOLS", b.get("model"), b.get("output_config"), b.get("max_tokens"), tools, flush=True)
         designer = "/designer/" in self.path
@@ -119,6 +132,7 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
         call = tools and len(calls) < len(steps)
         if call:
             name, args = steps[len(calls)]
+            print("STEP", role, name, flush=True)
         mid = uuid.uuid4().hex[:10]
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
