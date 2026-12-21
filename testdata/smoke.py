@@ -54,8 +54,8 @@ def run(base):
     assert session.post(versions_url, data={"parentVersionId": version}, files=invalid).status_code == 422
     with session.get(base + f"/api/versions/{version}/team/events", stream=True, timeout=15) as response:
         expect(response)
-        frame = next(line for line in response.iter_lines(chunk_size=1) if line.startswith(b"data: "))
-        data = json.loads(frame[6:])
+        frame = next(line for line in response.iter_lines(chunk_size=1) if line.startswith(b"data:"))
+        data = json.loads(frame[5:])
         assert not data["submitted"] and not data["accepted"]
     expect(session.post(base+f"/api/versions/{version}/team/commit",json={"revision":"stale"}),409)
     expect(session.post(base+f"/api/versions/{version}/team/send",json={"role":"owner","text":"bad role"}),409)

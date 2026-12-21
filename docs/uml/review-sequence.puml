@@ -1,35 +1,40 @@
 @startuml
 actor 用户
-participant React
-participant "Java HTTP" as API
+participant "浏览器" as UI
+participant DocumentController as HTTP
+participant DocumentWorkflow as Flow
+participant Renderer
+participant DocumentService as Docs
 database PostgreSQL as DB
+participant PageQueue as Worker
 queue RabbitMQ as MQ
-participant "OCR Worker" as OCR
-participant "systemd 启动器" as Launcher
-participant "CCCC 沙箱" as Team
-用户 -> React : 上传简历
-React -> API : POST /api/documents
-API -> API : 渲染页图
-API -> DB : 保存文档、版本和页面
-API -> MQ : 逐页投递
-API --> React : 当前版本
-MQ -> OCR : 消费页面
-OCR -> DB : 保存段落与坐标
-React -> API : GET team/events
-API --> React : 当前快照
-用户 -> React : 请评审项目经历
-React -> API : POST team/send
-API -> API : 确认所有权并绑定版本
-API -> Launcher : 版本 UUID
-Launcher -> Team : 按需启动
-API -> Team : 发给顾问
-Team -> Team : 顾问派发给编辑师
-Team -> API : MCP get_ocr_blocks
-API -> DB : 读取本版本段落
-API --> Team : 段落编号和原文
-Team -> API : MCP add_annotation
-API -> DB : 保存问题和段落编号
-API --> React : SSE 批注快照
-Team -> API : 更新会话快照并通知
-API --> React : SSE 公开回复和执行过程
+participant OcrController as OCR
+participant "团队会话" as Team
+participant "沙箱与 CCCC" as Box
+用户 -> UI : 上传简历
+UI -> HTTP : 上传文件
+HTTP -> Flow : upload
+Flow -> Renderer : 渲染页图
+Renderer --> Flow : Asset
+Flow -> Docs : create 或 append
+Docs -> DB : 事务写入文档、版本和页记录
+Docs --> Flow : 提交后返回版本信息
+Flow -> Worker : queuePages
+Worker -> MQ : 按页投递
+Flow --> HTTP : UploadResult
+HTTP --> UI : 返回简历或版本
+UI -> OCR : 订阅页状态
+OCR --> UI : 当前快照
+MQ -> Worker : 消费页任务
+Worker -> Worker : 调用飞桨识别
+Worker -> DB : 更新识别结果
+Worker -> OCR : Changed
+OCR -> DB : 查询页状态
+OCR --> UI : SSE 更新
+用户 -> UI : 发起评审
+UI -> Team : 发送消息
+Team -> Box : 唤起对应版本，交给顾问
+Box -> Team : 调用原文批注工具
+Team -> DB : 写入批注
+Team --> UI : SSE 团队快照
 @enduml

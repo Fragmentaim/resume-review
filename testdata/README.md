@@ -20,13 +20,13 @@ mail_pid=$!
 
 ## 2　启动测试服务
 
-设置 MODEL_API_KEY 和 PADDLEOCR_ACCESS_TOKEN。上传会向飞桨发送合成页图，脚本不会向真实模型发消息。准备隔离的 RabbitMQ 测试实例，并设置 `DATABASE_URL` 指向空的测试库。请使用独立的文件目录，避免把演示段落写进正式版本。macOS 的系统信任库不读取 Linux 的 `SSL_CERT_FILE`，可在 Linux 开发容器内执行这组命令。
+设置 MODEL_API_KEY 和 PADDLEOCR_ACCESS_TOKEN。上传会向飞桨发送合成页图，脚本不会向真实模型发消息。准备隔离的 RabbitMQ 测试实例，并设置 `DATABASE_URL` 指向空的测试库。请使用独立的文件目录，避免把演示段落写进正式版本。下方用 keytool 为测试进程创建独立的邮件证书信任库。
 
 ```sh
 export SESSION_SECRET="$(openssl rand -hex 32)" HTTP_ADDR=127.0.0.1:8081
 export SMTP_ADDR=127.0.0.1:14650 SMTP_EMAIL=mail@example.test SMTP_PASSWORD=local-test
 export AMQP_URL=amqp://resume:local-test@127.0.0.1:5672/ DATA_DIR="$MAIL_ROOT/data"
-export SSL_CERT_FILE="$MAIL_ROOT/inbox.crt" COOKIE_SECURE=false
+export COOKIE_SECURE=false
 export CHROME_PATH=/usr/bin/google-chrome
 npm --prefix web ci
 npm --prefix web run build

@@ -1,27 +1,30 @@
 # 系统设计
 
-## 模块与调用方向
+## 模块化单体与模块内分层
 
-主服务和沙箱各有一个 Java 入口。主服务采用模块化单体，业务模块共享 PostgreSQL 事务和文件存储。只有需要隔离 Agent 文件访问和网络权限的部分才单独运行。源码在 [cn.byfragments.resume](../src/main/java/cn/byfragments/resume)。
+[主应用](../src/main/java/cn/byfragments/resume/Application.java)运行在一个 Spring Boot 进程中。按业务划分包，每个包只引入用得上的层。Controller 接收 HTTP 请求，Service 执行业务规则，Mapper 负责 PostgreSQL 查询。外部识别与模型服务通过 Provider 接口接入。Spring 管理对象依赖、事务、HikariCP 连接池和 RabbitMQ 监听容器。
 
-| 用户动作 | 调用方向 | 责任边界 |
-| --- | --- | --- |
-| 邮箱登录 | Accounts → Sessions、LoginMail | Accounts 验证凭据与账号状态，Sessions 负责签名，LoginMail 负责投递 |
-| 上传 | Documents → Renderer → ResumeStore → PageQueue | 文件渲染成功再提交事务，事务提交后按页投递 |
-| 提问 | Teams → TeamSession → TeamGateway → Sandbox | 从登录用户和版本确定会话，网关只连接该版本的 Unix socket |
-| 提交批注 | Sandbox → TeamGateway → TeamMcp → TeamData | 工具按角色授权，段落只能来自已绑定的版本 |
-| 改稿 | TeamMcp → Drafts → Renderer | 渲染后由审查员核验，用户决定是否采纳，保存时再追加版本 |
-| 查询调用 | Telemetry → Archive | 观测记录与业务库分离，管理接口查 SLS |
+[全部类与字段](classes.md) ｜ [类图](uml/classes.puml) ｜ [上传与评审时序](uml/review-sequence.puml)
 
-Application 显式组装对象。Sandbox 负责容器内的控制接口，Cccc 负责守护进程命令，History 根据文件变化合并 CCCC 和 Transcript 的记录。业务服务不执行模型提供的任意命令。
+| 包 | 主要调用 | 职责 |
+|---|---|---|
+| account | AccountController → AccountService → UserMapper | 验证码校验与注册共用事务。发邮件在数据库操作之外执行 |
+| workspace | DocumentController → DocumentWorkflow | 协调文件、文档事务、识别投递及删除后的清理 |
+| document | DocumentService → DocumentMapper | 文档归属、版本树、页记录和当前版本 |
+| render | Renderer → Asset → Page | 将上传文件或草稿转换成 PDF、页图等产物 |
+| parsing | PageQueue → OcrProvider、OcrMapper | 按页识别，更新数据库后通知 OcrController |
+| team | TeamController → TeamService → TeamSession | 按版本管理会话，通过 TeamGateway 与独立沙箱通信 |
+| revision | Drafts → Renderer、DocumentService | 生成预览、处理候选稿、保存正式版本 |
+| observability | ModelProxy → ModelProvider | 转发模型响应，记录调用指标，按配置归档和查询 |
+| common、config | RuntimeConfig、WebConfig、ApiErrors、SseFeed | 环境配置、请求拦截、错误响应、连接管理 |
 
-## 请求链路
+## 从用户动作看调用链
 
-1. React 调用 Java HTTP 服务。登录校验后，文档按 owner_id 过滤，版本通过所属文档确认归属。
-2. 上传文件经 render 转成页图。ResumeStore 在同一事务内保存文档、版本和页面并更新当前版本。PageQueue 按页投递 RabbitMQ，消费者将识别状态、飞桨任务 ID 和文字块写回页面。只有暂时性失败才进入 5 秒和 30 秒的延时队列。
-3. 打开版本时浏览器订阅 OCR 和团队两条 SSE。监听团队快照只读取数据库和持久化文件。首次发送消息时 Java 才通过私有 Unix socket 请求启动器创建对应版本的沙箱。
-4. CCCC 托管四个角色。Claude Code 的模型请求由 Java 代理，业务 MCP 只访问启动时绑定的版本。角色指令见 [roles](../sandbox/roles/)，授权和参数检查在 [TeamMcp.java](../src/main/java/cn/byfragments/resume/TeamMcp.java)。
-5. 文件变更触发沙箱更新 history.json 并通知 Java。浏览器重连时读取最新快照。聊天取最近 200 条，工具活动从成员 JSONL 提取。用户切换版本时重新订阅，已运行的工作不改变目标。
+1. 浏览器请求进入 Tomcat。AuthInterceptor 验证会话和账号状态，文档查询使用登录用户 ID 限定归属。
+2. 上传先渲染文件，再调用 DocumentService.create 或 append。Spring 在方法返回调用方前提交事务。写库失败时清理新文件。提交后 PageQueue 才按页投递 RabbitMQ，队列与数据库不共享事务。
+3. Spring AMQP 监听器消费页任务，通过飞桨接口取得识别块。PageQueue.Changed 是进程内的刷新通知，OcrController 查询最新页状态并用 SseEmitter 推送。重连时重新读取快照。
+4. 打开团队面板只读取快照。首次发消息才经 Unix 套接字唤起独立的 [Sandbox](../src/main/java/cn/byfragments/resume/sandbox/Sandbox.java) 进程。Jetty 仅用于私有套接字通信。CCCC 协调[四个角色](../sandbox/roles/)，[TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) 根据角色和绑定版本处理工具调用。History 合并团队消息与执行记录，TeamSession 合并批注、岗位匹配和草稿后推给浏览器。
+5. 用户采纳候选稿后可以另存为新版本。保存会追加子版本。若用户已切到其他版本，后台完成的 AI 稿不会切走当前版本。
 
 ## 七张业务表
 

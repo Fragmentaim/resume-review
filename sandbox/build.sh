@@ -22,7 +22,8 @@ rm -rf "$dir/apm" "$dir/apm.tgz" "$dir/source"
 mvn -B -ntp -DskipTests clean package
 mkdir -p "$dir/classes/cn/byfragments/resume"
 cp -R target/classes/cn/byfragments/resume/sandbox "$dir/classes/cn/byfragments/resume/"
-cp -R target/dependency "$dir/"
+mkdir "$dir/dependency"
+cp target/dependency/{jackson-annotations,jackson-core,jackson-databind,jetty-http,jetty-io,jetty-server,jetty-unixdomain-server,jetty-util,slf4j-api,logback-core,logback-classic,tomcat-embed-core}-*.jar "$dir/dependency/"
 cat > "$dir/sandbox" <<'EOF'
 #!/bin/sh
 exec java -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -Dfile.encoding=UTF-8 -cp '/opt/team/classes:/opt/team/dependency/*' cn.byfragments.resume.sandbox.Sandbox "$@"
