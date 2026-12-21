@@ -100,3 +100,16 @@ func (s *Team) workingSource() (draftSource, error) {
 	css, err := root.ReadFile("resume.css")
 	return draftSource{HTML: string(markup), CSS: string(css)}, err
 }
+
+// Saving a snapshot must not discard edits made after acceptance.
+func (s *Team) clearPublishedSource(published draftSource) error {
+	src, err := s.workingSource()
+	if err != nil || src != published {
+		return err
+	}
+	base, err := s.originalDraft()
+	if err != nil {
+		return err
+	}
+	return s.resetSource(base.draftSource)
+}

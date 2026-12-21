@@ -175,6 +175,11 @@ func exerciseDraft(t *testing.T, team *Team) {
 	if newVersion.ParentVersionID == nil || *newVersion.ParentVersionID != team.version.ID || newVersion.VersionNo != 4 {
 		t.Fatal(newVersion)
 	}
+	restored, err = team.workingSource()
+	check(err)
+	if restored != (draftSource{}) {
+		t.Fatal("published draft still visible in source workspace")
+	}
 	// Recreate the committed pointer left by a failed unlink.
 	check(os.WriteFile(team.path("current"), manifest, 0600))
 	if _, err = team.Commit(t.Context(), d.Revision); !IsInvalid(err) {
@@ -249,6 +254,12 @@ func TestSharedWorkspace(t *testing.T) {
 	must(err)
 	if src.CSS != "" || src.HTML != "<p>one</p>" {
 		t.Fatal(src)
+	}
+	must(team.clearPublishedSource(draftSource{HTML: "earlier"}))
+	latest, err := team.workingSource()
+	must(err)
+	if latest != src {
+		t.Fatal("new edits lost after publishing")
 	}
 	must(team.persist(draft{draftSource: src, Revision: "snapshot", Submitted: true}))
 	must(team.Decide("snapshot", false))

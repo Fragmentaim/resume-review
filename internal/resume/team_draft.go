@@ -65,7 +65,11 @@ func (s *Team) baseDraft() (draft, error) {
 	if !errors.Is(err, os.ErrNotExist) {
 		return d, err
 	}
-	d = draft{Revision: s.version.ID}
+	return s.originalDraft()
+}
+
+func (s *Team) originalDraft() (draft, error) {
+	d := draft{Revision: s.version.ID}
 	if s.version.Source == "ai" {
 		data, err := os.ReadFile(s.store.Path(render.HTMLKey(s.version.StorageKey)))
 		if err != nil {

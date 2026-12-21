@@ -98,6 +98,9 @@ func (s *Team) Commit(ctx context.Context, revision string) (postgres.ResumeVers
 	if err != nil {
 		return v, err
 	}
+	if err = s.clearPublishedSource(d.draftSource); err != nil {
+		slog.Error("版本已创建，工作目录清理失败", "version", v.ID, "error", err)
+	}
 	if err = os.Remove(s.path("current")); err != nil {
 		slog.Error("版本已创建，草稿清理失败", "version", v.ID, "error", err)
 	}
