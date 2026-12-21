@@ -40,6 +40,8 @@ done
 check_calls
 control activity | jq -e '[.[] | select(.actor=="advisor" and .status=="done") | .tool] | contains(["cccc_bootstrap","cccc_help"])'
 grep -q DENIED "$root/provider.log"
+grep -q 'RUNTIME /runtime/advisor .*PostToolUse\b.*Skill' "$root/provider.log"
+grep -q 'RUNTIME /runtime/designer .*PostToolUse\b.*Skill' "$root/provider.log"
 grep -q 'RUNTIME /runtime/advisor .*PreToolUse.*cccc_message_send' "$root/provider.log"
 grep -q 'RUNTIME /runtime/designer .*PostToolUse.*Edit' "$root/provider.log"
 grep -Fxq '<p>ready</p>' "$root/bridge/draft/resume.html"

@@ -12,7 +12,7 @@ import (
 )
 
 func fileTools(role string) ([]string, error) {
-	tools := "Read,Glob,Grep"
+	tools := "Read,Glob,Grep,Skill"
 	if role == "designer" || role == "editor" {
 		tools += ",Write,Edit"
 	}

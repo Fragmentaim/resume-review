@@ -24,6 +24,25 @@ bash sandbox/test/check.sh
 
 测试使用合成模型响应和测试 MCP，实际运行 CCCC、Claude Code 及两个独立的成员会话。它检查四人待命、顾问向设计师派发、工具可见范围、停止与重启恢复。业务 MCP 的权限、版本归属及确认保存由 Go 集成测试覆盖。设置 TEST_DATABASE_URL 和 CHROME_PATH 后运行 `go test -race ./internal/resume ./cmd/sandbox`。
 
+## 角色配置
+
+每个 `sandbox/roles/<角色>/` 目录包含系统提示 `CLAUDE.md`、Microsoft APM 清单 `apm.yml` 和锁文件。系统提示由 Claude Code 启动参数加载，每个角色通过清单选择 `sandbox/skills/` 中的 Skill 和自己的简评 MCP 地址。CCCC 在启动会话时另行注入协作 MCP，业务权限仍由 Go 校验。
+
+构建时使用 APM 1.0.0 执行冻结安装。镜像只带角色提示、`.claude/skills` 和 `.mcp.json`，运行时无需安装 APM。仅修改系统提示无需更新锁文件。改动 Skill 或 MCP 后，在仓库根目录使用同版本的 `apm` 重新生成锁文件并检查差异。
+
+```sh
+(
+  set -eu
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  cp -R sandbox/roles sandbox/skills "$tmp/"
+  for role in "$tmp"/roles/*; do
+    (cd "$role" && apm install --target claude)
+    cp "$role/apm.lock.yaml" "sandbox/roles/${role##*/}/"
+  done
+)
+```
+
 ## 单机安装
 
 在 Linux amd64 上验证沙箱后执行以下命令。生产环境由发布脚本执行。应用容器的 resume 用户 UID 和 GID 均为 997。

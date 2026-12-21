@@ -81,7 +81,7 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
         tools = [i["name"] for i in b.get("tools", []) if "name" in i]
         print("TOOLS", b.get("model"), b.get("output_config"), b.get("max_tokens"), tools, flush=True)
         designer = "/designer/" in self.path
-        allowed = {"Read", "Glob", "Grep", "mcp__resume__view_resume"}
+        allowed = {"Skill", "Read", "Glob", "Grep", "mcp__resume__view_resume"}
         if designer:
             allowed.update(["Write", "Edit"])
         if any(not name.startswith("mcp__cccc__") and name not in allowed for name in tools):
@@ -97,6 +97,7 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
         path = "/work/draft/resume.html"
         steps = [
             ("Read", {"file_path": path}),
+            ("Skill", {"skill": "resume-workspace"}),
             ("mcp__resume__view_resume", {}),
         ]
         if designer:

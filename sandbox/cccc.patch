@@ -7,8 +7,8 @@
 -    arguments.push("--dangerously-skip-permissions".into());
 +    arguments.extend([
 +        "--permission-mode".into(), "dontAsk".into(),
-+        "--disable-slash-commands".into(), "--strict-mcp-config".into(),
-+        "--allowedTools".into(), "mcp__cccc".into(), "mcp__resume".into(),
++        "--strict-mcp-config".into(),
++        "--allowedTools".into(), "mcp__cccc".into(), "mcp__resume".into(), "Skill".into(),
 +    ]);
 
      Ok(PreparedClaude {

@@ -1,0 +1,56 @@
+lockfile_version: '4'
+apm_version: 1.0.0
+manifest_targets:
+- claude
+dependencies:
+- repo_url: _local/resume-workspace
+  name: resume-workspace
+  version: unknown
+  package_type: claude_skill
+  deployed_files:
+  - .claude/skills/resume-workspace
+  - .claude/skills/resume-workspace/SKILL.md
+  deployed_file_hashes:
+    .claude/skills/resume-workspace/SKILL.md: sha256:0bd8cd3b978dcad31c69a4a4334073cbf3f1c1a6277b1cd9c1f3cc971c795e11
+  source: local
+  local_path: ../../skills/resume-workspace
+  content_hash: sha256:3678c0a495893570d92c543ef0bf680a62ce297b4e6738b9ed32aa1dc1b09c22
+deployments:
+- kind: project-relative
+  target: claude
+  value: .claude/skills/resume-workspace
+  runtime: null
+  scope: project
+  owners:
+  - ../../skills/resume-workspace
+  active_owner: ../../skills/resume-workspace
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/resume-workspace/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ../../skills/resume-workspace
+  active_owner: ../../skills/resume-workspace
+  content_hash: sha256:0bd8cd3b978dcad31c69a4a4334073cbf3f1c1a6277b1cd9c1f3cc971c795e11
+- kind: uri
+  target: mcp
+  value: resume
+  runtime: claude
+  scope: project
+  owners:
+  - .
+  active_owner: .
+  content_hash: sha256:140102229bccc3cd3f47823b8deeeff52111d1d28b05905d3b0b08577f9b025e
+mcp_servers:
+- resume
+mcp_configs:
+  resume:
+    name: resume
+    transport: http
+    registry: false
+    url: http://127.0.0.1:9741/mcp/advisor
+mcp_target_servers:
+  claude:
+  - resume

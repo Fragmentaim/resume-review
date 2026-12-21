@@ -1,0 +1,12 @@
+name: resume-editor
+version: 0.1.0
+description: 简评 editor
+targets: [claude]
+dependencies:
+  apm:
+    - ../../skills/resume-workspace
+  mcp:
+    - name: resume
+      registry: false
+      transport: http
+      url: http://127.0.0.1:9741/mcp/editor

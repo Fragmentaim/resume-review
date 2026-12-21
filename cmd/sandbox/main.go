@@ -181,8 +181,8 @@ func provision() (string, error) {
 		} else if err != nil {
 			return "", err
 		}
-		mcp := `{"mcpServers":{"resume":{"type":"http","url":"` + local + `/mcp/` + role.id + `"}}}`
-		cmd := []string{"claude", "--mcp-config", mcp, "--append-system-prompt-file", "/roles/" + role.id + ".md"}
+		dir := "/roles/" + role.id
+		cmd := []string{"claude", "--add-dir", dir, "--mcp-config", dir + "/.mcp.json", "--append-system-prompt-file", dir + "/CLAUDE.md"}
 		fileArgs, err := fileTools(role.id)
 		if err != nil {
 			return "", err
