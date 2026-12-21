@@ -14,10 +14,10 @@ COPY src/main/ src/main/
 RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -DskipTests package
 
 FROM debian:bookworm-slim AS runtime
-RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jre-headless ca-certificates chromium poppler-utils fonts-noto-cjk fonts-liberation \
+RUN groupadd --system --gid 997 resume && useradd --system --uid 997 --gid resume --create-home resume \
+ && apt-get update && apt-get install -y --no-install-recommends openjdk-17-jre-headless ca-certificates chromium poppler-utils fonts-noto-cjk fonts-liberation \
     libreoffice-writer libreoffice-calc libreoffice-impress \
  && rm -rf /var/lib/apt/lists/* \
- && groupadd --system resume && useradd --system --gid resume --create-home resume \
  && mkdir -p /app/data && chown resume:resume /app/data
 WORKDIR /app
 

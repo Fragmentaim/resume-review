@@ -23,7 +23,8 @@ start_app() {
   compose "$dir" "$image_ref" up -d --no-deps --no-build --pull never app || return
   endpoint=$(compose "$dir" "$image_ref" port app 8080) || return
   curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 2 \
-    --max-time 3 --output /dev/null "http://127.0.0.1:${endpoint##*:}/"
+    --max-time 3 --output /dev/null "http://127.0.0.1:${endpoint##*:}/" || return
+  compose "$dir" "$image_ref" exec -T app sh -ec 'test -w /app/data && test -S /bridge/launch.sock && test -w /bridge/launch.sock'
 }
 
 show_diagnostics() {

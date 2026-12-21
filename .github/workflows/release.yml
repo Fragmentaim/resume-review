@@ -135,8 +135,7 @@ jobs:
           fi
           # Timestamp rewriting requires a builder that can push without unpacking.
           docker buildx create --name release-builder --driver docker-container --use
-          # Shared Debian/Chromium/Office base. Bump this tag when the runtime stage changes.
-          runtime_version=2f8a257ba4e9d05709f69da0a574b5f3adb8a176291d68e5f3a6679065b53e03
+          runtime_version=$(sed -n '/^FROM debian:.* AS runtime$/,/^WORKDIR \/app$/p' Dockerfile | sha256sum | cut -d ' ' -f 1)
           runtime_tag="$image:runtime-$runtime_version"
           runtime_error="$RUNNER_TEMP/runtime-inspect-error"
           inspect_digest() {
