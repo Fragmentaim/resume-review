@@ -31,6 +31,10 @@ type Entry = {
   error?: string
 }
 type Run = {
+  version?: string
+  session?: string
+  call?: string
+  tool?: string
   id: string
   kind: string
   trace: string
@@ -47,8 +51,11 @@ const sum = (calls: Entry[], key: 'input' | 'output' | 'cached') =>
   calls.reduce((s, c) => s + (c[key] ?? 0), 0)
 const usage = (calls: Entry[]) => sum(calls, 'input') + sum(calls, 'output')
 const roles = Object.keys(roleLabel) as Role[]
-const kind = (run: Run) => run.kind === 'model' ? '模型请求' : '业务工具'
+const kind = (run: Run) => run.kind === 'runtime' ? '运行事件' : run.kind === 'model' ? '模型请求' : '业务工具'
+const status = (run: Run) => run.failed ? '失败' : run.kind === 'runtime' ? '已记录' : '成功'
 const tools: Record<string, string> = {
+  SessionStart: '会话开始', SessionEnd: '会话结束', ActorStop: '成员停止', ProcessExit: '进程退出',
+  PreToolUse: '调用前', PostToolUse: '调用后', PostToolUseFailure: '工具失败',
   view_resume: '查看简历', get_ocr_blocks: '读取段落', add_annotation: '添加批注',
   list_annotations: '查看批注', show_job_match: '岗位匹配', read_draft: '读取草稿',
   write_draft: '修改草稿', render_draft: '渲染候选稿', submit_draft: '交付候选稿',
@@ -195,7 +202,7 @@ function JsonBlock({ data }: { data: unknown }) {
 function Inspector({ run, entry, close }: { run: Run; entry: Entry; close: () => void }) {
   const [payload, setPayload] = useState<Payload>()
   const [fault, setFault] = useState('')
-  const [tab, setTab] = useState<'input' | 'output'>('input')
+  const [tab, setTab] = useState<'input' | 'output'>(run.kind === 'runtime' ? 'output' : 'input')
   useEffect(() => {
     const ctrl = new AbortController()
     api<Payload>('/admin/observations/' + run.id + '/' + entry.id, { signal: ctrl.signal })
@@ -270,18 +277,21 @@ function Trace({ run, back }: { run: Run; back: () => void }) {
         <h1>
           {kind(run)} <small>{time(run.start)}</small>
         </h1>
-        <span className={'obs-state ' + (run.failed ? 'bad' : '')}>{run.failed ? '失败' : '成功'}</span>
+        <span className={'obs-state ' + (run.failed ? 'bad' : '')}>{status(run)}</span>
       </div>
       <div className="obs-info">
         <code>Trace · {run.trace}</code>
         <code>Run · {run.id}</code>
+        {run.version && <code>版本 · {run.version}</code>}
+        {run.session && <code>会话 · {run.session}</code>}
+        {run.call && <code>工具调用 · {run.call}</code>}
         <b>{ms(run.duration)}</b>
         <b>{fmt(usage(entries))} tokens</b>
       </div>
       <div className={'obs-split' + (entry ? ' selected' : '')}>
         <section className="obs-trace">
           <h3>
-            调用链 <small>{entries.length} 次调用 · 点击查看输入输出</small>
+            {run.kind === 'runtime' ? '事件上报' : '调用链'} <small>{entries.length} 次调用 · 点击查看输入输出</small>
           </h3>
           <div className="obs-row obs-axis">
             <span>智能体 / 操作</span>
@@ -358,12 +368,13 @@ export function Observations() {
       })
     return () => ctrl.abort()
   }, [refresh])
+  const calls = runs?.filter(r => r.kind !== 'runtime')
   const visible = runs?.filter(
     (r) =>
       (!kindFilter || r.kind === kindFilter) &&
       (!state || r.failed === (state === 'failed')) &&
-      [r.id, r.trace, ...(r.entries ?? []).map((e) => e.model ?? '')].some((x) =>
-        x.toLowerCase().includes(filter.trim().toLowerCase()),
+      [r.id, r.trace, r.version, r.session, r.call, r.tool, ...(r.entries ?? []).flatMap(e => [label(e), e.role, roleLabel[e.role]])].some((x) =>
+        x?.toLowerCase().includes(filter.trim().toLowerCase()),
       ),
   )
   return (
@@ -379,10 +390,10 @@ export function Observations() {
               刷新
             </button>
           </div>
-          <p className="muted">阿里云 ARMS · 近 7 天最新 1,000 个 Span 内的模型与工具调用 · 本地时间</p>
+          <p className="muted">阿里云 ARMS · 近 7 天最新 1,000 个 Span · 统计不含运行事件 · 本地时间</p>
           {fault && <ErrorNote message={fault} />}
           {!runs && !fault && <Busy />}
-          {runs && runs.length > 0 && <Stats runs={runs} />}
+          {calls && calls.length > 0 && <Stats runs={calls} />}
           <section className="obs-list">
             <div className="obs-head">
               <h3>调用记录</h3>
@@ -391,13 +402,14 @@ export function Observations() {
                 <input
                   value={filter}
                   onChange={(e) => change(e.target.value)}
-                  placeholder="调用 ID、Trace ID 或模型"
+                  placeholder="版本、角色、工具或会话 ID"
                 />
               </label>
               <select aria-label="调用类型" value={kindFilter} onChange={(e) => setKind(e.target.value)}>
                 <option value="">全部类型</option>
                 <option value="model">模型请求</option>
                 <option value="tool">业务工具</option>
+                <option value="runtime">运行事件</option>
               </select>
               <select aria-label="调用状态" value={state} onChange={(e) => setState(e.target.value)}>
                 <option value="">全部状态</option>
@@ -418,17 +430,17 @@ export function Observations() {
                   {visible?.map((r) => (
                     <tr key={r.id} onClick={() => select(r)}>
                       <td>
-                        <b>{kind(r)}</b> <code>{r.id.slice(0, 8)}</code>
+                        <b>{r.kind === 'runtime' && r.entries?.[0] ? roleLabel[r.entries[0].role] + ' · ' + label(r.entries[0]) : kind(r)}</b> <code>{r.tool || r.id.slice(0, 8)}</code>
                       </td>
                       <td>{time(r.start)}</td>
                       <td>
                         <span className={'obs-state ' + (r.failed ? 'bad' : '')}>
-                          {r.failed ? '失败' : '成功'}
+                          {status(r)}
                         </span>
                       </td>
                       <td>{r.entries?.filter((e) => e.model).length ?? 0}</td>
                       <td>{fmt(usage(r.entries ?? []))}</td>
-                      <td>{ms(r.duration)}</td>
+                      <td>{r.kind === 'runtime' ? '—' : ms(r.duration)}</td>
                       <td>
                         <button>
                           查看链路 <ChevronRight size={14} />

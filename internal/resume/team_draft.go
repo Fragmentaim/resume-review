@@ -99,7 +99,13 @@ func (s *Team) read() (change, error) {
 	return d.change, err
 }
 
-func (s *Team) write(role string, edit change) (object, error) {
+type fileEdit struct {
+	Revision string  `json:"revision"`
+	HTML     string  `json:"html"`
+	CSS      *string `json:"css"`
+}
+
+func (s *Team) write(role string, edit fileEdit) (object, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d, err := s.load()
@@ -112,16 +118,16 @@ func (s *Team) write(role string, edit change) (object, error) {
 	if edit.Revision != d.Revision {
 		return nil, problem("草稿已变化，请重新读取")
 	}
-	if role == "editor" && (edit.CSS != "" || d.HTML == "" || structure(edit.HTML) != structure(d.HTML)) {
+	if role == "editor" && (edit.CSS != nil || d.HTML == "" || structure(edit.HTML) != structure(d.HTML)) {
 		return nil, problem("编辑师只能修改已有正文，首次还原和样式修改请交给视觉设计师")
 	}
 	if edit.HTML != "" {
 		d.HTML = edit.HTML
 	}
-	if edit.CSS != "" {
-		d.CSS = edit.CSS
+	if edit.CSS != nil {
+		d.CSS = *edit.CSS
 	}
-	if strings.TrimSpace(d.HTML) == "" || edit.HTML == "" && edit.CSS == "" {
+	if strings.TrimSpace(d.HTML) == "" || edit.HTML == "" && edit.CSS == nil {
 		return nil, problem("缺少草稿内容")
 	}
 	old := d.Preview

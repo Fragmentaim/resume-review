@@ -20,8 +20,8 @@ import (
 func TestTeamPermissions(t *testing.T) {
 	team := Team{config: &teamRegistry{}, changed: make(chan struct{}), version: postgres.ResumeVersion{ID: uuid.NewString(), Pages: []postgres.ResumePage{{PageNo: 1, OCRStatus: "failed"}}}}
 	for _, tc := range []struct{ role, tool, params, expected string }{
-		{"advisor", "write_draft", "{}", "没有此工具权限"},
-		{"reviewer", "write_draft", "{}", "没有此工具权限"},
+		{"designer", "write_draft", "{}", "没有此工具权限"},
+		{"editor", "read_draft", "{}", "没有此工具权限"},
 		{"designer", "submit_draft", "{}", "没有此工具权限"},
 		{"editor", "submit_draft", "{}", "没有此工具权限"},
 		{"designer", "show_job_match", "{}", "没有此工具权限"},
@@ -132,19 +132,19 @@ func exerciseDraft(t *testing.T, team *Team) {
 	}
 	d, err := team.read()
 	check(err)
-	d.HTML = "<p>Go</p>"
-	d.CSS = "p {color: navy}"
-	if _, err = team.write("editor", d); !IsInvalid(err) {
+	css := "p {color: navy}"
+	edit := fileEdit{Revision: d.Revision, HTML: "<p>Go</p>", CSS: &css}
+	if _, err = team.write("editor", edit); !IsInvalid(err) {
 		t.Fatal("CSS permission", err)
 	}
-	_, err = team.write("designer", d)
+	_, err = team.write("designer", edit)
 	check(err)
-	if _, err = team.write("designer", d); !IsInvalid(err) {
+	if _, err = team.write("designer", edit); !IsInvalid(err) {
 		t.Fatal("stale edit accepted")
 	}
 	d, err = team.read()
 	check(err)
-	if _, err = team.write("editor", change{Revision: d.Revision, HTML: "<p style='display:none'>Go</p>"}); !IsInvalid(err) {
+	if _, err = team.write("editor", fileEdit{Revision: d.Revision, HTML: "<p style='display:none'>Go</p>"}); !IsInvalid(err) {
 		t.Fatal("inline CSS change accepted")
 	}
 	if _, err = team.submit(); !IsInvalid(err) {
@@ -157,9 +157,8 @@ func exerciseDraft(t *testing.T, team *Team) {
 	check(err)
 	d, err = team.read()
 	check(err)
-	d.HTML = "<p>Go 后端实习</p>"
-	d.CSS = ""
-	_, err = team.write("editor", d)
+	edit = fileEdit{Revision: d.Revision, HTML: "<p>Go 后端实习</p>"}
+	_, err = team.write("editor", edit)
 	check(err)
 	_, err = team.render(t.Context(), "designer")
 	check(err)
@@ -193,8 +192,7 @@ func exerciseDraft(t *testing.T, team *Team) {
 	if next.Revision != team.version.ID {
 		t.Fatal("published asset loaded as a draft")
 	}
-	next.HTML = "<p>另一版</p>"
-	_, err = team.write("designer", next)
+	_, err = team.write("designer", fileEdit{Revision: next.Revision, HTML: "<p>另一版</p>"})
 	check(err)
 	_, err = team.render(t.Context(), "reviewer")
 	check(err)
@@ -215,5 +213,47 @@ func TestRejectInvalidAnswerBeforeLaunch(t *testing.T) {
 		if err := team.Send(t.Context(), m); !IsInvalid(err) {
 			t.Errorf("expected invalid answer: %v", err)
 		}
+	}
+}
+
+func TestDraftFiles(t *testing.T) {
+	store, err := render.New(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	team := Team{store: store, version: postgres.ResumeVersion{ID: "v1", StorageKey: uuid.NewString()}, changed: make(chan struct{})}
+	call := func(role, body string, status int) change {
+		t.Helper()
+		method := "POST"
+		if body == "" {
+			method = "GET"
+		}
+		req := httptest.NewRequest(method, "/draft/"+role, strings.NewReader(body))
+		req.SetPathValue("role", role)
+		w := httptest.NewRecorder()
+		team.draftFile(w, req)
+		if w.Code != status {
+			t.Fatalf("%s %d %s", role, w.Code, w.Body.String())
+		}
+		var d change
+		if status == 200 {
+			if err := json.Unmarshal(w.Body.Bytes(), &d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return d
+	}
+	initial := `{"html":"<p>Go</p>","revision":"v1"}`
+	call("advisor", initial, 403)
+	call("reviewer", initial, 403)
+	call("editor", initial, 409)
+	html := call("designer", initial, 200)
+	style := call("designer", `{"css":"p{color:red}","revision":"`+html.Revision+`"}`, 200)
+	call("editor", `{"html":"<p>stale</p>","revision":"`+html.Revision+`"}`, 409)
+	clear := `{"css":"","revision":"` + style.Revision + `"}`
+	call("editor", clear, 409)
+	call("designer", clear, 200)
+	if d := call("reviewer", "", 200); d.HTML != "<p>Go</p>" || d.CSS != "" {
+		t.Fatal(d)
 	}
 }

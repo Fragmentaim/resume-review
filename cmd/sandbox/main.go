@@ -1,4 +1,4 @@
-// The workspace runs without a network interface. Only the two fixed endpoints
+// The workspace runs without a network interface. Only the fixed endpoints
 // on the private workspace socket are reachable from Claude.
 package main
 
@@ -27,6 +27,13 @@ var roles = [...]struct{ id, title string }{
 }
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "hook" {
+		if err := claudeHook(os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		log.Fatal(err)
 	}
@@ -45,7 +52,10 @@ func run() error {
 	}, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", "/bridge/team.sock")
 	}}}
-	srv := http.Server{Handler: proxy, ReadHeaderTimeout: 10 * time.Second}
+	mux := http.NewServeMux()
+	mux.Handle("/", proxy)
+	watchSessions(mux, proxy)
+	srv := http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := srv.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 			log.Print(err)
@@ -152,17 +162,20 @@ func provision() (string, error) {
 		return "", err
 	}
 	for i, role := range roles {
+		op := "actor_add"
 		if i < len(list.Actors) {
 			if list.Actors[i].ID != role.id {
 				return "", errors.New("unexpected actor")
 			}
-			continue
+			op = "actor_update"
+		}
+		if err := os.MkdirAll("/work/"+role.id, 0700); err != nil {
+			return "", err
 		}
 		home := "/state/" + role.id
 		if err := os.MkdirAll(home, 0700); err != nil {
 			return "", err
 		}
-		// /work is empty, read-only and part of the image. Uploaded files are never mounted.
 		config := home + "/.claude.json"
 		if _, err := os.Stat(config); os.IsNotExist(err) {
 			if err = os.WriteFile(config, []byte(`{"hasCompletedOnboarding":true,"projects":{"/work":{"hasTrustDialogAccepted":true}}}`), 0600); err != nil {
@@ -172,9 +185,28 @@ func provision() (string, error) {
 			return "", err
 		}
 		mcp := `{"mcpServers":{"resume":{"type":"http","url":"` + local + `/mcp/` + role.id + `"}}}`
-		cmd := []string{"claude", "--model", os.Getenv("MODEL_NAME"), "--mcp-config", mcp, "--append-system-prompt-file", "/roles/" + role.id + ".md"}
-		env := fields{"CLAUDE_CONFIG_DIR": home, "ANTHROPIC_AUTH_TOKEN": "workspace", "ANTHROPIC_BASE_URL": local + "/model/" + role.id, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1", "ENABLE_TOOL_SEARCH": "false"}
-		if err := request("actor_add", fields{"group_id": group.ID, "actor_id": role.id, "title": role.title, "runtime": "claude", "command": cmd, "env": env, "by": "user"}, nil); err != nil {
+		cmd := []string{"claude", "--mcp-config", mcp, "--append-system-prompt-file", "/roles/" + role.id + ".md"}
+		fileArgs, err := fileTools(role.id)
+		if err != nil {
+			return "", err
+		}
+		cmd = append(cmd, fileArgs...)
+		env := fields{
+			"ANTHROPIC_MODEL":                          "deepseek-flash[1m]",
+			"ANTHROPIC_DEFAULT_OPUS_MODEL":             "deepseek-flash[1m]",
+			"ANTHROPIC_DEFAULT_SONNET_MODEL":           "deepseek-flash[1m]",
+			"ANTHROPIC_DEFAULT_HAIKU_MODEL":            "deepseek-flash",
+			"CLAUDE_CODE_SUBAGENT_MODEL":               "deepseek-flash",
+			"CLAUDE_CODE_EFFORT_LEVEL":                 "max",
+			"CLAUDE_CODE_AUTO_COMPACT_WINDOW":          "786432",
+			"CLAUDE_CONFIG_DIR":                        home,
+			"ANTHROPIC_AUTH_TOKEN":                     "workspace",
+			"ANTHROPIC_BASE_URL":                       local + "/model/" + role.id,
+			"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+			"DISABLE_AUTOUPDATER":                      "1",
+			"ENABLE_TOOL_SEARCH":                       "false",
+		}
+		if err := request(op, fields{"group_id": group.ID, "actor_id": role.id, "title": role.title, "runtime": "claude", "command": cmd, "env": env, "by": "user"}, nil); err != nil {
 			return "", err
 		}
 	}

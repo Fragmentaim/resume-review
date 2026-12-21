@@ -5,13 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/Fragmentaim/resume-review/internal/runtimeevent"
 	"github.com/Fragmentaim/resume-review/internal/telemetry"
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -158,4 +162,40 @@ func (s *Team) observeModel(next http.Handler) http.HandlerFunc {
 			telemetry.Record(ctx, object{"input": prompt, "output": stream.text.String(), "status": stream.status})
 		}
 	}
+}
+
+func (s *Team) runtimeEvent(w http.ResponseWriter, r *http.Request) {
+	role := r.PathValue("role")
+	var e runtimeevent.Event
+	if !slices.Contains(all, role) || json.NewDecoder(r.Body).Decode(&e) != nil {
+		w.WriteHeader(400)
+		return
+	}
+	failed := false
+	switch e.Kind {
+	case "SessionStart", "SessionEnd":
+	case "PreToolUse", "PostToolUse":
+		failed = e.Reason != ""
+	case "PostToolUseFailure":
+		failed = true
+	case "ProcessExit":
+		failed = e.Reason == "missing_session_end"
+	case "ActorStop":
+		failed = e.ExitCode != nil && *e.ExitCode != 0 || e.ExitCode == nil && e.Reason == "process_exit"
+	default:
+		w.WriteHeader(400)
+		return
+	}
+	slog.Info("agent.runtime", "version", s.version.ID, "role", role, "event", e, "failed", failed)
+	ctx, span := s.traceCall(r.Context(), role, "runtime."+e.Kind)
+	span.SetAttributes(attribute.Int("process.pid", e.PID), attribute.String("session.id", e.Session), attribute.String("tool.id", e.Call), attribute.String("tool", e.Tool), attribute.String("reason", e.Reason))
+	if failed {
+		span.SetStatus(codes.Error, e.Kind)
+	}
+	if telemetry.Recording(ctx) {
+		telemetry.Record(ctx, object{"input": object{"version": s.version.ID, "role": role}, "output": e})
+	}
+	span.End()
+	telemetry.RuntimeEvent(ctx, role, e.Kind, failed)
+	w.WriteHeader(204)
 }

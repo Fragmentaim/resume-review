@@ -110,7 +110,13 @@ func control(ctx context.Context, id string) error {
 		return err
 	}
 	defer watch.Close()
-	if err = watch.Add(os.Getenv("CCCC_HOME") + "/groups/" + id); err != nil {
+	groupDir := filepath.Join(os.Getenv("CCCC_HOME"), "groups", id)
+	ledger, err := os.Stat(filepath.Join(groupDir, "ledger.jsonl"))
+	if err != nil {
+		return err
+	}
+	offset := ledger.Size()
+	if err = watch.Add(groupDir); err != nil {
 		return err
 	}
 	history := transcript{offsets: make(map[string]int64)}
@@ -219,7 +225,12 @@ func control(ctx context.Context, id string) error {
 			if !event.Has(fsnotify.Write) || !strings.HasSuffix(event.Name, ".jsonl") {
 				continue
 			}
-			if filepath.Base(event.Name) != "ledger.jsonl" {
+			if filepath.Base(event.Name) == "ledger.jsonl" {
+				offset, err = stops(event.Name, offset)
+				if err != nil {
+					log.Print(err)
+				}
+			} else {
 				if err = history.update(event.Name); err != nil {
 					log.Print(err)
 					continue

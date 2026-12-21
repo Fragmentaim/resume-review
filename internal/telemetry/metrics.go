@@ -46,3 +46,9 @@ func Tokens(ctx context.Context, kind string, count int, labels ...attribute.Key
 	trace.SpanFromContext(ctx).SetAttributes(attribute.Int("llm.tokens."+kind, count))
 	tokens.Add(ctx, int64(count), metric.WithAttributes(append(labels, attribute.String("type", kind))...))
 }
+
+var runtimeEvents = instrument(meter.Int64Counter("agent.runtime.events"))
+
+func RuntimeEvent(ctx context.Context, role, kind string, failed bool) {
+	runtimeEvents.Add(ctx, 1, metric.WithAttributes(attribute.String("agent", role), attribute.String("event", kind), attribute.Bool("failed", failed)))
+}

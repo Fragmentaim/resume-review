@@ -45,8 +45,6 @@ var (
 		{"list_annotations", "读取本版本的问题和忽略状态。", schema(object{}), all},
 		{"add_annotation", "用原文段落编号标注一个具体问题。", schema(object{"block_ids": object{"type": "array", "items": text, "minItems": 1}, "problem": text}, "block_ids", "problem"), writers},
 		{"show_job_match", "按岗位要求提交完整匹配卡片。matched 表示简历有充分证据。", schema(object{"job_title": text, "requirements": object{"type": "array", "minItems": 1, "items": jobItem}}, "job_title", "requirements"), []string{"editor"}},
-		{"read_draft", "读取候选稿或当前底稿及其 revision。", schema(object{}), editors},
-		{"write_draft", "基于最新 revision 提交完整 HTML 或 CSS。编辑师只能修改正文，保持原有标签和样式。", schema(object{"revision": text, "html": text, "css": text}, "revision"), writers},
 		{"render_draft", "渲染候选稿，查看实际页图。", schema(object{}), editors},
 		{"submit_draft", "将已检查的渲染稿交给用户确认。", schema(object{}), []string{"reviewer"}},
 	}
@@ -104,7 +102,7 @@ func (s *Team) mcp(w http.ResponseWriter, r *http.Request) {
 		data, err := s.toolCall(r.Context(), role, name, req.Params.Arguments)
 		if err == nil {
 			switch name {
-			case "write_draft", "submit_draft", "render_draft", "add_annotation", "show_job_match":
+			case "submit_draft", "render_draft", "add_annotation", "show_job_match":
 				s.notify()
 			}
 		}
@@ -214,12 +212,6 @@ func (s *Team) invoke(ctx context.Context, role, name string, raw json.RawMessag
 			return nil, err
 		}
 		return result(s.match(ctx, strings.TrimSpace(a.Title), a.Requirements))
-	case "write_draft":
-		var edit change
-		if err := decode(raw, &edit); err != nil {
-			return nil, err
-		}
-		return result(s.write(role, edit))
 	default:
 		if err := decode(raw, &struct{}{}); err != nil {
 			return nil, err
@@ -227,8 +219,6 @@ func (s *Team) invoke(ctx context.Context, role, name string, raw json.RawMessag
 		switch name {
 		case "list_annotations":
 			return result(s.annotations(ctx))
-		case "read_draft":
-			return result(s.read())
 		case "render_draft":
 			return s.render(ctx, role)
 		case "submit_draft":
