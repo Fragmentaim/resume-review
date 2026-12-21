@@ -30,6 +30,9 @@ export function Upload({documentId, parent, close, done}: Props) {
       return
     }
     setError('')
+    if (!documentId && (!title || title === file?.name.replace(/\.[^.]+$/, '').slice(0,120))) {
+      setTitle(candidate.name.replace(/\.[^.]+$/, '').slice(0,120))
+    }
     setFile(candidate)
   }
   async function submit(event: FormEvent) {
@@ -58,12 +61,12 @@ export function Upload({documentId, parent, close, done}: Props) {
         onDragOver={event => {event.preventDefault(); setDrag(true)}} onDragLeave={() => setDrag(false)}
         onDrop={event => {event.preventDefault(); setDrag(false); if (!saving) select(event.dataTransfer.files[0])}}>
         <span className="blank-icon">{file ? <FileText size={22} /> : <FileUp size={22} />}</span>
-        <strong>{file ? file.name : '选择简历文件'}</strong>
-        <span>{file ? `点击更换文件（${(file.size / 1024).toFixed(0)} KB）` : 'PDF、Word、Excel、PowerPoint、JPG、PNG'}</span>
-        {!file && <span>最大 10 MB，最多 20 页</span>}
+        <strong title={file?.name}>{file ? file.name : '选择文件或拖到这里'}</strong>
+        {file ? <span>{(file.size / 1024).toFixed(0)} KB　更换文件</span> :
+          <><span className="formats">{['PDF','Word','Excel','PPT','JPG','PNG'].map(ext => <small key={ext}>{ext}</small>)}</span>
+          <span>最多 20 页，文件不超过 10 MB</span></>}
       </button>
-      <p className="upload-notice">在线模式会将页图发送给飞桨 OCR。Office 文件转为 PDF 预览时，字体可能影响分页。</p>
-      {!documentId && <label><span>简历名称 <small>选填</small></span><input type="text" value={title} onChange={event => setTitle(event.target.value)} maxLength={120} placeholder="默认使用文件名" disabled={saving} /></label>}
+      {!documentId && file && <label>简历名称<input type="text" value={title} onChange={event => setTitle(event.target.value)} maxLength={120} placeholder="默认使用文件名" disabled={saving}/></label>}
       {error && <ErrorNote message={error} />}
       <footer><button className="btn btn-quiet" type="button" onClick={close} disabled={saving}>取消</button><button className="btn btn-primary" type="submit" disabled={!file || saving}>{saving ? <Busy label="正在上传并生成预览" /> : '确认上传'}</button></footer>
     </form>
