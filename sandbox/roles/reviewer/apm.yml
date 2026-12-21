@@ -5,6 +5,7 @@ targets: [claude]
 dependencies:
   apm:
     - ../../skills/resume-workspace
+    - ../../skills/draft-review
   mcp:
     - name: resume
       registry: false

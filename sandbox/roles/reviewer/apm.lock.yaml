@@ -3,6 +3,18 @@ apm_version: 1.0.0
 manifest_targets:
 - claude
 dependencies:
+- repo_url: _local/draft-review
+  name: draft-review
+  version: unknown
+  package_type: claude_skill
+  deployed_files:
+  - .claude/skills/draft-review
+  - .claude/skills/draft-review/SKILL.md
+  deployed_file_hashes:
+    .claude/skills/draft-review/SKILL.md: sha256:3505c7a54b09ab41caf730f65e80176cf963f3811f6116782bc037a126ca719b
+  source: local
+  local_path: ../../skills/draft-review
+  content_hash: sha256:256cebf2c0ca23d2d2ee7aaecdf3982a4fcdcd341bd0fb8e17ca5fa6c77564f2
 - repo_url: _local/resume-workspace
   name: resume-workspace
   version: unknown
@@ -11,11 +23,29 @@ dependencies:
   - .claude/skills/resume-workspace
   - .claude/skills/resume-workspace/SKILL.md
   deployed_file_hashes:
-    .claude/skills/resume-workspace/SKILL.md: sha256:0bd8cd3b978dcad31c69a4a4334073cbf3f1c1a6277b1cd9c1f3cc971c795e11
+    .claude/skills/resume-workspace/SKILL.md: sha256:9cbe048fc5544e2dd0698f3459a5e11c3692171625ccdfd30f97110cba301b4b
   source: local
   local_path: ../../skills/resume-workspace
-  content_hash: sha256:3678c0a495893570d92c543ef0bf680a62ce297b4e6738b9ed32aa1dc1b09c22
+  content_hash: sha256:4501b84538a198b378c3e3f685cf49cf2a71e3120b9bdaf05c30426adc77f72a
 deployments:
+- kind: project-relative
+  target: claude
+  value: .claude/skills/draft-review
+  runtime: null
+  scope: project
+  owners:
+  - ../../skills/draft-review
+  active_owner: ../../skills/draft-review
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/draft-review/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ../../skills/draft-review
+  active_owner: ../../skills/draft-review
+  content_hash: sha256:3505c7a54b09ab41caf730f65e80176cf963f3811f6116782bc037a126ca719b
 - kind: project-relative
   target: claude
   value: .claude/skills/resume-workspace
@@ -33,7 +63,7 @@ deployments:
   owners:
   - ../../skills/resume-workspace
   active_owner: ../../skills/resume-workspace
-  content_hash: sha256:0bd8cd3b978dcad31c69a4a4334073cbf3f1c1a6277b1cd9c1f3cc971c795e11
+  content_hash: sha256:9cbe048fc5544e2dd0698f3459a5e11c3692171625ccdfd30f97110cba301b4b
 - kind: uri
   target: mcp
   value: resume

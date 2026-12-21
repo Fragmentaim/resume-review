@@ -26,7 +26,7 @@ bash sandbox/test/check.sh
 
 ## 角色配置
 
-每个 `sandbox/roles/<角色>/` 目录包含系统提示 `CLAUDE.md`、Microsoft APM 清单 `apm.yml` 和锁文件。系统提示由 Claude Code 启动参数加载，每个角色通过清单选择 `sandbox/skills/` 中的 Skill 和自己的简评 MCP 地址。CCCC 在启动会话时另行注入协作 MCP，业务权限仍由 Go 校验。
+每个 `sandbox/roles/<角色>/` 目录包含系统提示 `CLAUDE.md`、Microsoft APM 清单 `apm.yml` 和锁文件。构建时将角色提示与公共通信说明 `sandbox/team.md` 合成一份系统提示，由 Claude Code 启动参数加载，每个角色通过清单选择 `sandbox/skills/` 中的 Skill 和自己的简评 MCP 地址。CCCC 在启动会话时另行注入协作 MCP，业务权限仍由 Go 校验。
 
 构建时使用 APM 1.0.0 执行冻结安装。镜像只带角色提示、`.claude/skills` 和 `.mcp.json`，运行时无需安装 APM。仅修改系统提示无需更新锁文件。改动 Skill 或 MCP 后，在仓库根目录使用同版本的 `apm` 重新生成锁文件并检查差异。
 

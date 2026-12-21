@@ -3,6 +3,30 @@ apm_version: 1.0.0
 manifest_targets:
 - claude
 dependencies:
+- repo_url: _local/resume-review
+  name: resume-review
+  version: unknown
+  package_type: claude_skill
+  deployed_files:
+  - .claude/skills/resume-review
+  - .claude/skills/resume-review/SKILL.md
+  deployed_file_hashes:
+    .claude/skills/resume-review/SKILL.md: sha256:d587216021ad85d01cc9e8409814a707418302fde39678ad842b7aae6517f25b
+  source: local
+  local_path: ../../skills/resume-review
+  content_hash: sha256:fcee51b61a2bb977501ab1691301733a88a64ce06e92101fc9d4da594e4b1399
+- repo_url: _local/resume-revision
+  name: resume-revision
+  version: unknown
+  package_type: claude_skill
+  deployed_files:
+  - .claude/skills/resume-revision
+  - .claude/skills/resume-revision/SKILL.md
+  deployed_file_hashes:
+    .claude/skills/resume-revision/SKILL.md: sha256:2bbfdd152f738e239c110992407c5d9a3668722308b4abe4cb7eb8f0cdde551a
+  source: local
+  local_path: ../../skills/resume-revision
+  content_hash: sha256:0f62962f1bbe45d08ad9ed8dbf237eb3e3898604291321ccebd1c5c243c5b6b2
 - repo_url: _local/resume-workspace
   name: resume-workspace
   version: unknown
@@ -11,11 +35,47 @@ dependencies:
   - .claude/skills/resume-workspace
   - .claude/skills/resume-workspace/SKILL.md
   deployed_file_hashes:
-    .claude/skills/resume-workspace/SKILL.md: sha256:0bd8cd3b978dcad31c69a4a4334073cbf3f1c1a6277b1cd9c1f3cc971c795e11
+    .claude/skills/resume-workspace/SKILL.md: sha256:9cbe048fc5544e2dd0698f3459a5e11c3692171625ccdfd30f97110cba301b4b
   source: local
   local_path: ../../skills/resume-workspace
-  content_hash: sha256:3678c0a495893570d92c543ef0bf680a62ce297b4e6738b9ed32aa1dc1b09c22
+  content_hash: sha256:4501b84538a198b378c3e3f685cf49cf2a71e3120b9bdaf05c30426adc77f72a
 deployments:
+- kind: project-relative
+  target: claude
+  value: .claude/skills/resume-review
+  runtime: null
+  scope: project
+  owners:
+  - ../../skills/resume-review
+  active_owner: ../../skills/resume-review
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/resume-review/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ../../skills/resume-review
+  active_owner: ../../skills/resume-review
+  content_hash: sha256:d587216021ad85d01cc9e8409814a707418302fde39678ad842b7aae6517f25b
+- kind: project-relative
+  target: claude
+  value: .claude/skills/resume-revision
+  runtime: null
+  scope: project
+  owners:
+  - ../../skills/resume-revision
+  active_owner: ../../skills/resume-revision
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/resume-revision/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ../../skills/resume-revision
+  active_owner: ../../skills/resume-revision
+  content_hash: sha256:2bbfdd152f738e239c110992407c5d9a3668722308b4abe4cb7eb8f0cdde551a
 - kind: project-relative
   target: claude
   value: .claude/skills/resume-workspace
@@ -33,7 +93,7 @@ deployments:
   owners:
   - ../../skills/resume-workspace
   active_owner: ../../skills/resume-workspace
-  content_hash: sha256:0bd8cd3b978dcad31c69a4a4334073cbf3f1c1a6277b1cd9c1f3cc971c795e11
+  content_hash: sha256:9cbe048fc5544e2dd0698f3459a5e11c3692171625ccdfd30f97110cba301b4b
 - kind: uri
   target: mcp
   value: resume

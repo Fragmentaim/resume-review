@@ -13,7 +13,8 @@ for role in "$dir"/source/roles/*; do
   (cd "$role" && "$dir/apm/apm" install --target claude --frozen)
   dest="$dir/roles/${role##*/}"
   mkdir -p "$dest/.claude"
-  cp "$role/CLAUDE.md" "$role/.mcp.json" "$dest/"
+  cat "$role/CLAUDE.md" sandbox/team.md > "$dest/CLAUDE.md"
+  cp "$role/.mcp.json" "$dest/"
   cp -RL "$role/.claude/skills" "$dest/.claude/"
 done
 rm -rf "$dir/apm" "$dir/apm.tgz" "$dir/source"
