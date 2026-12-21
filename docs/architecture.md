@@ -1,12 +1,27 @@
 # 系统设计
 
+## 模块与调用方向
+
+主服务和沙箱各有一个 Java 入口。主服务采用模块化单体，业务模块共享 PostgreSQL 事务和文件存储。只有需要隔离 Agent 文件访问和网络权限的部分才单独运行。源码在 [cn.byfragments.resume](../src/main/java/cn/byfragments/resume)。
+
+| 用户动作 | 调用方向 | 责任边界 |
+| --- | --- | --- |
+| 邮箱登录 | Accounts → Sessions、LoginMail | Accounts 验证凭据与账号状态，Sessions 负责签名，LoginMail 负责投递 |
+| 上传 | Documents → Renderer → ResumeStore → PageQueue | 文件渲染成功再提交事务，事务提交后按页投递 |
+| 提问 | Teams → TeamSession → TeamGateway → Sandbox | 从登录用户和版本确定会话，网关只连接该版本的 Unix socket |
+| 提交批注 | Sandbox → TeamGateway → TeamMcp → TeamData | 工具按角色授权，段落只能来自已绑定的版本 |
+| 改稿 | TeamMcp → Drafts → Renderer | 渲染后由审查员核验，用户决定是否采纳，保存时再追加版本 |
+| 查询调用 | Telemetry → Archive | 观测记录与业务库分离，管理接口查 SLS |
+
+Application 显式组装对象。Sandbox 负责容器内的控制接口，Cccc 负责守护进程命令，History 根据文件变化合并 CCCC 和 Transcript 的记录。业务服务不执行模型提供的任意命令。
+
 ## 请求链路
 
-1. React 调用 Go HTTP 服务。登录校验后，文档按 owner_id 过滤，版本通过所属文档确认归属。
-2. 上传文件经 render 转成页图。resume 在同一事务内保存文档、版本和页面并更新当前版本。pagequeue 按页投递 RabbitMQ，消费者将识别状态、飞桨任务 ID 和文字块写回页面。只有暂时性失败才进入 5 秒和 30 秒的延时队列。
-3. 打开版本时浏览器订阅 OCR 和团队两条 SSE。监听团队快照只读取数据库和持久化文件。首次发送消息时 Go 才通过私有 Unix socket 请求启动器创建对应版本的沙箱。
-4. CCCC 托管四个角色。Claude Code 的模型请求由 Go 代理，业务 MCP 只访问启动时绑定的版本。角色指令见 [roles](../sandbox/roles/)，授权和参数检查在 [team_mcp.go](../internal/resume/team_mcp.go)。
-5. 文件变更触发沙箱更新 history.json 并通知 Go。浏览器重连时读取最新快照。聊天取最近 200 条，工具活动从成员 JSONL 提取。用户切换版本时重新订阅，已运行的工作不改变目标。
+1. React 调用 Java HTTP 服务。登录校验后，文档按 owner_id 过滤，版本通过所属文档确认归属。
+2. 上传文件经 render 转成页图。ResumeStore 在同一事务内保存文档、版本和页面并更新当前版本。PageQueue 按页投递 RabbitMQ，消费者将识别状态、飞桨任务 ID 和文字块写回页面。只有暂时性失败才进入 5 秒和 30 秒的延时队列。
+3. 打开版本时浏览器订阅 OCR 和团队两条 SSE。监听团队快照只读取数据库和持久化文件。首次发送消息时 Java 才通过私有 Unix socket 请求启动器创建对应版本的沙箱。
+4. CCCC 托管四个角色。Claude Code 的模型请求由 Java 代理，业务 MCP 只访问启动时绑定的版本。角色指令见 [roles](../sandbox/roles/)，授权和参数检查在 [TeamMcp.java](../src/main/java/cn/byfragments/resume/TeamMcp.java)。
+5. 文件变更触发沙箱更新 history.json 并通知 Java。浏览器重连时读取最新快照。聊天取最近 200 条，工具活动从成员 JSONL 提取。用户切换版本时重新订阅，已运行的工作不改变目标。
 
 ## 七张业务表
 
@@ -43,7 +58,7 @@
 
 ## 升级与运行
 
-生产环境使用 [release.yml](../.github/workflows/release.yml)。Go、前端和 CCCC 沙箱分别构建验证。应用镜像按摘要拉取，沙箱按对应源文件的 Git 索引摘要复用。部署脚本安装 systemd 启动器，更新应用并检查首页。升级时运行中的团队会停止，会话目录保留。
+生产环境使用 [release.yml](../.github/workflows/release.yml)。Java、前端和 CCCC 沙箱分别构建验证。应用镜像按摘要拉取，沙箱按对应源文件的 Git 索引摘要复用。部署脚本安装 systemd 启动器，更新应用并检查首页。升级时运行中的团队会停止，会话目录保留。
 
 从旧任务表迁移前备份数据库、文件卷和配置，等待未完成任务结束。部署脚本停止旧服务并执行 teams.sql。验证批注、岗位卡片和新入口后，管理员在 PostgreSQL 执行 retire-runs.sql，并仅在旧队列空闲且无消息时删除 resume.runs。旧运行日志、评分与回放仅保留于备份。删除旧表后如需恢复旧系统，应使用匹配的备份。
 

@@ -41,9 +41,11 @@ jobs:
         with:
           path: cccc/target/debug/cccc
           key: ${{ steps.daemon.outputs.cache-primary-key }}
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-java@v5
         with:
-          go-version-file: go.mod
+          distribution: temurin
+          java-version: '17'
+          cache: maven
       - run: bash sandbox/build.sh cccc/target/debug/cccc
       - run: bash sandbox/test/check.sh
       - name: Export verified runtime

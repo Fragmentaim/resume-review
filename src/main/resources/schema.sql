@@ -1,0 +1,63 @@
+CREATE TABLE IF NOT EXISTS users (
+    id uuid PRIMARY KEY,
+    email text NOT NULL UNIQUE,
+    role text NOT NULL,
+    enabled boolean NOT NULL,
+    created_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS email_login_codes (
+    email text PRIMARY KEY,
+    digest text NOT NULL,
+    sent_at timestamptz NOT NULL,
+    expires_at timestamptz NOT NULL,
+    attempts bigint NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS resume_documents (
+    id uuid PRIMARY KEY,
+    owner_id uuid NOT NULL REFERENCES users(id),
+    title text NOT NULL,
+    current_version_id uuid,
+    created_at timestamptz,
+    updated_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS idx_resume_documents_owner_id ON resume_documents(owner_id);
+CREATE INDEX IF NOT EXISTS idx_resume_documents_updated_at ON resume_documents(updated_at);
+
+CREATE TABLE IF NOT EXISTS resume_versions (
+    id uuid PRIMARY KEY,
+    document_id uuid NOT NULL REFERENCES resume_documents(id),
+    version_no bigint NOT NULL,
+    parent_version_id uuid REFERENCES resume_versions(id),
+    source text NOT NULL,
+    original_name text,
+    name text NOT NULL DEFAULT '',
+    storage_key text NOT NULL UNIQUE,
+    created_at timestamptz,
+    CONSTRAINT doc_version UNIQUE (document_id,version_no)
+);
+
+CREATE TABLE IF NOT EXISTS resume_pages (
+    version_id uuid NOT NULL REFERENCES resume_versions(id),
+    page_no bigint NOT NULL,
+    width bigint,
+    height bigint,
+    ocr_status text NOT NULL DEFAULT 'queued',
+    ocr_job_id text,
+    ocr_blocks jsonb,
+    PRIMARY KEY (version_id,page_no)
+);
+CREATE INDEX IF NOT EXISTS idx_resume_pages_ocr_status ON resume_pages(ocr_status);
+
+CREATE TABLE IF NOT EXISTS annotations (
+ id uuid PRIMARY KEY, version_id uuid NOT NULL REFERENCES resume_versions(id),
+ agent_id text NOT NULL, block_ids jsonb NOT NULL, problem text NOT NULL,
+ ignored boolean NOT NULL, created_at timestamptz
+);
+CREATE TABLE IF NOT EXISTS job_matches (
+ id uuid PRIMARY KEY, version_id uuid NOT NULL REFERENCES resume_versions(id),
+ job_title text NOT NULL, requirements jsonb NOT NULL, created_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS idx_annotations_version_id ON annotations(version_id);
+CREATE INDEX IF NOT EXISTS idx_job_matches_version_id ON job_matches(version_id);

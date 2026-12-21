@@ -50,7 +50,7 @@ def run(base, chrome, screenshots):
             page.get_by_role("button", name=member, exact=True).click()
             expect(page.get_by_placeholder("发给" + member)).to_be_visible()
         page.get_by_label("切换会话").click()
-        page.get_by_role("button", name="顾问对话").click()
+        page.get_by_role("button", name="顾问对话", exact=True).click()
         page.get_by_text("评审简历").click()
         expect(page.get_by_role("button",name="发送",exact=True)).to_be_enabled()
         if screenshots:

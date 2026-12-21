@@ -1,44 +1,66 @@
 @startuml
 hide empty members
-class User
-class EmailLoginCode
-class ResumeDocument {
-  currentVersionId
+class Application
+class Accounts
+class Sessions
+class LoginMail
+class Documents
+class ResumeStore {
+  create()
+  append()
+  select()
 }
-class ResumeVersion {
-  parentVersionId
+class Version <<record>> {
+  id
+  documentId
   storageKey
+  versionNo
 }
-class ResumePage {
-  pageNo
-  ocrStatus
-  ocrBlocks
+class Renderer {
+  upload()
+  draft()
 }
-class Annotation {
-  agentId
-  blockIds
-  problem
-  ignored
+class PageQueue
+class Paddle
+class Teams
+class TeamSession {
+  send()
+  stop()
+  snapshot()
 }
-class JobMatch {
-  jobTitle
-  requirements
+class TeamGateway
+class TeamMcp {
+  respond()
 }
-class Team {
-  Send()
-  Stop()
-  Snapshot()
-  Decide()
-  Commit()
+class TeamData
+class Drafts {
+  render()
+  submit()
+  decide()
+  commit()
 }
-User "1" -- "0..*" ResumeDocument
-User .. EmailLoginCode : email
-ResumeDocument "1" -- "1..*" ResumeVersion
-ResumeVersion "0..1" <-- "0..*" ResumeVersion : parent
-ResumeVersion "1" -- "1..*" ResumePage
-ResumeVersion "1" -- "*" Annotation
-ResumeVersion "1" -- "*" JobMatch
-Team --> ResumeVersion : pinned to
-Team ..> Annotation
-Team ..> JobMatch
+class Telemetry
+class ModelProxy
+class Archive
+Application ..> Accounts
+Application ..> Documents
+Application ..> Teams
+Accounts *-- Sessions
+Accounts *-- LoginMail
+Documents --> Renderer
+Documents --> ResumeStore
+Documents --> PageQueue
+PageQueue --> Paddle
+ResumeStore ..> Version
+Teams "1" o-- "*" TeamSession : 按版本维护
+TeamSession --> TeamGateway
+TeamSession *-- TeamMcp
+TeamSession *-- Drafts
+Drafts --> Version
+Drafts --> Renderer
+TeamMcp --> Drafts
+TeamMcp --> TeamData
+TeamGateway --> Telemetry
+Telemetry --> ModelProxy
+Telemetry --> Archive
 @enduml

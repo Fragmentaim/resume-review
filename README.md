@@ -2,6 +2,10 @@
 
 上传简历后，在页图旁向简历顾问提问，也可以直接联系编辑师、设计师或审查员。每个版本有独立的团队会话。成员可以在原文标出问题、根据岗位要求给出判断、制作候选稿。只有用户采纳并保存后，才会新增正式版本。
 
+## 代码入口
+
+项目使用 Java 17 和 Maven。主服务通过 Javalin 注册 HTTP 接口，用 JDBC 管理七张 PostgreSQL 表。沙箱运行独立的 Java 进程，负责 CCCC 与 Claude Code 的通信和文件权限。参考[调用链与数据设计](docs/architecture.md)、[主服务入口](src/main/java/cn/byfragments/resume/Application.java)和[沙箱入口](src/main/java/cn/byfragments/resume/sandbox/Sandbox.java)。
+
 ## 部署
 
 单机部署使用 Linux amd64、systemd、Docker Compose 和 cgroup v2。准备好 [团队镜像和启动器](docs/team.md)，从 `.env.example` 复制一份 `.env` 并设置以下值。首次启动自动创建业务表。
@@ -35,8 +39,7 @@ UPDATE users SET role = 'admin' WHERE email = 'admin@example.test';
 ## 验证与运维
 
 ```sh
-go test -race ./...
-go vet ./...
+mvn clean package
 npm --prefix web ci
 npm --prefix web run build
 ```

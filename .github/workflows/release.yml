@@ -20,8 +20,6 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
-    env:
-      CGO_ENABLED: "0"
     services:
       rabbitmq:
         image: rabbitmq:4-alpine
@@ -50,23 +48,29 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-java@v5
         with:
-          go-version-file: go.mod
-      - name: Check Go
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Install document tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils fonts-noto-cjk libreoffice-writer
+      - name: Test and package Java
         env:
+          CHROME_PATH: /usr/bin/google-chrome
+          CHROME_NO_SANDBOX: 'true'
           TEST_AMQP_URL: amqp://resume:ci-test-password@127.0.0.1:5672/
           TEST_DATABASE_URL: postgres://resume:ci-test-password@127.0.0.1:5432/resume?sslmode=disable
-        run: |
-          go test ./...
-          go vet ./...
-      - name: Build server
-        run: go build -buildvcs=false -ldflags="-s -w" -o bin/resume-server ./cmd/server
+        run: mvn -B -ntp clean package
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'pull_request'
         with:
           name: server
-          path: bin/resume-server
+          path: |
+            target/resume-1.0.jar
+            target/dependency/*.jar
           retention-days: 1
 
   web:
@@ -107,7 +111,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: server
-          path: ${{ runner.temp }}/server
+          path: ${{ runner.temp }}/server/src/target
       - uses: actions/download-artifact@v8
         with:
           name: web
@@ -120,7 +124,6 @@ jobs:
           ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          chmod 755 "$RUNNER_TEMP/server/resume-server"
           if [[ -n "$ACR_IMAGE" ]]; then
             image="$ACR_IMAGE"
             # ACR Personal rejects the OCI empty config in BuildKit attestations.
@@ -132,8 +135,7 @@ jobs:
           fi
           # Timestamp rewriting requires a builder that can push without unpacking.
           docker buildx create --name release-builder --driver docker-container --use
-          # Shared Debian/Chromium/Office base. Bump this tag when the runtime stage changes.
-          runtime_version=ef47e471f31c832e5995b84d453775bcb7e5c5a8f583c309c5f91c695e3fef15
+          runtime_version=$(sed -n '/^FROM debian:.* AS runtime$/,/^WORKDIR \/app$/p' Dockerfile | sha256sum | cut -d ' ' -f 1)
           runtime_tag="$image:runtime-$runtime_version"
           runtime_error="$RUNNER_TEMP/runtime-inspect-error"
           inspect_digest() {
@@ -156,7 +158,7 @@ jobs:
           fi
           # Named contexts replace the Dockerfile build stages with the tested outputs.
           docker buildx build --platform linux/amd64 \
-            --build-context go="$RUNNER_TEMP/server" \
+            --build-context server="$RUNNER_TEMP/server" \
             --build-context web="$RUNNER_TEMP/frontend" \
             --output type=image,push=true,rewrite-timestamp=true \
             --build-arg SOURCE_DATE_EPOCH=0 \
@@ -223,7 +225,7 @@ jobs:
           ssh "${ssh_options[@]}" "$target" "mkdir -p '$release'"
           scp "${ssh_options[@]}" compose.yaml compose.deploy.yaml scripts/deploy.sh scripts/install-team.sh scripts/launch-team.sh scripts/teams.sql "$target:$release/"
 
-          team_hash=$(git ls-files -s -- cmd/sandbox sandbox | sha256sum | cut -d ' ' -f 1)
+          team_hash=$(git ls-files -s -- pom.xml src/main/java/cn/byfragments/resume/sandbox sandbox | sha256sum | cut -d ' ' -f 1)
           team_image="resume-team:$team_hash"
           if ! ssh "${ssh_options[@]}" "$target" "docker image inspect '$team_image' >/dev/null 2>&1"; then
             ssh "${ssh_options[@]}" "$target" "docker load && docker tag resume-team:local '$team_image'" < "$RUNNER_TEMP/team/team-image.tar.gz"
