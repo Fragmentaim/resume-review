@@ -50,11 +50,17 @@ func (s *Team) listen() error {
 	mux.Handle("POST /model/{role}/v1/messages", s.observeModel(proxy))
 	mux.Handle("POST /model/{role}/v1/messages/count_tokens", proxy)
 	server := http.Server{Handler: mux, ReadHeaderTimeout: 8 * time.Second}
-	context.AfterFunc(s.config.lifetime, func() {
+	closeServer := func() {
 		if err := server.Close(); err != nil {
 			slog.Error("关闭团队网关", "error", err)
 		}
-	})
+	}
+	stop := context.AfterFunc(s.config.lifetime, closeServer)
+	s.closeGateway = func() {
+		if stop() {
+			closeServer()
+		}
+	}
 	go func() {
 		if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("团队网关停止", "error", err)
@@ -66,12 +72,18 @@ func (s *Team) listen() error {
 func (s *Team) wake(ctx context.Context) error {
 	s.launch.Lock()
 	defer s.launch.Unlock()
-	if !s.listening {
+	if s.deleted {
+		return problem("该版本已删除")
+	}
+	if s.closeGateway == nil {
 		if err := s.listen(); err != nil {
 			return err
 		}
-		s.listening = true
 	}
+	return s.launcher(ctx, s.version.ID)
+}
+
+func (s *Team) launcher(ctx context.Context, command string) error {
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(s.config.root, "launch.sock"))
 	if err != nil {
 		return err
@@ -80,7 +92,7 @@ func (s *Team) wake(ctx context.Context) error {
 	if err = conn.SetDeadline(time.Now().Add(45 * time.Second)); err != nil {
 		return err
 	}
-	if _, err = fmt.Fprintln(conn, s.version.ID); err != nil {
+	if _, err = fmt.Fprintln(conn, command); err != nil {
 		return err
 	}
 	reply, err := bufio.NewReader(conn).ReadString('\n')
@@ -88,7 +100,7 @@ func (s *Team) wake(ctx context.Context) error {
 		return err
 	}
 	if reply != "ready\n" {
-		return errors.New("团队沙箱未能启动")
+		return errors.New("团队沙箱操作失败")
 	}
 	return nil
 }
@@ -143,7 +155,7 @@ func (s *Team) Send(ctx context.Context, m Message) error {
 func (s *Team) Stop(ctx context.Context) error {
 	s.launch.Lock()
 	defer s.launch.Unlock()
-	if !s.listening {
+	if s.closeGateway == nil {
 		return nil
 	}
 	err := s.command(ctx, "stop", object{})
@@ -155,9 +167,9 @@ func (s *Team) Stop(ctx context.Context) error {
 
 func (s *Team) Snapshot(ctx context.Context) (object, error) {
 	history := struct {
-		Messages, Activity json.RawMessage
-		Working            []string
-	}{json.RawMessage("[]"), json.RawMessage("[]"), nil}
+		Messages, Activity, Tasks json.RawMessage
+		Working                   []string
+	}{Messages: json.RawMessage("[]"), Activity: json.RawMessage("[]")}
 	file, err := os.OpenInRoot(s.dir, "history.json")
 	if err == nil {
 		defer file.Close()
@@ -186,7 +198,7 @@ func (s *Team) Snapshot(ctx context.Context) (object, error) {
 		return nil, err
 	}
 	return object{
-		"messages": history.Messages, "activity": history.Activity, "working": history.Working,
+		"messages": history.Messages, "activity": history.Activity, "working": history.Working, "tasks": history.Tasks,
 		"annotations": marks, "jobs": jobs, "locations": locations(pages),
 		"revision": d.Revision, "submitted": d.Submitted, "pages": len(d.Preview.Pages), "accepted": d.accepted,
 	}, nil

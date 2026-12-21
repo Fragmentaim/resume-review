@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { memo, useState } from 'react'
 import { ArrowRight, ChevronRight, CircleAlert, CircleCheck, LoaderCircle } from 'lucide-react'
 import { fileURL } from './api'
 import { roleLabel, type Role } from './types'
@@ -19,35 +21,6 @@ export type Part = {
   input?: Record<string, unknown>; output?: string[]; images?: number
 }
 
-const palette = {
-  advisor: ['#dae6ff', '#304f98', '#272838', '#ffcfad'],
-  editor: ['#d5f3e8', '#147464', '#392e30', '#f3bc93'],
-  designer: ['#ffe3d4', '#c55539', '#8c3927', '#ffdbbc'],
-  reviewer: ['#e8e0ff', '#6653ac', '#454059', '#f4bd98'],
-  user: ['#eceef2', '#526075', '#293044', '#ffcdab'],
-}
-
-export function Avatar({who}: {who: Speaker}) {
-  const [bg, shirt, hair, skin] = palette[who] ?? palette.user
-  return <svg className="portrait" aria-hidden="true" viewBox="0 0 40 40">
-    <rect width="40" height="40" rx="20" fill={bg}/>
-    {who === 'designer' && <path d="M8 29Q3 5 20 5T32 30Z" fill={hair}/>}
-    <path d="M4 41Q6 30 20 30T36 41" fill={shirt}/>
-    <path d="M17 27v4q3 5 6 0v-4" fill={skin}/>
-    <path d="M11 17Q10 7 20 7T29 17Q34 16 30 22L29 22Q28 30 20 30T11 22Q6 18 11 17" fill={skin}/>
-    <path fill={hair} d={who === 'designer' ? 'M9 22Q6 5 20 5T30 22L27 15Q20 16 17 10Q16 16 11 17Z'
-      : who === 'editor' ? 'M10 20Q5 13 10 10Q9 6 15 7Q18 2 23 6Q31 4 30 12Q34 14 29 20L27 13Q22 16 15 13L12 15Z'
-      : who === 'reviewer' ? 'M10 20L9 11Q9 6 16 6L28 5L26 8Q34 9 29 20L27 13L13 13Z'
-      : 'M11 20Q6 15 10 10L8 9Q22 0 27 8Q33 9 29 20L26 12Q20 17 13 15Z'}/>
-    <g fill="#352733"><circle cx="16" cy="20" r="1"/><circle cx="24" cy="20" r="1"/></g>
-    <g fill="none" stroke="#47303a" strokeWidth="1.15" strokeLinecap="round">
-      {(who === 'reviewer' || who === 'advisor') && <><circle cx="15.5" cy="20" r="3.5"/><circle cx="24.5" cy="20" r="3.5"/><path d="M19 20h2"/></>}
-      <path d="M18 25q2 2 4 0"/>
-    </g>
-    {who === 'designer' && <path d="M11 12l3-3" stroke="#ffd55c" strokeWidth="2" strokeLinecap="round"/>}
-  </svg>
-}
-
 function person(s: string) {
   return Object.hasOwn(names, s) ? names[s as Speaker] : '团队'
 }
@@ -58,10 +31,14 @@ export function chinese(text: string) {
     .replace(/^Reply with [A-D]\b.*$/gim, '').trim()
 }
 
-export function Prose({text}: {text: string}) {
-  return <p className="chat-prose">{chinese(text).split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((s, i) =>
-    s.startsWith('**') ? <strong key={i}>{s.slice(2,-2)}</strong> : s.startsWith('`') ? <code key={i}>{s.slice(1,-1)}</code> : s)}</p>
-}
+export const Prose = memo(function Prose({text}: {text: string}) {
+  return <div className="chat-prose">
+    <Markdown remarkPlugins={[remarkGfm]} skipHtml components={{
+      img: ({alt}) => <>{alt}</>,
+      table: ({children}) => <div className="md-grid"><table>{children}</table></div>,
+    }}>{text}</Markdown>
+  </div>
+})
 
 export function From({by, to, ts}: {by: Speaker; to?: Speaker[] | null; ts?: string}) {
   const time = ts && new Date(ts).toLocaleTimeString('zh-CN', {hour: '2-digit', minute: '2-digit', hour12: false})
@@ -73,6 +50,7 @@ export function From({by, to, ts}: {by: Speaker; to?: Speaker[] | null; ts?: str
 }
 
 const tools: Record<string, string> = {
+  Skill: '加载技能', Glob: '查找文件', Grep: '搜索正文', cccc_bootstrap: '了解团队分工',
   Read: '读取草稿', Edit: '编辑草稿', Write: '写入草稿',
   view_resume: '查看简历原图', get_ocr_blocks: '读取简历段落', list_annotations: '查看已有批注',
   add_annotation: '添加原文批注', show_job_match: '核对岗位要求', read_draft: '读取草稿',
@@ -81,7 +59,7 @@ const tools: Record<string, string> = {
   cccc_inbox_mark_read: '标记已读', cccc_context_get: '查看团队进度', cccc_task: '管理团队任务',
 }
 const fields: Record<string, string> = {
-  file_path:'文件', content:'文件内容', old_string:'原文', new_string:'改为',
+  skill:'技能', file_path:'文件', content:'文件内容', old_string:'原文', new_string:'改为',
   to:'收件人', text:'内容', page_no:'页码', block_ids:'段落', problem:'问题', job_title:'岗位', requirements:'岗位要求',
   title:'标题', action:'操作', checklist:'检查项', notes:'说明', detail:'范围', insight:'判断依据', summary:'摘要',
   prompt:'问题', options:'选项', label:'选项', consequence:'影响', question:'提问', mode:'方式', limit:'数量',
@@ -131,6 +109,7 @@ export function Tool({part, version}: {part: Part; version: string}) {
     if (event) return event.data?.to?.length ? '已发给' + event.data.to.map(person).join('、') : '消息已送达'
     const values = (part.output ?? []).map(result)
     if (error) {
+      if (values.some(v => v?.error?.code === 'task_conflict')) return '任务已由其他成员更新，请以团队进度为准。'
       const msg = values.map(format).join('\n')
       return /[\u4e00-\u9fa5]/.test(msg) ? msg : '调用失败，未获得可用结果'
     }

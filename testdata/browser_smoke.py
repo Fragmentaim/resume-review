@@ -46,8 +46,11 @@ def run(base, chrome, screenshots):
         assert img.evaluate("(img) => img.complete && img.naturalWidth > 0")
         expect(page.get_by_role("region", name="简评团队")).to_be_visible()
         for member in ["编辑师", "设计师", "审查员", "简历顾问"]:
+            page.get_by_label("切换会话").click()
             page.get_by_role("button", name=member, exact=True).click()
             expect(page.get_by_placeholder("发给" + member)).to_be_visible()
+        page.get_by_label("切换会话").click()
+        page.get_by_role("button", name="顾问对话").click()
         page.get_by_text("评审简历").click()
         expect(page.get_by_role("button",name="发送",exact=True)).to_be_enabled()
         if screenshots:
@@ -116,6 +119,18 @@ def run(base, chrome, screenshots):
         if screenshots:
             small.screenshot(path=screenshots / "05-mobile.png", full_page=True)
         mobile.close()
+        page.get_by_label("管理简历 另一份独立简历").click()
+        page.get_by_role("button", name="重命名简历").click()
+        page.get_by_role("textbox", name="简历名称").fill("待删除样例")
+        page.get_by_role("button", name="保存", exact=True).click()
+        page.get_by_label("管理简历 待删除样例").click()
+        page.get_by_role("button", name="删除简历").click()
+        page.get_by_role("button", name="确认删除").click()
+        expect(page.get_by_text("2 个版本")).to_be_visible()
+        page.get_by_text("2 个版本").click()
+        page.get_by_role("button", name="删除当前版本").click()
+        page.get_by_role("button", name="确认删除").click()
+        expect(page.get_by_role("img", name="V2 简历第 1 页")).to_be_visible()
 
         page.get_by_role("link", name="返回我的简历").click()
         page.locator("summary[aria-label=账号菜单]").click()

@@ -12,6 +12,7 @@ import {
   X,
   Zap,
 } from 'lucide-react'
+import { Avatar } from '../Avatar'
 import { api, errorText } from '../api'
 import { roleLabel, type Role } from '../types'
 import { Busy, ErrorNote } from '../ui'
@@ -149,7 +150,7 @@ function Stats({ runs }: { runs: Run[] }) {
         </section>
         <section>
           <h3>
-            Agent 平均调用跨度 <small>首个调用至末次返回</small>
+            成员耗时 <small>单次调用平均值</small>
           </h3>
           {rows.map((r) => (
             <div key={r.role} className={'obs-bar ' + r.role}>
@@ -177,6 +178,9 @@ function expandArguments(key: string, value: unknown) {
 }
 
 function JsonBlock({ data }: { data: unknown }) {
+  if (Array.isArray(data) && data.every(v => typeof v === 'string')) {
+    return <pre>{data.join('\n\n') || '没有文本内容'}</pre>
+  }
   if (typeof data === 'string') {
     try {
       data = JSON.parse(data)
@@ -220,7 +224,7 @@ function Inspector({ run, entry, close }: { run: Run; entry: Entry; close: () =>
           <X size={17} />
         </button>
       </div>
-      <code>Span · {entry.id}</code>
+      <code>Span {entry.id}</code>
       <div className="obs-meta">
         <span>
           耗时 <b>{ms(entry.duration)}</b>
@@ -246,7 +250,7 @@ function Inspector({ run, entry, close }: { run: Run; entry: Entry; close: () =>
       <nav className="obs-nav">
         {(['input', 'output'] as const).map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
-            {t === 'input' ? '输入 Input' : '输出 Output'}
+            {t === 'input' ? '输入' : '输出'}
           </button>
         ))}
       </nav>
@@ -265,7 +269,7 @@ function Inspector({ run, entry, close }: { run: Run; entry: Entry; close: () =>
 
 function Trace({ run, back }: { run: Run; back: () => void }) {
   const entries = run.entries ?? []
-  const [entry, select] = useState<Entry>()
+  const [entry, select] = useState<Entry | undefined>(entries[0])
   const width = Math.max(1, run.duration, ...entries.map((e) => e.start - run.start + e.duration))
   return (
     <>
@@ -279,15 +283,15 @@ function Trace({ run, back }: { run: Run; back: () => void }) {
         </h1>
         <span className={'obs-state ' + (run.failed ? 'bad' : '')}>{status(run)}</span>
       </div>
-      <div className="obs-info">
-        <code>Trace · {run.trace}</code>
-        <code>Run · {run.id}</code>
+      <details className="obs-ids"><summary>追踪标识</summary><div className="obs-info">
+        <code>Trace {run.trace}</code>
+        <code>Run {run.id}</code>
         {run.version && <code>版本 · {run.version}</code>}
         {run.session && <code>会话 · {run.session}</code>}
         {run.call && <code>工具调用 · {run.call}</code>}
         <b>{ms(run.duration)}</b>
         <b>{fmt(usage(entries))} tokens</b>
-      </div>
+      </div></details>
       <div className={'obs-split' + (entry ? ' selected' : '')}>
         <section className="obs-trace">
           <h3>
@@ -352,6 +356,7 @@ function Trace({ run, back }: { run: Run; back: () => void }) {
 
 export function Observations() {
   const [runs, setRuns] = useState<Run[]>()
+  const [role, setRole] = useState('')
   const [filter, change] = useState('')
   const [kindFilter, setKind] = useState('')
   const [state, setState] = useState('')
@@ -371,9 +376,10 @@ export function Observations() {
   const calls = runs?.filter(r => r.kind !== 'runtime')
   const visible = runs?.filter(
     (r) =>
+      (!role || r.entries?.some(e => e.role === role)) &&
       (!kindFilter || r.kind === kindFilter) &&
       (!state || r.failed === (state === 'failed')) &&
-      [r.id, r.trace, r.version, r.session, r.call, r.tool, ...(r.entries ?? []).flatMap(e => [label(e), e.role, roleLabel[e.role]])].some((x) =>
+      [r.id, r.trace, r.version, r.session, r.call, r.tool, ...(r.entries ?? []).flatMap(e => [label(e), e.name, e.role, roleLabel[e.role]])].some((x) =>
         x?.toLowerCase().includes(filter.trim().toLowerCase()),
       ),
   )
@@ -390,21 +396,25 @@ export function Observations() {
               刷新
             </button>
           </div>
-          <p className="muted">阿里云 ARMS · 近 7 天最新 1,000 个 Span · 统计不含运行事件 · 本地时间</p>
+          <p className="muted">近 7 天最新 1,000 条记录，概览不含运行事件</p>
           {fault && <ErrorNote message={fault} />}
           {!runs && !fault && <Busy />}
           {calls && calls.length > 0 && <Stats runs={calls} />}
           <section className="obs-list">
             <div className="obs-head">
-              <h3>调用记录</h3>
+              <h3>调用记录 <small>{visible?.length}</small></h3>
               <label>
                 <Search size={15} />
                 <input
                   value={filter}
                   onChange={(e) => change(e.target.value)}
-                  placeholder="版本、角色、工具或会话 ID"
+                  placeholder="搜索版本、工具或会话"
                 />
               </label>
+              <select aria-label="成员" value={role} onChange={e => setRole(e.target.value)}>
+                <option value="">全部成员</option>
+                {roles.map(r => <option key={r} value={r}>{roleLabel[r]}</option>)}
+              </select>
               <select aria-label="调用类型" value={kindFilter} onChange={(e) => setKind(e.target.value)}>
                 <option value="">全部类型</option>
                 <option value="model">模型请求</option>
@@ -421,7 +431,7 @@ export function Observations() {
               <table>
                 <thead>
                   <tr>
-                    {['调用 / ID', '开始时间', '状态', '模型请求', 'Token', '耗时', ''].map((h) => (
+                    {['成员', '操作', '开始时间', '状态', 'Token', '耗时', ''].map((h) => (
                       <th key={h}>{h}</th>
                     ))}
                   </tr>
@@ -430,7 +440,11 @@ export function Observations() {
                   {visible?.map((r) => (
                     <tr key={r.id} onClick={() => select(r)}>
                       <td>
-                        <b>{r.kind === 'runtime' && r.entries?.[0] ? roleLabel[r.entries[0].role] + ' · ' + label(r.entries[0]) : kind(r)}</b> <code>{r.tool || r.id.slice(0, 8)}</code>
+                        {r.entries?.[0] && <span className="obs-person"><Avatar who={r.entries[0].role}/>{roleLabel[r.entries[0].role]}</span>}
+                      </td>
+                      <td><b>{r.entries?.[0] ? label(r.entries[0]) : kind(r)}</b>
+                        {r.tool && <small>{r.tool}</small>}
+                        {r.failed && <small className="failure">{r.entries?.[0]?.error}</small>}
                       </td>
                       <td>{time(r.start)}</td>
                       <td>
@@ -438,12 +452,11 @@ export function Observations() {
                           {status(r)}
                         </span>
                       </td>
-                      <td>{r.entries?.filter((e) => e.model).length ?? 0}</td>
-                      <td>{fmt(usage(r.entries ?? []))}</td>
+                      <td>{r.kind === 'model' ? fmt(usage(r.entries ?? [])) : '—'}</td>
                       <td>{r.kind === 'runtime' ? '—' : ms(r.duration)}</td>
                       <td>
                         <button>
-                          查看链路 <ChevronRight size={14} />
+                          查看详情 <ChevronRight size={14} />
                         </button>
                       </td>
                     </tr>

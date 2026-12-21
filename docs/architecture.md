@@ -29,11 +29,17 @@
 | POST /api/auth/code、/api/auth/login、/api/auth/logout | 邮箱验证与会话 |
 | GET、POST /api/documents | 列出、创建简历 |
 | GET /api/documents/{id}、POST /api/documents/{id}/versions | 查看简历、上传新版本 |
+| PATCH、DELETE /api/documents/{id} | 重命名或删除本人简历及全部版本 |
+| DELETE /api/versions/{id} | 保留子版本并上移一层，禁止单独删除最后一个版本 |
 | PATCH /api/versions/{id}、PUT /api/versions/{id}/selection | 命名、切换当前版本 |
 | GET /api/versions/{id}/file | 获取原件或渲染文件 |
 | GET、POST /api/versions/{id}/ocr | 识别进度 SSE、失败页重试 |
 | GET /api/versions/{id}/team/events、preview | 团队快照 SSE、候选页图 |
 | POST /api/versions/{id}/team/{action} | send、stop、ignore、accept、reject、commit |
+
+团队任务来自 CCCC 的 `task_list`，随现有 SSE 快照更新。顾问对话只显示用户收发的消息，群聊展示成员通信，单个成员的视图保留工具和工作记录。
+
+删除版本时在同一个数据库事务中更新父子关系和当前版本，移除批注、匹配记录和页面。当前版本被删除后优先回到父版本，否则选剩余版本中编号最大的版本。事务提交后由启动器清理该版本的容器和会话，应用移除文件。文件清理失败会返回提示并记录版本 ID。已上报的云端日志遵循独立的保留策略。
 
 ## 升级与运行
 

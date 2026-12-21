@@ -88,10 +88,6 @@ func (s *Server) teamAction(w http.ResponseWriter, r *http.Request, t *resume.Te
 	default:
 		err = gorm.ErrRecordNotFound
 	}
-	if resume.IsInvalid(err) {
-		replyError(w, 409, "team", err.Error())
-		return
-	}
 	if err != nil {
 		serverError(w, err)
 		return

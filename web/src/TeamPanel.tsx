@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, Check, CircleDashed, Square, UsersRound, ChevronRight, MessageCircle, PencilLine, ScanSearch, X, ArrowDown } from 'lucide-react'
+import { ArrowUp, ChevronDown, Bookmark, Check, CircleDashed, Square, UsersRound, ChevronRight, MessageCircle, PencilLine, ScanSearch, X, ArrowDown } from 'lucide-react'
 import { api, errorText, json } from './api'
 import { ErrorNote } from './ui'
 import { roleLabel as people, type Role as Member, type Location, type Version } from './types'
 import { bounds, type Annotation } from './annotations'
-import { Avatar, From, Prose, Tool, chinese, receipt, type Choice, type Chat, type Part } from './TeamActivity'
+import { Avatar } from './Avatar'
+import { From, Prose, Tool, chinese, receipt, type Choice, type Chat, type Part } from './TeamActivity'
+import { TeamProgress, type Task } from './TeamProgress'
 import './team.css'
 
 type Mark = {createdAt: string; id: string; agentId: 'editor' | 'designer'; problem: string; blockIds: string[]; ignored: boolean}
 type Match = {createdAt: string; id: string; jobTitle: string; requirements: {requirement: string; matched: boolean; reason: string}[]}
 type State = {
+  tasks?: Task[]
   working?: Member[]
   activity: Part[]
   messages: Chat[]; annotations: Mark[]; locations: Record<string, Location>; jobs: Match[]
@@ -47,10 +50,10 @@ export function useTeam(id?: string) {
 
 type Props = {
   id: string; state?: State; offline: boolean; selected: string
-  locate: (mark: string) => void; saved: (id: string) => void
+  preview: () => void; locate: (mark: string) => void; saved: (id: string) => void
 }
 
-type View = Member | 'team'
+type View = Member | 'team' | 'group'
 const members = Object.keys(people) as Member[]
 const starter = [
   {icon: ScanSearch, title: '评审简历', prompt: '帮我评审这份简历，标出原文问题'},
@@ -58,7 +61,7 @@ const starter = [
   {icon: MessageCircle, title: '模拟面试', prompt: '请根据我的项目经历，逐个向我提问'},
 ]
 const intro = {
-  team: '想先从哪里开始？', advisor: '这次想投什么岗位？', editor: '哪段经历最想写好？',
+  group: '团队讨论会显示在这里', team: '想先从哪里开始？', advisor: '这次想投什么岗位？', editor: '哪段经历最想写好？',
   designer: '一起看看简历的排版？', reviewer: '需要核实哪处表述？',
 }
 function optionLabel(option: Choice) {
@@ -84,58 +87,80 @@ function Question({message, answer, disabled, choose, write}: {
   </div>
 }
 
-function timeline(state: State | undefined, view: View) {
+function publicChat(chat: Chat) {
+  return chat.by === 'user' || chat.data.to?.includes('user')
+}
+
+function timeline(state: State | undefined, view: View, showMarks: boolean) {
   const messages = state?.messages ?? []
   const tools = new Map<string, Part>()
   const items: {key: string; at: number; chat?: Chat; part?: Part; mark?: Mark; job?: Match}[] = []
   const at = (ts: string) => Date.parse(ts) || 0
-  for (const [i,part] of (state?.activity ?? []).entries()) {
+  const activity = view === 'team' || view === 'group' ? [] : state?.activity ?? []
+  for (const [i,part] of activity.entries()) {
+    if (view !== part.actor) continue
     const id = receipt(part)?.id
     if (id && messages.some(m => m.id === id)) {
       tools.set(id,part)
       continue
     }
-    if (view !== 'team' && view !== part.actor) continue
     if (part.text && messages.some(m => m.by === part.actor && m.data.text.trim() === part.text?.trim())) continue
     items.push({key: part.actor + (part.call ?? part.ts + i), at: at(part.ts), part})
   }
   for (const chat of messages) {
-    if (view === 'team' || chat.by === view || chat.data.to?.includes(view)) {
+    if (view === 'team' ? publicChat(chat) : view === 'group' || chat.by === view || chat.data.to?.includes(view)) {
       items.push({key: chat.id, at: at(chat.ts), chat, part: tools.get(chat.id)})
     }
   }
   for (const mark of state?.annotations ?? []) {
-    if (view === 'team' || view === mark.agentId) items.push({key:mark.id, at:at(mark.createdAt), mark})
+    if (view === 'team' ? showMarks : view === mark.agentId) items.push({key:mark.id, at:at(mark.createdAt), mark})
   }
-  for (const job of state?.jobs ?? []) {
-    if (view === 'team' || view === 'editor') items.push({key:job.id, at:at(job.createdAt), job})
+  if (view === 'editor') {
+    const jobs = state?.jobs ?? []
+    for (const job of jobs) items.push({key:job.id, at:at(job.createdAt), job})
   }
   return items.sort((a,b) => a.at-b.at)
 }
 
+function MatchCard({job}: {job: Match}) {
+  return <div className="team-mark"><strong>{job.jobTitle}</strong>
+    {job.requirements.map((item,index) => <div className="match-row" key={index}>
+      {item.matched ? <Check size={16}/> : <CircleDashed size={16}/>}
+      <details>
+        <summary>{item.requirement}<span>{item.matched ? '符合' : '未满足'}<ChevronRight size={13}/></span></summary>
+        <small>{item.reason}</small>
+      </details>
+    </div>)}
+  </div>
+}
+
 type Sending = {role: Member; text: string; previous?: string}
-export function TeamPanel({id, state, offline, selected, locate, saved}: Props) {
+export function TeamPanel({id, state, offline, selected, locate, preview, saved}: Props) {
+  const [target, setTarget] = useState<Member>('advisor')
   const [view, setView] = useState<View>('team')
   const [text, setText] = useState('')
+  const overview = useRef<HTMLDivElement>(null)
+  const [showMarks, setShowMarks] = useState(false)
   const [reply, setReply] = useState<Chat>()
   const [fault, setFault] = useState('')
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<Sending>()
   const [away, setAway] = useState(false)
   const feed = useRef<HTMLDivElement>(null)
+  const channels = useRef<HTMLDetailsElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const composing = useRef(false)
   const follow = useRef(true)
   const route = '/versions/' + id + '/team/'
-  const member = view === 'team' ? 'advisor' : view
+  const member = view === 'group' ? target : view === 'team' ? 'advisor' : view
   const recipient = reply && reply.by !== 'user' ? reply.by : member
   const messages = state?.messages ?? []
-  const items = timeline(state, view)
+  const items = timeline(state, view, showMarks)
   const lastUser = messages.filter(m => m.by === 'user').at(-1)
   const echoed = pending && lastUser && lastUser.id !== pending.previous
   const working = state?.working ?? []
-  const active = working.filter(actor => view === 'team' || actor === view)
-  const showPending = pending && (view === 'team' || view === pending.role)
+  const active = working.filter(actor => view === 'group' || actor === member)
+  const showPending = pending && (view === 'team' || view === 'group' || view === pending.role)
   if (showPending && !active.includes(pending.role)) active.push(pending.role)
   const disabled = busy || offline || !state
   const bottom = () => {
@@ -165,13 +190,31 @@ export function TeamPanel({id, state, offline, selected, locate, saved}: Props) 
   useEffect(() => {
     if (!selected) return
     const mark = state?.annotations.find(a => selected.startsWith(a.id))
-    if (mark && view !== 'team' && view !== mark.agentId) setView('team')
+    if (!mark) return
+    if (view !== mark.agentId) {
+      switchView('team')
+      setShowMarks(true)
+    }
     follow.current = false
-    requestAnimationFrame(() => document.getElementById('finding-' + mark?.id)?.scrollIntoView({block:'nearest'}))
+    requestAnimationFrame(() => document.getElementById('finding-' + mark.id)?.scrollIntoView({block:'nearest'}))
   }, [selected])
 
+  function closeOverview() {
+    overview.current?.querySelectorAll<HTMLDetailsElement>('details[open]').forEach(el => el.open = false)
+  }
+
+  function switchView(next: View) {
+    closeOverview()
+    if (channels.current) channels.current.open = false
+    setTarget('advisor')
+    setView(next)
+    setReply(undefined)
+    setShowMarks(false)
+    follow.current = true
+  }
+
   function compose(value: string, target?: Chat, role?: View) {
-    if (role) setView(role)
+    if (role) switchView(role)
     setReply(target)
     setText(value)
     input.current?.focus()
@@ -207,33 +250,63 @@ export function TeamPanel({id, state, offline, selected, locate, saved}: Props) 
     if (!choice) input.current?.focus()
   }
 
+  const matches = new Map((state?.jobs ?? []).map(job => [job.jobTitle.trim(), job]))
   return <section id="team-controls" className="panel team-panel" aria-label="简评团队">
-    <header className="team-people" role="group" aria-label="选择对话成员">
-      <button aria-label="团队对话" aria-pressed={view === 'team'} onClick={() => {setView('team');setReply(undefined);follow.current=true}}>
-        <UsersRound size={18}/><span>团队</span>
+    <header className="team-people">
+      <details className="channels" ref={channels} onBlur={e => {
+        if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false
+      }} onKeyDown={e => {if (e.key === 'Escape') e.currentTarget.open = false}}>
+        <summary aria-label="切换会话">
+          {view === 'group' ? <UsersRound size={20}/> : <Avatar who={member}/>}
+          {view === 'group' ? '团队群聊' : view === 'team' ? '简历顾问' : people[member] + '的工作'}
+          <ChevronDown size={15}/>
+        </summary>
+        <div>
+          <button onClick={() => switchView('team')}><MessageCircle size={17}/>顾问对话</button>
+          <button onClick={() => switchView('group')}><UsersRound size={17}/>团队群聊</button>
+          <small>成员与执行过程</small>
+          {members.map(role => <button key={role} aria-pressed={view === role} onClick={() => switchView(role)}>
+            <span className="person-face"><Avatar who={role}/>{working.includes(role) && <i/>}</span>{people[role]}
+          </button>)}
+        </div>
+      </details>
+      <button className="team-stack" aria-label={view === 'team' ? '查看团队群聊' : '返回顾问对话'}
+        title={view === 'team' ? '查看团队群聊' : '返回顾问对话'} onClick={() => switchView(view === 'team' ? 'group' : 'team')}>
+        {view === 'team' ? members.slice(1).map(role => <Avatar key={role} who={role}/>) : <MessageCircle size={17}/>}
       </button>
-      {members.map(role => <button key={role} aria-label={people[role]} aria-pressed={view === role}
-        title={people[role]} onClick={() => {setView(role);setReply(undefined);follow.current=true}}>
-        <span className="person-face"><Avatar who={role}/>{working.includes(role) && <i/>}</span>
-        <span>{people[role]}</span>
-      </button>)}
     </header>
-    <div className="feed-wrap">
+    <div ref={overview} className="team-overview" onKeyDown={e => {if (e.key === 'Escape') closeOverview()}}>
+      <TeamProgress tasks={state?.tasks ?? []}/>
+      {!!matches.size && <details className="matches" name="team-info">
+        <summary><Bookmark size={14}/>岗位匹配<ChevronDown size={13}/></summary>
+        <div>{Array.from(matches.values(),job => <MatchCard job={job} key={job.id}/>)}</div>
+      </details>}
+      {view === 'team' && !!state?.annotations?.length && <button className="marks-toggle" aria-pressed={showMarks} onClick={() => {
+        closeOverview()
+        follow.current = showMarks
+        setShowMarks(!showMarks)
+        requestAnimationFrame(() => {
+          if (showMarks) bottom()
+          else document.getElementById('finding-' + state.annotations[0].id)?.scrollIntoView({block:'start'})
+        })
+      }}><MessageCircle size={14}/>{showMarks ? '收起批注' : '批注'} {state.annotations.length}</button>}
+    </div>
+    <div className="feed-wrap" onPointerDown={closeOverview}>
       <div className="team-feed" ref={feed} role="log" aria-label="对话记录" aria-live="off" onScroll={e => {
         const node = e.currentTarget
         follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 44
         setAway(!follow.current)
       }}>
-        {!items.length && !showPending && !state?.pages && <div className="welcome">
+        {!items.length && !showPending && !(state?.submitted || state?.accepted) && <div className="welcome">
           <div className="face-stack">{(view === 'team' ? members : [member]).map(role => <Avatar key={role} who={role}/>)}</div>
           <h2>{intro[view]}</h2>
-          <p>{view === 'team' ? '告诉简历顾问你的目标，或选择上方成员直接聊。' : '直接给' + people[member] + '发消息'}</p>
+          <p>{view === 'team' ? '告诉我你的目标，或从下面选一件事开始。' : view === 'group' ? '选择输入框下方的成员，直接向他提问。' : '直接给' + people[member] + '发消息'}</p>
           {view === 'team' && <div className="starter-list">{starter.map(({title,icon:Icon,prompt}) =>
             <button key={title} title={prompt} onClick={() => compose(prompt)}><Icon size={15}/>{title}</button>)}</div>}
         </div>}
         {items.map(({key, chat, part, mark, job, at}, i) => {
           const from = chat?.by ?? part?.actor ?? mark?.agentId ?? 'editor'
-          const parent = chat?.data.reply_to && messages.find(m => m.id === chat.data.reply_to)
+          const parent = chat?.data.reply_to && messages.find(m => m.id === chat.data.reply_to && (view !== 'team' || publicChat(m)))
           const option = parent && parent.data.question?.options?.find(o => o.id === chat?.data.answer?.option_id)
           const previous = items[i-1]
           const compact = !chat && part && !previous?.chat && previous?.part?.actor === from
@@ -262,19 +335,13 @@ export function TeamPanel({id, state, offline, selected, locate, saved}: Props) 
                   <button disabled={busy} onClick={() => void action('ignore', {id:mark.id, ignored:!mark.ignored})}>{mark.ignored ? '恢复' : '忽略'}</button>
                 </div>
               </div>}
-              {job && <div className="team-mark"><strong>{job.jobTitle}</strong>
-                {job.requirements.map((item,index) => <div className="match-row" key={index}>
-                  {item.matched ? <Check size={16}/> : <CircleDashed size={16}/>}
-                  <div>{item.requirement}<small>{item.matched ? '符合' : '未满足'} · {item.reason}</small></div>
-                </div>)}
-              </div>}
+              {job && <MatchCard job={job}/>}
             </div>
           </article>
         })}
-        {!!state?.pages && <article className="team-mark">
-          <strong>{state.accepted ? '已采纳 · 草稿' : state.submitted ? '候选稿 · 等待确认' : '试排预览'}</strong>
-          {Array.from({length: state.pages}, (_, page) =>
-            <img key={page} src={'/api' + route + 'preview?revision=' + state.revision + '&page=' + (page + 1)} alt={'草稿第 ' + (page + 1) + ' 页'}/>)}
+        {!!state?.pages && view === 'team' && (state.submitted || state.accepted) && <article className="team-mark">
+          <strong>{state.accepted ? '已采纳 · 草稿' : '候选稿待确认'}</strong>
+          <button className="view-draft" onClick={preview}>查看排版 <ChevronRight size={14}/></button>
           <div className="mark-actions">
             {state.submitted && <>
               <button disabled={busy} onClick={() => void action('reject')}>拒绝</button>
@@ -302,7 +369,10 @@ export function TeamPanel({id, state, offline, selected, locate, saved}: Props) 
           if (!e.repeat) e.currentTarget.form?.requestSubmit()
         }} onChange={e => setText(e.target.value)}/>
       <footer>
-        <span className="recipient"><Avatar who={recipient}/>{people[recipient]}</span>
+        <span className="recipient"><Avatar who={recipient}/>{view === 'group' && !reply ?
+          <select value={target} aria-label="提及成员" onChange={e => setTarget(e.target.value as Member)}>
+            {members.map(role => <option key={role} value={role}>@{people[role]}</option>)}
+          </select> : people[recipient]}</span>
         <span className="key-guide">回车发送 · ⇧ 加回车换行</span>
         {(pending || working.length > 0) && <button type="button" className="stop-team" aria-label="停止整个团队" title="停止整个团队" disabled={busy} onClick={() => void action('stop')}><Square fill="currentColor" size={12}/></button>}
         <button type="submit" className="send-team" aria-label="发送" disabled={!text.trim() || disabled}><ArrowUp size={18} strokeWidth={2.5}/></button>

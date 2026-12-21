@@ -258,3 +258,39 @@ func (s *Server) selectVersion(w http.ResponseWriter, r *http.Request, v postgre
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+func (s *Server) manageDocument(w http.ResponseWriter, r *http.Request, user postgres.User) {
+	id, ok := idParam(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	var err error
+	if r.Method == http.MethodPatch {
+		var input struct {
+			Title string `json:"title"`
+		}
+		if !readJSON(w, r, &input) {
+			return
+		}
+		err = s.resumes.RenameDocument(r.Context(), user.ID, id, input.Title)
+	} else {
+		err = s.resumes.Delete(r.Context(), user.ID, id, "")
+	}
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) deleteVersion(w http.ResponseWriter, r *http.Request, user postgres.User) {
+	id, ok := idParam(w, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	if err := s.resumes.Delete(r.Context(), user.ID, "", id); err != nil {
+		serverError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

@@ -40,7 +40,20 @@ func (s *Service) List(ctx context.Context, owner string) ([]Summary, error) {
 }
 
 func (s *Service) SelectVersion(ctx context.Context, v postgres.ResumeVersion) error {
-	return s.db.WithContext(ctx).Model(&postgres.ResumeDocument{}).Where("id = ?", v.DocumentID).Update("current_version_id", v.ID).Error
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var doc postgres.ResumeDocument
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").Where("id = ?", v.DocumentID).Take(&doc).Error; err != nil {
+			return err
+		}
+		q := tx.Model(&doc).Where("EXISTS (SELECT 1 FROM resume_versions WHERE id = ?)", v.ID).Update("current_version_id", v.ID)
+		if q.Error != nil {
+			return q.Error
+		}
+		if q.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	})
 }
 
 func (s *Service) Document(ctx context.Context, owner, id string) (postgres.ResumeDocument, error) {

@@ -12,10 +12,10 @@ export function Admin({user}: {user: User}) {
   return <main className="shell admin">
     <nav className="obs-nav">
       <button aria-pressed={!observe} onClick={() => change({})}><Users size={16}/>用户管理</button>
-      <button aria-pressed={observe} onClick={() => change({tab:'observations'})}><Activity size={16}/>运行观测</button>
+      <button aria-pressed={observe} onClick={() => change({tab:'observations'})}><Activity size={16}/>运行日志</button>
     </nav>
     {observe ? <Observations/> : <>
-    <div className="admin-heading"><div className="admin-mark"><ShieldCheck size={24} /></div><div><h1>用户管理</h1><p>按邮箱搜索用户，管理账号的启用状态。</p></div></div>
+    <div className="admin-heading"><div className="admin-mark"><ShieldCheck size={24} /></div><div><h1>用户管理</h1></div></div>
     <Table actor={user} /></>}
   </main>
 }

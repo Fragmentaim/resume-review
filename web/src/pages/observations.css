@@ -133,16 +133,16 @@
   min-width: 16px;
   width: 58%;
 }
-.obs .layout {
+.obs .advisor {
   --tone: #4579c4;
 }
-.obs .job {
+.obs .designer {
   --tone: #b57726;
 }
-.obs .content {
+.obs .reviewer {
   --tone: #8761bc;
 }
-.obs .revision {
+.obs .editor {
   --tone: #238574;
 }
 .obs-bar {
@@ -427,4 +427,29 @@
   .obs-chart small {
     font-size: 10px;
   }
+}
+.admin > .obs-nav { width:fit-content; padding:4px; border:0; background:#e9ecf0; border-radius:13px; gap:2px; }
+.admin > .obs-nav button { padding:8px 16px; border-radius:10px; font-size:13px; border:0; }
+.admin > .obs-nav button[aria-pressed=true] { background:white; box-shadow:0 1px 4px #14203012; }
+.obs .obs-head h1 { font-size:30px; letter-spacing:-.04em; }
+.obs section,.obs article,.obs-inspect,.admin-panel { border-color:#1928490d; border-radius:18px; box-shadow:0 2px 10px #20283804; }
+.obs-list .obs-head { gap:8px; }
+.obs-list th,.obs-list td { padding:12px 16px; }
+.obs-list td small { display:block; max-width:240px; text-overflow:ellipsis; overflow:hidden; }
+.obs-person { display:flex; align-items:center; gap:8px; }
+.obs-person svg { width:28px; height:28px; }
+.obs .failure { color:#bc3735; }
+.obs-list th { background:#f6f7fa; }
+.obs-list tr:hover { background:#f0f5fc; }
+.obs-ids { margin:16px 0; }
+.obs-ids summary { cursor:pointer; color:#626b79; font-size:13px; }
+.obs-ids code { overflow-wrap:anywhere; }
+.obs-chart i { border-radius:6px; background:#5088dc; }
+@media(max-width:650px) {
+ .obs .obs-list table { min-width:0; }
+ .obs-list table :is(td,th):is(:nth-child(3),:nth-child(5),:nth-child(7)) { display:none; }
+ .obs-list th,.obs-list td { padding:12px 6px; font-size:12px; white-space:normal; overflow-wrap:anywhere; }
+ .obs-list td small { max-width:100px; }
+ .obs-person svg { display:none; }
+ .obs-list .obs-head select { flex:1; min-width:0; }
 }

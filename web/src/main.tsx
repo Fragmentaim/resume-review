@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useMatch } from 'react-router-dom'
 import { ChevronDown, LayoutGrid, LogOut, ShieldCheck } from 'lucide-react'
@@ -8,10 +8,11 @@ import { api, errorText, RequestError } from './api'
 import { Auth } from './pages/Auth'
 import { MobileDock } from './MobileDock'
 import { Home } from './pages/Home'
-import { Workspace } from './pages/Workspace'
 import { Admin } from './pages/Admin'
 import { Brand, Busy, ErrorNote } from './ui'
 import type { User } from './types'
+
+const Workspace = lazy(() => import('./pages/Workspace').then(m => ({default:m.Workspace})))
 
 function App() {
   const documentRoute = useMatch('/documents/:id')
@@ -55,7 +56,7 @@ function App() {
     {fault && <div className="shell"><ErrorNote message={fault} /></div>}
     <Routes>
       <Route path="/" element={<Home key={user.id} />} />
-      <Route path="/documents/:id" element={<Workspace />} />
+      <Route path="/documents/:id" element={<Suspense fallback={<Busy label="正在打开工作台"/>}><Workspace /></Suspense>} />
       <Route path="/admin" element={user.role === 'admin' ? <Admin user={user} /> : <Navigate to="/" replace />} />
       <Route path="*" element={<main className="shell missing"><h1>找不到此页面</h1><Link className="btn btn-primary" to="/">返回我的简历</Link></main>} />
     </Routes>
