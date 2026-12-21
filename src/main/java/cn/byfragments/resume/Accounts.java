@@ -1,7 +1,11 @@
 package cn.byfragments.resume;
 
+import static cn.byfragments.resume.Api.*;
+import static cn.byfragments.resume.Sql.*;
+
 import io.javalin.Javalin;
 import io.javalin.http.Context;
+
 import jakarta.mail.MessagingException;
 
 import java.io.UnsupportedEncodingException;
@@ -10,10 +14,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Locale;
 import java.util.Map;
-import javax.sql.DataSource;
 
-import static cn.byfragments.resume.Api.*;
-import static cn.byfragments.resume.Sql.*;
+import javax.sql.DataSource;
 
 final class Accounts {
     private static final String COOKIE = "resume_session";

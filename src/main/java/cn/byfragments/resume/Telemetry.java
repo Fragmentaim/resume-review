@@ -1,17 +1,20 @@
 package cn.byfragments.resume;
 
+import static cn.byfragments.resume.Api.env;
+
 import com.fasterxml.jackson.databind.JsonNode;
+
 import io.javalin.Javalin;
 import io.opentelemetry.api.GlobalOpenTelemetry;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.metrics.Meter;
 import io.opentelemetry.api.trace.*;
 import io.opentelemetry.sdk.autoconfigure.AutoConfiguredOpenTelemetrySdk;
+
 import jakarta.servlet.http.HttpServletResponse;
 
 import java.util.*;
 import java.util.concurrent.Callable;
-import static cn.byfragments.resume.Api.env;
 
 final class Telemetry implements AutoCloseable {
     private final ModelProxy model = new ModelProxy();

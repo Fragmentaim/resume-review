@@ -1,9 +1,11 @@
 package cn.byfragments.resume;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.Span;
+
 import org.junit.jupiter.api.Test;
-import static org.junit.jupiter.api.Assertions.*;
 
 class ModelProxyTest {
     @Test void extractsPublicTextAndUsage() throws Exception {

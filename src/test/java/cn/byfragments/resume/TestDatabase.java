@@ -1,9 +1,10 @@
 package cn.byfragments.resume;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import com.zaxxer.hikari.HikariDataSource;
 
 import java.util.UUID;
-import static java.nio.charset.StandardCharsets.UTF_8;
 
 final class TestDatabase implements AutoCloseable {
     private final String schema = "test_" + UUID.randomUUID().toString().replace("-", "");

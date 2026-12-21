@@ -1,8 +1,17 @@
 package cn.byfragments.resume;
 
+import static cn.byfragments.resume.Api.*;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import com.fasterxml.jackson.databind.node.ObjectNode;
+
 import io.javalin.Javalin;
 import io.javalin.http.Context;
+import io.opentelemetry.api.GlobalOpenTelemetry;
+import io.opentelemetry.api.common.Attributes;
+import io.opentelemetry.api.trace.StatusCode;
+
 import org.eclipse.jetty.server.InclusiveByteRange;
 
 import java.io.IOException;
@@ -10,10 +19,8 @@ import java.net.URLEncoder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.Semaphore;
-import javax.sql.DataSource;
 
-import static cn.byfragments.resume.Api.*;
-import static java.nio.charset.StandardCharsets.UTF_8;
+import javax.sql.DataSource;
 
 final class Documents {
     private final ResumeStore store;
@@ -54,19 +61,7 @@ final class Documents {
     }
 
     private Version owned(Context ctx) throws Exception {
-        return version(store.db(), user(ctx).id(), ctx.pathParam("id"));
-    }
-
-    static Version version(DataSource db, String owner, String raw) throws Exception {
-        String id = id(raw);
-        try (var c = db.getConnection()) {
-            Version v = Sql.one(c, """
-                SELECT v.* FROM resume_versions v JOIN resume_documents d ON v.document_id=d.id
-                WHERE v.id=?::uuid AND d.owner_id=?::uuid
-                """, ResumeStore::readVersion, id, owner);
-            if (v == null) throw ApiError.notFound();
-            return v;
-        }
+        return ResumeStore.version(store.db(), user(ctx).id(), ctx.pathParam("id"));
     }
 
     static String title(String requested, String file) {
@@ -83,7 +78,9 @@ final class Documents {
 
     private void upload(Context ctx, String doc) throws Exception {
         if (!uploads.tryAcquire()) throw new ApiError(503, "upload_busy", "有其它文件正在处理，请稍后再试");
-        try {
+        var trace = GlobalOpenTelemetry.getTracer("resume-review");
+        var upload = trace.spanBuilder("document.upload").startSpan();
+        try (var scope = upload.makeCurrent()) {
             if (ctx.req().getContentLengthLong() > (10L << 20) + (256 << 10)) throw tooLarge();
             var file = ctx.uploadedFile("file");
             if (file == null) throw new ApiError(400, "upload", "请上传简历文件");
@@ -94,9 +91,19 @@ final class Documents {
                 String raw = ctx.formParam("parentVersionId");
                 parent = store.parent(owner, doc, raw == null || raw.isEmpty() ? null : id(raw));
             }
+            var render = trace.spanBuilder("document.render").startSpan();
+            long start = System.nanoTime();
             Asset asset;
+            boolean failed = true;
             try (var input = file.content()) {
                 asset = renderer.upload(file.filename(), input);
+                failed = false;
+            } finally {
+                if (failed) render.setStatus(StatusCode.ERROR);
+                render.end();
+                GlobalOpenTelemetry.getMeter("resume-review").histogramBuilder("operation.duration")
+                    .setUnit("s").build().record((System.nanoTime()-start)/1e9,
+                        Attributes.builder().put("operation","document.render").put("failed",failed).build());
             }
             ObjectNode result;
             try {
@@ -107,6 +114,7 @@ final class Documents {
                 throw e;
             }
             String version = result.get(parent == null ? "currentVersionId" : "id").asText();
+            upload.setAttribute("version.id",version);
             try {
                 queue.queuePages(version, asset.pages().size());
             } catch (Exception e) {
@@ -115,6 +123,7 @@ final class Documents {
             }
             ctx.status(201).json(result);
         } finally {
+            upload.end();
             uploads.release();
         }
     }

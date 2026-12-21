@@ -1,19 +1,22 @@
 package cn.byfragments.resume.sandbox;
 
+import static cn.byfragments.resume.sandbox.Cccc.JSON;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import com.fasterxml.jackson.databind.node.ObjectNode;
+
 import jakarta.servlet.http.*;
+
 import org.eclipse.jetty.server.*;
 import org.eclipse.jetty.server.handler.AbstractHandler;
 import org.eclipse.jetty.unixdomain.server.UnixDomainServerConnector;
 
 import java.io.*;
 import java.net.*;
-import java.nio.ByteBuffer;
 import java.nio.channels.*;
 import java.nio.file.*;
 import java.util.concurrent.*;
-import static cn.byfragments.resume.sandbox.Cccc.JSON;
-import static java.nio.charset.StandardCharsets.UTF_8;
 
 public final class Sandbox extends AbstractHandler {
     private final Cccc cccc;
@@ -65,7 +68,7 @@ public final class Sandbox extends AbstractHandler {
             if (line!=null && line.startsWith("HTTP/1.1 200 "))
                 System.out.println("{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"allow\"}}");
             else if (line==null || !line.startsWith("HTTP/1.1 204 ")) {
-                System.err.println("请按角色权限访问工作区文件");
+                System.err.println("只能访问 /work 和本会话的工具结果，写入范围由角色决定");
                 System.exit(2);
             }
         } catch (IOException e) {

@@ -1,7 +1,9 @@
 package cn.byfragments.resume;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import static cn.byfragments.resume.Api.JSON;
+
+import com.fasterxml.jackson.databind.JsonNode;
+
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;

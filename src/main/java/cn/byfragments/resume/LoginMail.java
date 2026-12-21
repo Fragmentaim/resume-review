@@ -1,5 +1,7 @@
 package cn.byfragments.resume;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import jakarta.mail.Message;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
@@ -12,8 +14,6 @@ import java.io.UnsupportedEncodingException;
 import java.net.URI;
 import java.util.Locale;
 import java.util.Properties;
-
-import static java.nio.charset.StandardCharsets.UTF_8;
 
 final class LoginMail {
     private final Session session;

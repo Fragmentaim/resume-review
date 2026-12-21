@@ -1,16 +1,21 @@
 package cn.byfragments.resume;
 
+import static cn.byfragments.resume.Api.*;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import com.fasterxml.jackson.databind.JsonNode;
+
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.metrics.Meter;
 import io.opentelemetry.api.trace.Span;
+
 import jakarta.servlet.http.HttpServletResponse;
+
 import java.io.*;
 import java.net.URI;
 import java.net.http.*;
 import java.util.*;
-import static java.nio.charset.StandardCharsets.UTF_8;
-import static cn.byfragments.resume.Api.*;
 
 final class ModelProxy {
     private final HttpClient http = HttpClient.newHttpClient();

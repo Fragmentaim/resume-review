@@ -4,9 +4,10 @@ import com.rabbitmq.client.AMQP;
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.ConnectionFactory;
-import com.rabbitmq.client.Delivery;
 import com.rabbitmq.client.DefaultConsumer;
+import com.rabbitmq.client.Delivery;
 import com.rabbitmq.client.Envelope;
+
 import io.javalin.Javalin;
 import io.javalin.http.Context;
 import io.opentelemetry.api.GlobalOpenTelemetry;
@@ -15,10 +16,10 @@ import io.opentelemetry.api.metrics.DoubleHistogram;
 import io.opentelemetry.api.trace.SpanKind;
 import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.context.propagation.TextMapGetter;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import javax.sql.DataSource;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
@@ -29,9 +30,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
+
+import javax.sql.DataSource;
 
 final class PageQueue implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(PageQueue.class);
@@ -72,9 +75,9 @@ final class PageQueue implements AutoCloseable {
     }
 
     void routes(Javalin app) {
-        app.get(PATH, ctx -> watch(ctx, Documents.version(db, Api.user(ctx).id(), ctx.pathParam("id")).id()));
+        app.get(PATH, ctx -> watch(ctx, ResumeStore.version(db, Api.user(ctx).id(), ctx.pathParam("id")).id()));
         app.post(PATH, ctx -> {
-            String id = Documents.version(db, Api.user(ctx).id(), ctx.pathParam("id")).id();
+            String id = ResumeStore.version(db, Api.user(ctx).id(), ctx.pathParam("id")).id();
             List<Integer> pages;
             try (var c = db.getConnection()) {
                 pages = Sql.list(c, """
@@ -128,6 +131,7 @@ final class PageQueue implements AutoCloseable {
         if (workers < 1 || workers > 8) throw new IllegalArgumentException("WORKERS 应为 1–8 之间的整数");
         var factory = new ConnectionFactory();
         factory.setUri(amqp);
+        if (factory.getVirtualHost().isEmpty()) factory.setVirtualHost("/");
         connection = factory.newConnection();
         publisher = connection.createChannel();
         publisher.confirmSelect();

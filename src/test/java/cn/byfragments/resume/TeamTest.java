@@ -31,7 +31,7 @@ class TeamTest {
         var asset =
                 new Asset(UUID.randomUUID().toString(), "test.pdf", List.of(new Page(1, 600, 900)));
         var doc = new ResumeStore(db).create(owner, "测试", asset);
-        var version = Documents.version(db, owner, doc.path("currentVersionId").asText());
+        var version = ResumeStore.version(db, owner, doc.path("currentVersionId").asText());
         try (var c = db.getConnection()) {
             Sql.execute(
                     c,

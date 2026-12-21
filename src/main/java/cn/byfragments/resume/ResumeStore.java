@@ -1,5 +1,9 @@
 package cn.byfragments.resume;
 
+import static cn.byfragments.resume.Api.JSON;
+import static cn.byfragments.resume.ApiError.*;
+import static cn.byfragments.resume.Sql.*;
+
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.sql.Connection;
@@ -8,11 +12,8 @@ import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
-import javax.sql.DataSource;
 
-import static cn.byfragments.resume.Api.JSON;
-import static cn.byfragments.resume.ApiError.*;
-import static cn.byfragments.resume.Sql.*;
+import javax.sql.DataSource;
 
 record ResumeStore(DataSource db) {
     private static ObjectNode document(ResultSet rs) throws SQLException {
@@ -32,7 +33,19 @@ record ResumeStore(DataSource db) {
         }
     }
 
-    static Version readVersion(ResultSet rs) throws SQLException {
+    static Version version(DataSource db, String owner, String raw) throws SQLException {
+        String id = Api.id(raw);
+        try (var c = db.getConnection()) {
+            Version v = Sql.one(c, """
+                SELECT v.* FROM resume_versions v JOIN resume_documents d ON v.document_id=d.id
+                WHERE v.id=?::uuid AND d.owner_id=?::uuid
+                """, ResumeStore::readVersion, id, owner);
+            if (v == null) throw ApiError.notFound();
+            return v;
+        }
+    }
+
+    private static Version readVersion(ResultSet rs) throws SQLException {
         return new Version(rs.getString("id"), rs.getString("document_id"), rs.getString("storage_key"),
                 rs.getString("original_name"), rs.getString("source"), rs.getInt("version_no"));
     }

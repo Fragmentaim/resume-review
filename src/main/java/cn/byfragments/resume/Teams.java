@@ -61,7 +61,7 @@ final class Teams implements AutoCloseable {
     }
 
     private TeamSession owned(Context ctx) throws Exception {
-        return session(Documents.version(db, Api.user(ctx).id(), ctx.pathParam("id")));
+        return session(ResumeStore.version(db, Api.user(ctx).id(), ctx.pathParam("id")));
     }
 
     private void action(Context ctx) throws Exception {

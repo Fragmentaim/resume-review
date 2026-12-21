@@ -1,7 +1,12 @@
 package cn.byfragments.resume;
 
+import static cn.byfragments.resume.Api.*;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+
 import io.javalin.Javalin;
 import io.javalin.config.SizeUnit;
 import io.javalin.http.staticfiles.Location;
@@ -11,9 +16,6 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.CountDownLatch;
-
-import static cn.byfragments.resume.Api.*;
-import static java.nio.charset.StandardCharsets.UTF_8;
 
 public final class Application {
     public static void main(String[] args) throws Exception {
@@ -52,7 +54,12 @@ public final class Application {
             var stopped = new CountDownLatch(1);
             app.events(e -> e.serverStopped(stopped::countDown));
             app.start(address.getHost(), address.getPort());
-            Runtime.getRuntime().addShutdownHook(new Thread(app::stop));
+            Thread main = Thread.currentThread();
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                app.stop();
+                try { main.join(30000); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            }));
             stopped.await();
         }
     }

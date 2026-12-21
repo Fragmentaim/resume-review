@@ -1,12 +1,12 @@
 package cn.byfragments.resume;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 import java.util.List;
 import java.util.UUID;
-
-import static org.junit.jupiter.api.Assertions.*;
 
 class DocumentsTest {
     @Test
@@ -33,12 +33,12 @@ class DocumentsTest {
             var doc = store.create(owner, "投递", asset());
             String id = doc.get("id").asText();
             String first = doc.get("currentVersionId").asText();
-            assertEquals(404, assertThrows(ApiError.class, () -> Documents.version(db, other, first)).status);
+            assertEquals(404, assertThrows(ApiError.class, () -> ResumeStore.version(db, other, first)).status);
             assertThrows(ApiError.class, () -> store.delete(other, id, null));
             assertThrows(ApiError.class, () -> store.delete(owner, null, first));
             assertTrue(store.summaries(other).isEmpty());
 
-            Version original = Documents.version(db, owner, first);
+            Version original = ResumeStore.version(db, owner, first);
             String second = ResumeStore.append(db, original, asset(), "upload").get("id").asText();
             var branch = ResumeStore.append(db, original, asset(), "ai");
             assertEquals(3, branch.get("versionNo").asInt());

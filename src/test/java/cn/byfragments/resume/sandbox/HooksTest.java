@@ -1,7 +1,8 @@
 package cn.byfragments.resume.sandbox;
 
-import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+
+import org.junit.jupiter.api.Test;
 
 class HooksTest {
     private boolean can(String role,String tool,String path) {

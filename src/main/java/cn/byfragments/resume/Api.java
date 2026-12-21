@@ -1,40 +1,17 @@
 package cn.byfragments.resume;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+
 import io.javalin.Javalin;
 import io.javalin.http.Context;
 import io.javalin.http.HttpResponseException;
+
 import org.slf4j.LoggerFactory;
 
-
-import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
-// The private draft manifest is shared with previously published versions.
-record Page(@JsonProperty("No") int no, @JsonProperty("Width") int width, @JsonProperty("Height") int height) {}
-record Asset(@JsonProperty("ID") String id, @JsonProperty("OriginalName") String originalName,
-             @JsonProperty("Pages") List<Page> pages) {}
-record Version(String id, String documentId, String storageKey, String originalName, String source, int versionNo) {}
-record User(String id, String email, String role, boolean enabled, Instant createdAt) {}
-
-final class ApiError extends RuntimeException {
-    final int status;
-    final String code;
-
-    ApiError(int status, String code, String message) {
-        super(message);
-        this.status = status;
-        this.code = code;
-    }
-
-    static ApiError conflict(String message) { return new ApiError(409, "conflict", message); }
-    static ApiError notFound() { return new ApiError(404, "not_found", "找不到该记录"); }
-}
 
 final class Api {
     static final ObjectMapper JSON = new ObjectMapper().registerModule(new JavaTimeModule())

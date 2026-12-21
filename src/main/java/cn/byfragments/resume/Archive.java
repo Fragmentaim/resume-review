@@ -1,20 +1,24 @@
 package cn.byfragments.resume;
 
+import static cn.byfragments.resume.Api.*;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import com.aliyun.openservices.log.Client;
 import com.aliyun.openservices.log.common.LogItem;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+
 import io.javalin.http.Context;
 import io.opentelemetry.api.trace.SpanContext;
 import io.opentelemetry.api.trace.SpanId;
+
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
-import static cn.byfragments.resume.Api.*;
-import static java.nio.charset.StandardCharsets.UTF_8;
 
 final class Archive implements AutoCloseable {
     private final String project = required("SLS_PROJECT");
