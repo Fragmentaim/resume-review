@@ -154,7 +154,7 @@ final class TeamMcp {
             case "render_draft" -> {
                 var out = JSON.createArrayNode();
                 int number = 1;
-                for (var page : drafts.render(role)) addImage(out, number++, page);
+                for (var page : drafts.render()) addImage(out, number++, page);
                 yield out;
             }
             case "submit_draft" -> result(drafts.submit());

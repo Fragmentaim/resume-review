@@ -41,6 +41,7 @@ class TeamTest extends SpringIT {
     @Autowired TeamGateway gateway;
     @Autowired Telemetry telemetry;
     @TempDir Path tmp;
+    @AutoClose Renderer draftRenderer;
     private final UUID owner = UUID.randomUUID();
 
     private Version version() throws Exception {
@@ -249,27 +250,27 @@ WHERE version_id=?::uuid
     @EnabledIfEnvironmentVariable(named = "CHROME_PATH", matches = ".+")
     void rejectingSecondDraftRestoresAcceptedFilesAfterRestart() throws Exception {
         var version = version();
-        var renderer = new Renderer(tmp, System.getenv("CHROME_PATH"));
-        var drafts = new Drafts(version, renderer, store, tmp);
+        draftRenderer = new Renderer(tmp, System.getenv("CHROME_PATH"));
+        var drafts = new Drafts(version, draftRenderer, store, tmp);
         drafts.prepare();
         var html = tmp.resolve("draft/resume.html");
         var css = tmp.resolve("draft/resume.css");
         Files.writeString(html, "<p>第一稿</p>");
         Files.writeString(css, "p{color:blue}");
-        var firstPage = drafts.render("reviewer").get(0);
+        var firstPage = drafts.render().get(0);
         String first = drafts.submit().path("revision").asText();
         drafts.decide(first, true);
 
         Files.writeString(html, "<p>第二稿</p>");
         Files.writeString(css, "p{color:red}");
-        drafts.render("reviewer");
+        drafts.render();
         String second = drafts.submit().path("revision").asText();
-        var restored = new Drafts(version, renderer, store, tmp);
+        var restored = new Drafts(version, draftRenderer, store, tmp);
         assertThrows(ApiError.class, () -> restored.decide(first, true));
         restored.decide(second, false);
         assertEquals("<p>第一稿</p>", Files.readString(html));
         assertEquals("p{color:blue}", Files.readString(css));
-        assertFalse(Files.exists(renderer.path(second)));
+        assertFalse(Files.exists(draftRenderer.path(second)));
         try (var preview = restored.preview(first, 1)) {
             assertArrayEquals(firstPage, preview.readAllBytes());
         }
@@ -278,30 +279,67 @@ WHERE version_id=?::uuid
         assertTrue(state.path("accepted").asBoolean());
         assertFalse(state.path("submitted").asBoolean());
         restored.release();
-        assertFalse(Files.exists(renderer.path(first)));
+        assertFalse(Files.exists(draftRenderer.path(first)));
     }
 
     @Test
     @EnabledIfEnvironmentVariable(named = "CHROME_PATH", matches = ".+")
-    void onlyReviewedAndAcceptedSnapshotIsPublishedOnce() throws Exception {
+    void reviewerCanSubmitDesignerRenderAndReplacePendingDraft() throws Exception {
         var v = version();
-        var drafts =
-                new Drafts(
-                        v,
-                        new Renderer(tmp, System.getenv("CHROME_PATH")),
-                        store,
-                        tmp);
+        try (var engine = new Renderer(tmp, System.getenv("CHROME_PATH"))) {
+            var session = new TeamSession(v, tmp, new TeamData(mapper, v.id().toString()), store, gateway, engine, telemetry);
+            var drafts = session.drafts;
+            drafts.prepare();
+            var html = tmp.resolve("draft/resume.html");
+            var state = JSON.createObjectNode();
+            try (var listener = gateway.listen(session)) {
+                Files.writeString(html, "<p>第一稿</p>");
+                assertTrue(call(tmp, "designer", "render_draft", "{}").contains("image/png"));
+                assertTrue(call(tmp, "designer", "submit_draft", "{}").contains("-32602"));
+                assertTrue(call(tmp, "reviewer", "submit_draft", "{}").contains("pending"));
+                drafts.snapshot(state);
+                String first = state.path("revision").asText();
+                assertTrue(state.path("submitted").asBoolean());
+
+                assertTrue(call(tmp, "editor", "render_draft", "{}").contains("image/png"));
+                drafts.snapshot(state);
+                assertEquals(first, state.path("revision").asText());
+                assertTrue(state.path("submitted").asBoolean());
+
+                Files.writeString(html, "<p>第二稿</p>");
+                assertThrows(ApiError.class, drafts::submit);
+                assertTrue(call(tmp, "editor", "render_draft", "{}").contains("image/png"));
+                drafts.snapshot(state);
+                String second = state.path("revision").asText();
+                assertNotEquals(first, second);
+                assertFalse(state.path("submitted").asBoolean());
+                assertFalse(Files.exists(engine.path(first)));
+                assertThrows(ApiError.class, () -> drafts.decide(second, true));
+                assertTrue(call(tmp, "reviewer", "submit_draft", "{}").contains("pending"));
+                assertThrows(ApiError.class, () -> drafts.decide(first, true));
+                assertThrows(ApiError.class, () -> drafts.decide(first, false));
+                drafts.decide(second, true);
+                assertEquals("<p>第二稿</p>", Files.readString(html));
+            }
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CHROME_PATH", matches = ".+")
+    void onlyAcceptedSnapshotIsPublishedOnce() throws Exception {
+        var v = version();
+        draftRenderer = new Renderer(tmp, System.getenv("CHROME_PATH"));
+        var drafts = new Drafts(v, draftRenderer, store, tmp);
         drafts.prepare();
         Path html = tmp.resolve("draft/resume.html");
         Files.writeString(html, "<p>Go</p>");
         drafts.prepare();
         assertEquals("<p>Go</p>", Files.readString(html));
-        drafts.render("designer");
         assertThrows(ApiError.class, drafts::submit);
-        drafts.render("reviewer");
+        drafts.render();
         Files.writeString(html, "<p>Go 实习</p>");
         assertThrows(ApiError.class, drafts::submit);
-        drafts.render("reviewer");
+        drafts.render();
         var revision = drafts.submit().path("revision").asText();
         assertThrows(ApiError.class, () -> drafts.commit(revision));
         Files.writeString(html, "<p>unreviewed</p>");
@@ -318,7 +356,7 @@ WHERE version_id=?::uuid
         drafts.snapshot(state);
         assertEquals(v.id().toString(), state.path("revision").asText());
         Files.writeString(html, "<p>不采纳</p>");
-        drafts.render("reviewer");
+        drafts.render();
         drafts.decide(drafts.submit().path("revision").asText(), false);
         assertEquals("", Files.readString(html));
         assertTrue(Files.exists(tmp.resolve(revision).resolve("resume.pdf")));

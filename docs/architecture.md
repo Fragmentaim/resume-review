@@ -43,7 +43,7 @@ PostgreSQL 触发器 revoke_user_sessions 在账号停用或角色实际变化�
 | annotations | id | 版本、提出人、段落编号、问题和忽略状态 |
 | job_matches | id | 版本、岗位名和要求列表，每项包括要求、是否符合和理由 |
 
-文件存储由版本的 storage_key 定位。成员直接编辑同一份 HTML 和 CSS，渲染后的候选快照与已采纳的快照分别保存在 draft/candidate 和 draft/current。revision 只用于标识预览、审查和用户确认的快照。设计师创建布局，编辑师修改已有文字，审查员检查实际渲染页后提交。采纳替换当前草稿，保存新版本才写入版本树并重新投递 OCR。
+文件存储由版本的 storage_key 定位。成员直接编辑同一份 HTML 和 CSS，渲染后的候选快照与已采纳的快照分别保存在 draft/candidate 和 draft/current。revision 标识预览和用户确认的快照。审查流程由 Skill 指导，MCP 只向审查员开放提交权限。审查员可直接提交其他成员已渲染的最新稿，提交时校验源文件一致性。用户可继续要求修改，重新渲染成功后新稿替换旧稿，需再次提交，旧修订号无法采纳或拒绝新稿。采纳替换当前草稿，保存新版本才写入版本树并重新投递 OCR。
 
 ## API
 

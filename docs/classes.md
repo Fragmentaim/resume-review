@@ -109,7 +109,7 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 |---|---|---|---|
 | [Draft](../src/main/java/cn/byfragments/resume/revision/Draft.java) | 一次草稿快照。revision 标识内容版本，preview 指向渲染产物，submitted 表示已提交候选稿。 | `html:String`<br>`css:String`<br>`revision:String`<br>`preview:Asset`<br>`submitted:boolean` | — |
 | [Draft.Source](../src/main/java/cn/byfragments/resume/revision/Draft.java) | 一对待渲染的 HTML 与 CSS 源文件。 | `html:String`<br>`css:String` | — |
-| [Drafts](../src/main/java/cn/byfragments/resume/revision/Drafts.java) | 每个团队会话持有一份，管理草稿文件、共享目录、已审修订号和正式保存。 | `version:Version`<br>`renderer:Renderer`<br>`store:DocumentService`<br>`bridge:Path`<br>`reviewed:String` | — |
+| [Drafts](../src/main/java/cn/byfragments/resume/revision/Drafts.java) | 每个团队会话持有一份，管理草稿文件、共享目录和正式保存。 | `version:Version`<br>`renderer:Renderer`<br>`store:DocumentService`<br>`bridge:Path` | — |
 
 ## sandbox
 

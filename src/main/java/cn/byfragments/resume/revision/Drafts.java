@@ -29,7 +29,6 @@ public final class Drafts {
     private final Renderer renderer;
     private final DocumentService store;
     private final Path bridge;
-    private String reviewed;
 
     private Path manifest(String name) {
         return renderer.path(version.storageKey()).resolve("draft").resolve(name);
@@ -132,7 +131,7 @@ public final class Drafts {
         return renderer.path(draft.preview().id()).resolve("page-" + page + ".png");
     }
 
-    public synchronized List<byte[]> render(String role) throws IOException, InterruptedException {
+    public synchronized List<byte[]> render() throws IOException {
         var candidate = read("candidate");
         var draft = visible(candidate);
         var src = source();
@@ -140,11 +139,10 @@ public final class Drafts {
 
         var pages = new ArrayList<byte[]>();
         for (var page : draft.preview().pages()) pages.add(Files.readAllBytes(pagePath(draft, page.no())));
-        if (role.equals("reviewer")) reviewed = draft.revision();
         return pages;
     }
 
-    private Draft renderCandidate(Source src, Draft previous) throws IOException, InterruptedException {
+    private Draft renderCandidate(Source src, Draft previous) throws IOException {
         var asset = renderer.draft(src.html(), src.css());
         var draft = new Draft(src.html(), src.css(), asset.id(), asset, false);
         try {
@@ -159,8 +157,8 @@ public final class Drafts {
 
     public synchronized ObjectNode submit() throws IOException {
         var candidate = read("candidate");
-        if (candidate == null) throw conflict("请先审阅最新渲染结果");
-        persist(candidate.submit(reviewed, source()));
+        if (candidate == null) throw conflict("请先渲染候选稿");
+        persist(candidate.submit(source()));
         return JSON.createObjectNode().put("revision", candidate.revision()).put("status", "pending");
     }
 
