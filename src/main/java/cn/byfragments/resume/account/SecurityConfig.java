@@ -1,6 +1,7 @@
 package cn.byfragments.resume.account;
 
 import cn.byfragments.resume.common.Api;
+import cn.byfragments.resume.common.ErrorBody;
 
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
@@ -16,7 +17,6 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 
 import java.io.IOException;
-import java.util.Map;
 
 @Configuration(proxyBeanMethods = false)
 class SecurityConfig {
@@ -52,6 +52,6 @@ class SecurityConfig {
     private static void error(HttpServletResponse response, int status, String code, String message) throws IOException {
         response.setStatus(status);
         response.setContentType("application/json");
-        Api.JSON.writeValue(response.getOutputStream(), Map.of("error", Map.of("code", code, "message", message)));
+        Api.JSON.writeValue(response.getOutputStream(), new ErrorBody(code, message));
     }
 }

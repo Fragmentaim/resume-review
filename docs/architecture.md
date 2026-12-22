@@ -16,7 +16,7 @@
 | team | TeamController → TeamService → TeamSession | 按版本管理会话，通过 TeamGateway 与独立沙箱通信 |
 | revision | Drafts → Renderer、DocumentService | 生成预览、处理候选稿、保存正式版本 |
 | observability | ModelProxy → ModelProvider | 转发模型响应，记录调用指标，按配置归档和查询 |
-| common、config | RuntimeConfig、WebConfig、ApiErrors、SseFeed | 环境配置、请求拦截、错误响应、连接管理 |
+| common、config | RuntimeConfig、WebConfig、GlobalExceptionHandler、SseFeed | 环境配置、请求拦截、错误响应、连接管理 |
 
 ## 从用户动作看调用链
 

@@ -1,6 +1,6 @@
 # Java 类型与字段索引
 
-主源码共 59 个顶层类型、17 个嵌套类型。按声明形式统计为 35 个 class、31 个 record、10 个 interface。不计测试、匿名类、继承字段和框架生成的代理。
+主源码共 60 个顶层类型、18 个嵌套类型。按声明形式统计为 34 个 class、34 个 record、10 个 interface。不计测试、匿名类、继承字段和框架生成的代理。
 
 [调用链](architecture.md) ｜ [类图](uml/classes.puml) ｜ [时序图](uml/review-sequence.puml)
 
@@ -138,7 +138,9 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 |---|---|---|---|
 | [Api](../src/main/java/cn/byfragments/resume/common/Api.java) | 共享 Jackson 配置与请求参数处理。 | — | `JSON:ObjectMapper` |
 | [ApiError](../src/main/java/cn/byfragments/resume/common/ApiError.java) | 一次业务失败的 HTTP 状态和错误码，消息由父类保存。 | `status:int`<br>`code:String` | — |
-| [ApiErrors](../src/main/java/cn/byfragments/resume/common/ApiErrors.java) | 把业务异常和常见请求错误转成前端错误响应。 | — | — |
+| [GlobalExceptionHandler](../src/main/java/cn/byfragments/resume/common/GlobalExceptionHandler.java) | 将异常转成 HTTP 响应，根据校验码查找提示。 | `messages:MessageSource` | — |
+| [ErrorBody](../src/main/java/cn/byfragments/resume/common/ErrorBody.java) | MVC 和安全层共用的错误响应。 | `error:Detail` | — |
+| [ErrorBody.Detail](../src/main/java/cn/byfragments/resume/common/ErrorBody.java) | 错误码与提示。 | `code:String`<br>`message:String` | — |
 | [SseFeed](../src/main/java/cn/byfragments/resume/common/SseFeed.java) | 一组订阅同一快照的浏览器连接，断开时移除对应连接。 | `clients:CopyOnWriteArraySet<SseEmitter>` | — |
 
 ## config
