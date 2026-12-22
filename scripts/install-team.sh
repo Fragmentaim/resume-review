@@ -47,30 +47,5 @@ ReadWritePaths=/var/lib/jianping
 PrivateTmp=yes
 ProtectHome=yes
 UNIT
-install -m 644 "$(dirname "$0")/container-metrics.py" /usr/local/lib/jianping-container-metrics.py
-cat >/etc/systemd/system/jianping-metrics.service <<'UNIT'
-[Unit]
-Description=Jianping container metrics
-
-[Service]
-Type=oneshot
-User=admin
-SupplementaryGroups=docker
-ExecCondition=/bin/sh -c '/usr/bin/docker ps -q --filter name=^/jianping-collector$ --filter label=jianping.metrics=enabled | grep -q .'
-ExecStart=/usr/bin/python3 /usr/local/lib/jianping-container-metrics.py
-TimeoutStartSec=25
-UNIT
-cat >/etc/systemd/system/jianping-metrics.timer <<'UNIT'
-[Unit]
-Description=Collect Jianping container metrics every minute
-
-[Timer]
-OnActiveSec=30s
-OnUnitActiveSec=60s
-AccuracySec=5s
-
-[Install]
-WantedBy=timers.target
-UNIT
 systemctl daemon-reload
-systemctl enable --now jianping-launch.socket jianping-metrics.timer
+systemctl enable --now jianping-launch.socket

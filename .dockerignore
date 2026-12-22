@@ -7,3 +7,4 @@ web/dist
 web/test-results
 target
 sandbox/target
+.pg-monitor-password

@@ -14,7 +14,7 @@ services:
     volumes:
       - pg-data:/var/lib/postgresql/data
   rabbitmq:
-    image: rabbitmq:4-alpine
+    image: rabbitmq:4-alpine@sha256:c71e1fed771e837b535e8dc6f54f09b6048190b71e85003d02afc07e6542f0df
     hostname: rabbitmq
     restart: unless-stopped
     environment:
@@ -33,9 +33,6 @@ services:
     command: --config=/etc/otelcol/config.yaml ${PG_MONITOR_PASSWORD:+--config=/etc/otelcol/infra.yaml} ${SLS_ENDPOINT:+--config=/etc/otelcol/sls.yaml}
     profiles: [observability]
     container_name: jianping-collector
-    ports: ["127.0.0.1:14318:4318"]
-    labels:
-      jianping.metrics: "${PG_MONITOR_PASSWORD:+enabled}"
     restart: unless-stopped
     networks:
       default:
@@ -58,6 +55,8 @@ services:
       SLS_LOGSTORE: ${SLS_LOGSTORE:-}
       SLS_ACCESS_KEY_ID: ${SLS_ACCESS_KEY_ID:-}
       SLS_ACCESS_KEY_SECRET: ${SLS_ACCESS_KEY_SECRET:-}
+      TRACE_EXPORTER: ${TRACE_EXPORTER:-otlphttp}
+      METRIC_EXPORTER: ${METRIC_EXPORTER:-otlphttp}
       TRACES_URL: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-${OTEL_EXPORTER_OTLP_ENDPOINT:-}/v1/traces}
       METRICS_URL: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:-${OTEL_EXPORTER_OTLP_ENDPOINT:-}/v1/metrics}
       CLOUD_HEADERS: ${COLLECTOR_HEADERS:-}

@@ -7,6 +7,7 @@ processors:
   batch:
     timeout: 2s
 exporters:
+  nop: {}
   otlphttp:
     traces_endpoint: ${env:TRACES_URL}
     metrics_endpoint: ${env:METRICS_URL}
@@ -16,8 +17,8 @@ service:
     traces:
       receivers: [otlp]
       processors: [batch]
-      exporters: [otlphttp]
+      exporters: ["${env:TRACE_EXPORTER:-otlphttp}"]
     metrics:
       receivers: [otlp]
       processors: [batch]
-      exporters: [otlphttp]
+      exporters: ["${env:METRIC_EXPORTER:-otlphttp}"]
