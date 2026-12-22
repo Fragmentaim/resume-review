@@ -40,16 +40,30 @@ services:
     stop_grace_period: 35s
     env_file: .env
     environment:
+      SERVER_ADDRESS: jianping-web
+      TEAM_HTTP_HOST: jianping-gateway
+      TEAM_HTTP_PORT: "9741"
       CHROME_PATH: /usr/bin/chromium
       AMQP_URL: amqp://resume:${RABBITMQ_PASSWORD}@rabbitmq:5672/
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/resume?sslmode=disable
       SPRING_DATASOURCE_USERNAME: resume
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-resume-dev-password}
+    networks:
+      default:
+        aliases: [jianping-web]
+      teams:
+        aliases: [jianping-gateway]
     ports:
       - "${APP_BIND_IP:-127.0.0.1}:${APP_PORT:-8080}:8080"
     volumes:
       - resume-data:/app/data
       - /var/lib/jianping/bridge:/bridge
+networks:
+  teams:
+    name: jianping-teams
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
 volumes:
   pg-data:
   rabbit-data:

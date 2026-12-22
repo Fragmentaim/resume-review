@@ -52,7 +52,9 @@ docker tag resume-team:local resume-team:live
 sudo bash scripts/install-team.sh
 ```
 
-宿主机只向应用挂载 /var/lib/jianping/bridge。系统服务从 launch.sock 接收版本 UUID，检查对应的 team.sock 后按需创建容器。沙箱没有外部网络、Docker socket、宿主机根目录或真实模型密钥。它只挂载本版本的通信目录和 /var/lib/jianping/teams 下的独立状态目录。原始存储目录由 Java 管理。
+宿主机通过 launch.sock 接收版本 UUID 和本次会话的随机凭据，按需创建沙箱。主服务向 http://resume-team-{版本 UUID}:9742 发送指令。沙箱通过 http://jianping-gateway:9741 回传 MCP、模型请求、日志和状态通知。两个方向都通过 Authorization 请求头传递 Bearer 凭据。关闭会话后网关撤销凭据，下次启动时会替换凭据不匹配的旧容器。
+
+沙箱只接入 Docker 内部网络 jianping-teams。该网络使用 isolated 网关模式，部署前需要 Docker Engine 支持该模式。各沙箱在网络上可相互寻址，业务接口按凭据隔离。Hook 只接受容器内回环请求。应用的网页接口只绑定默认网络，两个内部端口均不向宿主机发布。沙箱只挂载本版本的共享目录及独立状态目录，不挂载 Docker socket 和宿主机根目录。真实模型密钥由主服务持有。
 
 所有团队共享 jianping.slice 的内存上限。单个容器最多使用 2400 MiB 内存，内存加交换空间最多 4 GiB。宿主机需自行配置交换空间。容器停止后保留状态目录。手动运维时用 docker ps --filter label=app=jianping-team 查看团队实例。
 
@@ -70,7 +72,7 @@ render_draft 读取共享文件并生成不可变预览快照。审查后如文�
 
 ## 排查角色中途退出
 
-观测后台选择“运行事件”，按版本 ID、角色或会话 ID 筛选。Claude Code 的 SessionStart、SessionEnd 和工具调用钩子通过版本专属 socket 发给 Java 网关。PreToolUse 与 PostToolUse 或 PostToolUseFailure 用工具调用 ID 配对。文件访问被拒会在对应事件的 reason 中标明。运行事件只带元数据，耗时表示事件上报耗时。调用统计仅包含原有模型与业务工具。
+观测后台选择“运行事件”，按版本 ID、角色或会话 ID 筛选。Claude Code 的 SessionStart、SessionEnd 和工具调用钩子经容器内 Hook 接口上报给 HTTP 网关。PreToolUse 与 PostToolUse 或 PostToolUseFailure 用工具调用 ID 配对。文件访问被拒会在对应事件的 reason 中标明。运行事件只带元数据，耗时表示事件上报耗时。调用统计仅包含原有模型与业务工具。
 
 进程被强制结束时可能缺少 SessionEnd。查同一版本和角色的 ActorStop，核对 CCCC 返回的 reason、exit_code 与容器累计 oom_kill_total。累计值只说明该容器的历史，不能单独证明某个进程的退出原因。整个容器突然消失时仍需查宿主机日志。
 

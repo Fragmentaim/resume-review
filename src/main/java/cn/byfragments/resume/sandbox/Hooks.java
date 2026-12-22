@@ -76,11 +76,12 @@ final class Hooks {
 
     private static void post(String path,ObjectNode payload) {
         try {
-            var conn=(HttpURLConnection) URI.create("http://127.0.0.1:9741"+path).toURL().openConnection();
+            var conn=(HttpURLConnection) URI.create(Sandbox.GATEWAY + path).toURL().openConnection();
             conn.setConnectTimeout(1000);
             conn.setReadTimeout(3000);
             conn.setRequestMethod("POST");
             conn.setRequestProperty("Content-Type","application/json");
+            conn.setRequestProperty("Authorization", "Bearer " + Sandbox.TOKEN);
             conn.setDoOutput(true);
             try (var out=conn.getOutputStream()) {
                 if (payload!=null) JSON.writeValue(out,payload);

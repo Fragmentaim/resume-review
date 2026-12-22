@@ -1,6 +1,6 @@
 # Java 类型与字段索引
 
-主源码共 64 个顶层类型、26 个嵌套类型。按声明形式统计为 33 个 class、45 个 record、11 个 interface、1 个 enum。不计测试、匿名类、继承字段和框架生成的代理。
+主源码共 64 个顶层类型、25 个嵌套类型。按声明形式统计为 32 个 class、45 个 record、11 个 interface、1 个 enum。不计测试、匿名类、继承字段和框架生成的代理。
 
 [调用链](architecture.md) ｜ [类图](uml/classes.puml) ｜ [时序图](uml/review-sequence.puml)
 
@@ -96,13 +96,12 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | [TeamController.Revision](../src/main/java/cn/byfragments/resume/team/TeamController.java) | 采纳、拒绝或保存的修订号。 | `revision:String` | — |
 | [TeamData](../src/main/java/cn/byfragments/resume/team/TeamData.java) | 绑定一个版本，使用 mapper 读写批注、识别块与岗位匹配。 | `mapper:TeamMapper`<br>`version:String` | — |
 | [TeamData.Requirement](../src/main/java/cn/byfragments/resume/team/TeamData.java) | 单项岗位要求、判断依据与匹配结果。 | `requirement:String`<br>`reason:String`<br>`matched:boolean` | — |
-| [TeamGateway](../src/main/java/cn/byfragments/resume/team/TeamGateway.java) | 主服务中的私有 Unix 套接字网关，转发沙箱请求并管理超时。 | `server:Server`<br>`protocol:TeamProtocol`<br>`telemetry:Telemetry`<br>`deadlines:ScheduledExecutorService` | — |
-| [TeamGateway.Listener](../src/main/java/cn/byfragments/resume/team/TeamGateway.java) | 将当前连接的回调限定到绑定的团队会话。 | `session:TeamSession` | — |
+| [TeamGateway](../src/main/java/cn/byfragments/resume/team/TeamGateway.java) | 主服务的内部 HTTP 网关，通过 launch.sock 唤起沙箱。 | `client:RestClient`<br>`sessions:ConcurrentMap<String, TeamSession>`<br>`server:Server`<br>`protocol:TeamProtocol`<br>`telemetry:Telemetry`<br>`deadlines:ScheduledExecutorService` | — |
 | [TeamMapper](../src/main/java/cn/byfragments/resume/team/TeamMapper.java) | 执行团队业务数据的 SQL。 | — | — |
 | [TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) | 七个注解工具从请求上下文取当前会话，变更后通知前端。 | — | — |
 | [TeamProtocol](../src/main/java/cn/byfragments/resume/team/TeamProtocol.java) | 按角色注册无状态 MCP 处理器，检查工具参数并记录调用。 | `handlers:Map<String, McpStatelessServerHandler>`<br>`validator:DefaultJsonSchemaValidator`<br>`telemetry:Telemetry` | `ROLES:Set<String>` |
 | [TeamService](../src/main/java/cn/byfragments/resume/team/TeamService.java) | 校验版本归属，管理会话，保存版本后投递 OCR。 | `store:DocumentService`<br>`mapper:TeamMapper`<br>`renderer:Renderer`<br>`gateway:TeamGateway`<br>`queue:PageQueue`<br>`root:Path`<br>`sessions:Map<String, TeamSession>` | — |
-| [TeamSession](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 单个版本的工作目录、数据、草稿、原稿路径、网关监听与 SSE 订阅。 | `dir:Path`<br>`data:TeamData`<br>`drafts:Drafts`<br>`original:Path`<br>`gateway:TeamGateway`<br>`closed:boolean`<br>`listener:AutoCloseable`<br>`changes:Sinks.Many<Change>`<br>`sequence:long` | — |
+| [TeamSession](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 单个版本的工作目录、数据、草稿、原稿路径、网关注册与 SSE 订阅。 | `token:String`<br>`dir:Path`<br>`data:TeamData`<br>`drafts:Drafts`<br>`original:Path`<br>`gateway:TeamGateway`<br>`closed:boolean`<br>`listener:AutoCloseable`<br>`changes:Sinks.Many<Change>`<br>`sequence:long` | — |
 | [TeamSession.Message](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 用户消息、引用或选项答复。 | `role:String`<br>`text:String`<br>`reply:String`<br>`option:String` | — |
 | [TeamSession.Part](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 需要刷新的数据类别。 | — | `HISTORY`、`ANNOTATIONS`、`JOBS`、`LOCATIONS`、`DRAFT` |
 | [TeamSession.Change](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 记录会话内的变更顺序和类别。 | `number:long`<br>`part:Part` | — |
@@ -119,7 +118,6 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 
 | 类型 | 职责 | 实例字段 | 静态字段 |
 |---|---|---|---|
-| [Bridge](../src/main/java/cn/byfragments/resume/sandbox/Bridge.java) | 沙箱内的 Unix 套接字服务，用线程池处理连接。 | `io:ExecutorService`<br>`server:ServerSocketChannel` | — |
 | [Cccc](../src/main/java/cn/byfragments/resume/sandbox/Cccc.java) | 管理沙箱内 CCCC 的工作目录、群组、通信地址和超时调度。 | `deadlines:ScheduledExecutorService`<br>`address:UnixDomainSocketAddress`<br>`home:Path`<br>`group:String` | `JSON:ObjectMapper`<br>`ROLES:List<String>`<br>`TITLES:List<String>` |
 | [History](../src/main/java/cn/byfragments/resume/sandbox/History.java) | 汇总 CCCC 消息和成员执行记录，生成会话历史。 | `c:Cccc`<br>`transcript:Transcript` | `LOG:System.Logger`<br>`IDLE:long` |
 | [Hooks](../src/main/java/cn/byfragments/resume/sandbox/Hooks.java) | 检查角色工具权限、跟踪会话并上报运行事件。 | — | `sessions:Set<Long>`<br>`files:Set<String>` |

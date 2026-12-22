@@ -23,11 +23,8 @@ mvn -B -ntp -DskipTests clean package
 mkdir -p "$dir/classes/cn/byfragments/resume"
 cp -R target/classes/cn/byfragments/resume/sandbox "$dir/classes/cn/byfragments/resume/"
 mkdir "$dir/dependency"
-cp target/dependency/{jackson-annotations,jackson-core,jackson-databind,jetty-http,jetty-io,jetty-server,jetty-unixdomain-server,jetty-util,slf4j-api,logback-core,logback-classic,tomcat-embed-core}-*.jar "$dir/dependency/"
-cat > "$dir/sandbox" <<'EOF'
-#!/bin/sh
-exec java -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -Dfile.encoding=UTF-8 -cp '/opt/team/classes:/opt/team/dependency/*' cn.byfragments.resume.sandbox.Sandbox "$@"
-EOF
+cp target/dependency/{jackson-annotations,jackson-core,jackson-databind,jetty-http,jetty-io,jetty-server,jetty-util,slf4j-api,logback-core,logback-classic,tomcat-embed-core}-*.jar "$dir/dependency/"
+cp sandbox/launcher.sh "$dir/sandbox"
 curl -fsSL --retry 2 'https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.308.tgz' -o "$dir/claude.tgz"
 echo "f329748feb169a1bcddb578f0195af810a1a5287ebf629728464821490b04333  $dir/claude.tgz" | sha256sum -c
 tar xzf "$dir/claude.tgz" -C "$dir" --strip-components=1 package/claude

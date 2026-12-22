@@ -2,7 +2,7 @@ package cn.byfragments.resume.team;
 
 import static cn.byfragments.resume.common.Api.JSON;
 
-import static java.nio.charset.StandardCharsets.*;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 import cn.byfragments.resume.common.ApiError;
 import cn.byfragments.resume.observability.Telemetry;
@@ -17,10 +17,14 @@ import lombok.extern.slf4j.Slf4j;
 
 import org.eclipse.jetty.server.*;
 import org.eclipse.jetty.server.handler.AbstractHandler;
-import org.eclipse.jetty.unixdomain.server.UnixDomainServerConnector;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.stereotype.Component;
 
 import java.io.*;
+import java.net.InetSocketAddress;
 import java.net.UnixDomainSocketAddress;
 import java.nio.channels.Channels;
 import java.nio.channels.SocketChannel;
@@ -31,50 +35,49 @@ import java.util.concurrent.*;
 @Component
 @Slf4j
 final class TeamGateway extends AbstractHandler implements AutoCloseable {
-    private final Server server = new Server();
+    private final Server server;
+    private final RestClient client;
+    private final ConcurrentMap<String, TeamSession> sessions = new ConcurrentHashMap<>();
     private final Telemetry telemetry;
     private final TeamProtocol protocol;
     private final ScheduledExecutorService deadlines = Executors.newSingleThreadScheduledExecutor();
 
-    private static final class Listener extends UnixDomainServerConnector {
-        final TeamSession session;
-
-        Listener(Server server, TeamSession session) {
-            super(server, 1, 1, new HttpConnectionFactory());
-            this.session = session;
-            setUnixDomainPath(session.dir.resolve("team.sock"));
-            setIdleTimeout(Duration.ofMinutes(30).toMillis());
-        }
-    }
-
-    TeamGateway(Telemetry telemetry, TeamProtocol protocol) throws Exception {
+    TeamGateway(Telemetry telemetry, TeamProtocol protocol,
+                @Value("${TEAM_HTTP_HOST:127.0.0.1}") String host,
+                @Value("${TEAM_HTTP_PORT:0}") int port) throws Exception {
         this.protocol = protocol;
         this.telemetry = telemetry;
+        var factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(5));
+        factory.setReadTimeout(Duration.ofSeconds(65));
+        client = RestClient.builder().requestFactory(factory).build();
+
+        server = new Server(new InetSocketAddress(host, port));
+        ((ServerConnector) server.getConnectors()[0]).setIdleTimeout(Duration.ofMinutes(30).toMillis());
         server.setHandler(this);
         server.start();
     }
 
-    AutoCloseable listen(TeamSession session) throws Exception {
-        var connector = new Listener(server, session);
-        Files.deleteIfExists(connector.getUnixDomainPath());
-        server.addConnector(connector);
-        try {
-            connector.start();
-        } catch (Exception e) {
-            server.removeConnector(connector);
-            throw e;
-        }
-        return () -> {
-            connector.stop();
-            server.removeConnector(connector);
-        };
+    int port() {
+        return ((ServerConnector) server.getConnectors()[0]).getLocalPort();
+    }
+
+    AutoCloseable listen(TeamSession session) {
+        var key = "Bearer " + session.token;
+        sessions.put(key, session);
+        return () -> sessions.remove(key, session);
     }
 
     @Override
     public void handle(
             String target, Request request, HttpServletRequest req, HttpServletResponse res) {
         request.setHandled(true);
-        var session = ((Listener) request.getHttpChannel().getConnector()).session;
+        var auth = req.getHeader("Authorization");
+        var session = auth == null ? null : sessions.get(auth);
+        if (session == null) {
+            res.setStatus(401);
+            return;
+        }
         try {
             if (!req.getMethod().equals("POST")) {
                 res.setStatus(405);
@@ -133,34 +136,33 @@ final class TeamGateway extends AbstractHandler implements AutoCloseable {
         }
     }
 
-    private String exchange(Path socket, int seconds, byte[]... parts) throws IOException {
+    void launch(Path dir, String command) throws IOException {
+        var socket = dir.getParent().resolve("launch.sock");
         try (var channel = SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
             var timeout = deadlines.schedule(() -> {
                 channel.close();
                 return null;
-            }, seconds, TimeUnit.SECONDS);
+            }, 45, TimeUnit.SECONDS);
             try {
-                var output = Channels.newOutputStream(channel);
-                for (var part : parts) output.write(part);
-                return new BufferedReader(Channels.newReader(channel, UTF_8)).readLine();
+                Channels.newOutputStream(channel).write((command + "\n").getBytes(UTF_8));
+                var response = new BufferedReader(Channels.newReader(channel, UTF_8)).readLine();
+                if (!"ready".equals(response)) throw new IOException("团队沙箱操作失败");
             } finally {
                 timeout.cancel(false);
             }
         }
     }
 
-    void launch(Path dir, String command) throws IOException {
-        var response = exchange(dir.getParent().resolve("launch.sock"), 45, (command + "\n").getBytes(UTF_8));
-        if (!"ready".equals(response)) throw new IOException("团队沙箱操作失败");
-    }
-
-    void command(Path dir, String action, Object params) throws IOException {
-        byte[] body = JSON.writeValueAsBytes(params);
-        String header = "POST /" + action + " HTTP/1.1\r\nHost: sandbox\r\nConnection: close\r\n"
-                + "Content-Type: application/json\r\nContent-Length: " + body.length + "\r\n\r\n";
-        var response = exchange(dir.resolve("control.sock"), 65, header.getBytes(US_ASCII), body);
-        if (response == null || !response.matches("HTTP/1[.][01] [23][0-9]{2}.*"))
-            throw new IOException("CCCC " + action + ": " + response);
+    void command(TeamSession team, String action, Object params) throws IOException {
+        try {
+            client.post().uri("http://resume-team-" + team.id() + ":9742/" + action)
+                    .headers(headers -> headers.setBearerAuth(team.token))
+                    .body(params).retrieve().toBodilessEntity();
+        } catch (RestClientException e) {
+            if (action.equals("stop") && (e.getCause() instanceof java.net.UnknownHostException
+                    || e.getCause() instanceof java.net.ConnectException)) return;
+            throw new IOException("团队指令失败 " + action, e);
+        }
     }
 
     @Override

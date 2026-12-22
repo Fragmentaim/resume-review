@@ -2,7 +2,6 @@ import http.server
 import json
 import os
 from pathlib import Path
-import socketserver
 import sys
 import time
 import uuid
@@ -13,6 +12,9 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
         self.send_error(405)
 
     def do_POST(self):
+        if self.headers.get("Authorization") != "Bearer " + os.environ["TEAM_TOKEN"]:
+            self.send_error(401)
+            return
         b = json.loads(
             self.rfile.read(int(self.headers.get("content-length", "0"))) or "{}"
         )
@@ -196,9 +198,5 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
         return "local"
 
 
-p = sys.argv[1] + "/team.sock"
-if os.path.exists(p):
-    os.unlink(p)
-with socketserver.ThreadingUnixStreamServer(p, TestProvider) as s:
-    os.chmod(p, 0o666)
+with http.server.ThreadingHTTPServer(("0.0.0.0", 9741), TestProvider) as s:
     s.serve_forever()

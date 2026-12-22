@@ -81,8 +81,9 @@ final class Cccc implements AutoCloseable {
         env.put("CLAUDE_CODE_MAX_OUTPUT_TOKENS","64000");
         env.put("CLAUDE_CODE_AUTO_COMPACT_WINDOW","786432");
         env.put("CLAUDE_CONFIG_DIR",state.toString());
-        env.put("ANTHROPIC_AUTH_TOKEN","workspace");
-        env.put("ANTHROPIC_BASE_URL","http://127.0.0.1:9741/model/"+role);
+        env.put("TEAM_TOKEN", Sandbox.TOKEN);
+        env.put("ANTHROPIC_AUTH_TOKEN", Sandbox.TOKEN);
+        env.put("ANTHROPIC_BASE_URL",Sandbox.GATEWAY + "/model/" + role);
         env.put("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC","1");
         env.put("DISABLE_AUTOUPDATER","1");
         env.put("ENABLE_TOOL_SEARCH","false");

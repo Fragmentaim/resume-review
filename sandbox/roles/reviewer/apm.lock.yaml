@@ -72,7 +72,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:b1155dd6361ef661defd2fde08639463a934400233025e99634b48736133733f
+  content_hash: sha256:03402eed85e7002c8ab14da7f9a368206dbd5dfc00ffe8958e6ef18d0c636447
 mcp_servers:
 - resume
 mcp_configs:
@@ -80,7 +80,9 @@ mcp_configs:
     name: resume
     transport: http
     registry: false
-    url: http://127.0.0.1:9741/mcp/reviewer
+    headers:
+      Authorization: Bearer ${TEAM_TOKEN}
+    url: http://jianping-gateway:9741/mcp/reviewer
 mcp_target_servers:
   claude:
   - resume

@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 @RequiredArgsConstructor
 final class TeamSession implements AutoCloseable {
+    final String token = UUID.randomUUID().toString();
     final Path dir;
     final TeamData data;
     final Drafts drafts;
@@ -60,7 +61,7 @@ final class TeamSession implements AutoCloseable {
         message.validate();
         wake();
         ObjectNode command = JSON.valueToTree(message);
-        gateway.command(dir, "send", command.put("id", UUID.randomUUID().toString()));
+        gateway.command(this, "send", command.put("id", UUID.randomUUID().toString()));
     }
 
     void ignore(UUID id, boolean ignored) {
@@ -79,12 +80,12 @@ final class TeamSession implements AutoCloseable {
             drafts.prepare();
             listener = gateway.listen(this);
         }
-        gateway.launch(dir, id());
+        gateway.launch(dir, "start " + id() + " " + token);
     }
 
     synchronized void stop() throws IOException {
-        if (listener != null && Files.exists(dir.resolve("control.sock")))
-            gateway.command(dir, "stop", Map.of());
+        if (listener != null)
+            gateway.command(this, "stop", Map.of());
     }
 
     @Override

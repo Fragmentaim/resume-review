@@ -1,5 +1,5 @@
 FROM ubuntu:24.04
-RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jre-headless \
+RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jre-headless curl \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /state /bridge /work/draft /work/tmp /work/original && chown 10001:10001 /state /bridge && chmod 700 /state
 COPY --chmod=755 claude cccc sandbox /usr/local/bin/

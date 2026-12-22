@@ -102,7 +102,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:140102229bccc3cd3f47823b8deeeff52111d1d28b05905d3b0b08577f9b025e
+  content_hash: sha256:aa3a35f34ffa7c5aa75997200fa7ede34aee0910475c89f4c143813e654be0ee
 mcp_servers:
 - resume
 mcp_configs:
@@ -110,7 +110,9 @@ mcp_configs:
     name: resume
     transport: http
     registry: false
-    url: http://127.0.0.1:9741/mcp/advisor
+    headers:
+      Authorization: Bearer ${TEAM_TOKEN}
+    url: http://jianping-gateway:9741/mcp/advisor
 mcp_target_servers:
   claude:
   - resume

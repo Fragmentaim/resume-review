@@ -40,7 +40,6 @@ printf '%s\n' "$image" > "$release_dir/image"
 sql() {
   compose "$release_dir" "$image" exec -T postgres psql -X -v ON_ERROR_STOP=1 -U resume -d resume "$@"
 }
-sudo -n bash "$release_dir/install-team.sh"
 docker image inspect "$team_image" >/dev/null
 printf '%s\n' "$team_image" > "$release_dir/team-image"
 legacy=$(sql -Atc "SELECT to_regclass('public.workflow_runs') IS NOT NULL")
@@ -52,6 +51,7 @@ if [[ "$legacy" == t ]]; then
   fi
 fi
 docker ps -q --filter label=app=jianping-team | xargs -r docker stop
+sudo -n bash "$release_dir/install-team.sh"
 docker tag "$team_image" resume-team:live
 if start_app "$release_dir" "$image" && ln -sfn "$release_dir" "$current"; then
   echo "Health check passed for $image"
@@ -64,6 +64,7 @@ if [[ -f "$current/image" ]]; then
   if [[ -f "$current/team-image" ]]; then
     docker tag "$(cat "$current/team-image")" resume-team:live
   fi
+  sudo -n bash "$current/install-team.sh"
   previous=$(cat "$current/image")
   if start_app "$current" "$previous"; then
     echo "Rollback succeeded: $previous"

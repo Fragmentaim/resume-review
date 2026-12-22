@@ -35,8 +35,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import reactor.test.StepVerifier;
 
-import java.net.UnixDomainSocketAddress;
-import java.nio.channels.*;
+import java.net.URI;
+import java.net.http.*;
 import java.nio.file.*;
 import java.time.Duration;
 import java.util.*;
@@ -77,27 +77,26 @@ WHERE version_id=?::uuid
                 new Drafts(version, engine, store, tmp), engine.path(version.storageKey()), gateway);
     }
 
-    private String call(Path bridge, String role, String name, String args) throws Exception {
-        return rpc(bridge, role, "tools/call", """
+    private String call(TeamSession team, String role, String name, String args) throws Exception {
+        return rpc(team, role, "tools/call", """
                 {"name":"%s","arguments":%s}
                 """.formatted(name, args));
     }
 
-    private String rpc(Path bridge, String role, String method, String params) throws Exception {
-        try (var channel = SocketChannel.open(UnixDomainSocketAddress.of(bridge.resolve("team.sock")))) {
-            byte[] body = """
-                    {"jsonrpc":"2.0","id":1,"method":"%s","params":%s}
-                    """.formatted(method, params).getBytes(UTF_8);
-            var header = "POST /mcp/" + role + " HTTP/1.1\r\nHost: workspace\r\nConnection: close\r\n"
-                    + "Content-Type: application/json\r\nContent-Length: " + body.length + "\r\n\r\n";
-            var output = Channels.newOutputStream(channel);
-            output.write(header.getBytes(UTF_8));
-            output.write(body);
-            channel.shutdownOutput();
-            String response = new String(Channels.newInputStream(channel).readAllBytes(), UTF_8);
-            assertTrue(response.startsWith("HTTP/1.1 200"), response);
-            return response;
-        }
+    private HttpResponse<String> sendRpc(String token, String role, String body) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + gateway.port() + "/mcp/" + role))
+                .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + token)
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private String rpc(TeamSession team, String role, String method, String params) throws Exception {
+        var response = sendRpc(team.token, role, """
+                {"jsonrpc":"2.0","id":1,"method":"%s","params":%s}
+                """.formatted(method, params));
+        assertEquals(200, response.statusCode(), response.body());
+        return response.body();
     }
 
     @Test
@@ -262,27 +261,29 @@ WHERE version_id=?::uuid
         first.data.annotate("editor", List.of("P1-B01"), "仅第一份可见");
         Files.createDirectories(second.dir);
         try (var a = gateway.listen(first); var b = gateway.listen(second)) {
-            assertTrue(call(first.dir, "advisor", "list_annotations", "{}").contains("仅第一份可见"));
-            assertTrue(call(second.dir, "advisor", "list_annotations", "{}").contains("[]"));
+            assertEquals(401, sendRpc("wrong", "advisor", "{}").statusCode());
+            assertTrue(call(first, "advisor", "list_annotations", "{}").contains("仅第一份可见"));
+            assertTrue(call(second, "advisor", "list_annotations", "{}").contains("[]"));
         }
+        assertEquals(401, sendRpc(first.token, "advisor", "{}").statusCode());
     }
 
     @Test
     void sdkNegotiatesProtocolAndListsOnlyAllowedTools() throws Exception {
         var session = session(version(), renderer);
         try (var listener = gateway.listen(session)) {
-            var init = rpc(tmp, "advisor", "initialize", """
+            var init = rpc(session, "advisor", "initialize", """
                     {"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}
                     """);
             assertTrue(init.contains("2025-06-18"), init);
-            assertTrue(rpc(tmp, "advisor", "ping", "{}").contains("\"result\""));
-            assertTrue(rpc(tmp, "advisor", "unknown", "{}").contains("-32601"));
+            assertTrue(rpc(session, "advisor", "ping", "{}").contains("\"result\""));
+            assertTrue(rpc(session, "advisor", "unknown", "{}").contains("-32601"));
             var permissions = Map.of("advisor", Set.<String>of(), "editor", Set.of("add_annotation", "show_job_match", "render_draft"),
                     "designer", Set.of("add_annotation", "render_draft"), "reviewer", Set.of("render_draft", "submit_draft"));
             for (var role : permissions.keySet()) {
-                String response = rpc(tmp, role, "tools/list", "{}");
+                String response = rpc(session, role, "tools/list", "{}");
                 var names = new HashSet<String>();
-                for (var tool : JSON.readTree(response.substring(response.indexOf('{'))).at("/result/tools")) {
+                for (var tool : JSON.readTree(response).at("/result/tools")) {
                     names.add(tool.path("name").asText());
                     assertFalse(tool.at("/inputSchema/properties").has("context"));
                 }
@@ -290,16 +291,16 @@ WHERE version_id=?::uuid
                 expected.addAll(permissions.get(role));
                 assertEquals(expected, names);
             }
-            assertTrue(rpc(tmp, "editor", "tools/call", "{\"name\":\"list_annotations\"}").contains("[]"));
-            assertTrue(call(tmp, "editor", "view_resume", "{\"page_no\":\"1\"}").contains("请按工具定义"));
-            assertTrue(call(tmp, "editor", "show_job_match", """
+            assertTrue(rpc(session, "editor", "tools/call", "{\"name\":\"list_annotations\"}").contains("[]"));
+            assertTrue(call(session, "editor", "view_resume", "{\"page_no\":\"1\"}").contains("请按工具定义"));
+            assertTrue(call(session, "editor", "show_job_match", """
                     {"job_title":"测试","requirements":[{"requirement":"Go","reason":"经历","matched":true,"extra":1}]}
                     """).contains("请按工具定义"));
         }
     }
 
     @Test
-    void unixGatewayEnforcesRoleAndVersion() throws Exception {
+    void httpGatewayEnforcesRoleAndVersion() throws Exception {
         Version v = version();
         draftRenderer = new Renderer(tmp, "");
         var session = session(v, draftRenderer);
@@ -318,26 +319,26 @@ WHERE version_id=?::uuid
                     """
                     {"block_ids":["P1-B01"],"problem":"请补充项目背景"}
                     """;
-            assertTrue(call(tmp, "advisor", "view_resume", "{\"page_no\":1}").contains("image/png"));
-            assertTrue(call(tmp, "advisor", "view_resume", "{\"page_no\":2}").contains("页码超出范围"));
-            var blocks = call(tmp, "editor", "get_ocr_blocks", "{\"page_no\":1}");
+            assertTrue(call(session, "advisor", "view_resume", "{\"page_no\":1}").contains("image/png"));
+            assertTrue(call(session, "advisor", "view_resume", "{\"page_no\":2}").contains("页码超出范围"));
+            var blocks = call(session, "editor", "get_ocr_blocks", "{\"page_no\":1}");
             assertTrue(blocks.contains("P1-B01"));
             assertFalse(blocks.contains("quad"));
-            assertTrue(call(tmp, "advisor", "add_annotation", mark).contains("-32602"));
-            assertTrue(call(tmp, "designer", "submit_draft", "{}").contains("-32602"));
+            assertTrue(call(session, "advisor", "add_annotation", mark).contains("-32602"));
+            assertTrue(call(session, "designer", "submit_draft", "{}").contains("-32602"));
             assertTrue(
-                    call(tmp, "editor", "get_ocr_blocks", "{\"version_id\":\"foreign\"}")
+                    call(session, "editor", "get_ocr_blocks", "{\"version_id\":\"foreign\"}")
                             .contains("请按工具定义"));
-            assertTrue(call(tmp, "editor", "get_ocr_blocks", "{\"page_no\":2}").contains("页码超出范围"));
+            assertTrue(call(session, "editor", "get_ocr_blocks", "{\"page_no\":2}").contains("页码超出范围"));
             assertTrue(
-                    call(tmp, "editor", "add_annotation", mark.replace("B01", "B02"))
+                    call(session, "editor", "add_annotation", mark.replace("B01", "B02"))
                             .contains("段落编号无效"));
-            assertTrue(call(tmp, "editor", "add_annotation", mark.replace("[\"P1-B01\"]", "[\"P1-B01\",\"P1-B01\"]"))
+            assertTrue(call(session, "editor", "add_annotation", mark.replace("[\"P1-B01\"]", "[\"P1-B01\",\"P1-B01\"]"))
                     .contains("段落编号无效或重复"));
-            assertTrue(call(tmp, "editor", "add_annotation", mark).contains("annotation_id"));
+            assertTrue(call(session, "editor", "add_annotation", mark).contains("annotation_id"));
             assertTrue(
                     call(
-                                    tmp,
+                                    session,
                                     "editor",
                                     "show_job_match",
                                     """
@@ -402,28 +403,28 @@ WHERE version_id=?::uuid
             var state = JSON.createObjectNode();
             try (var listener = gateway.listen(session)) {
                 Files.writeString(html, "<p>第一稿</p>");
-                assertTrue(call(tmp, "designer", "render_draft", "{}").contains("image/png"));
-                assertTrue(call(tmp, "designer", "submit_draft", "{}").contains("-32602"));
-                assertTrue(call(tmp, "reviewer", "submit_draft", "{}").contains("pending"));
+                assertTrue(call(session, "designer", "render_draft", "{}").contains("image/png"));
+                assertTrue(call(session, "designer", "submit_draft", "{}").contains("-32602"));
+                assertTrue(call(session, "reviewer", "submit_draft", "{}").contains("pending"));
                 drafts.snapshot(state);
                 String first = state.path("revision").asText();
                 assertTrue(state.path("submitted").asBoolean());
 
-                assertTrue(call(tmp, "editor", "render_draft", "{}").contains("image/png"));
+                assertTrue(call(session, "editor", "render_draft", "{}").contains("image/png"));
                 drafts.snapshot(state);
                 assertEquals(first, state.path("revision").asText());
                 assertTrue(state.path("submitted").asBoolean());
 
                 Files.writeString(html, "<p>第二稿</p>");
                 assertThrows(ApiError.class, drafts::submit);
-                assertTrue(call(tmp, "editor", "render_draft", "{}").contains("image/png"));
+                assertTrue(call(session, "editor", "render_draft", "{}").contains("image/png"));
                 drafts.snapshot(state);
                 String second = state.path("revision").asText();
                 assertNotEquals(first, second);
                 assertFalse(state.path("submitted").asBoolean());
                 assertFalse(Files.exists(engine.path(first)));
                 assertThrows(ApiError.class, () -> drafts.decide(second, true));
-                assertTrue(call(tmp, "reviewer", "submit_draft", "{}").contains("pending"));
+                assertTrue(call(session, "reviewer", "submit_draft", "{}").contains("pending"));
                 assertThrows(ApiError.class, () -> drafts.decide(first, true));
                 assertThrows(ApiError.class, () -> drafts.decide(first, false));
                 drafts.decide(second, true);
