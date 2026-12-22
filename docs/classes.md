@@ -1,12 +1,12 @@
 # Java 类型与字段索引
 
-主源码共 60 个顶层类型、18 个嵌套类型。按声明形式统计为 34 个 class、34 个 record、10 个 interface。不计测试、匿名类、继承字段和框架生成的代理。
+主源码共 60 个顶层类型、20 个嵌套类型。按声明形式统计为 34 个 class、35 个 record、10 个 interface、1 个 enum。不计测试、匿名类、继承字段和框架生成的代理。
 
 [调用链](architecture.md) ｜ [类图](uml/classes.puml) ｜ [时序图](uml/review-sequence.puml)
 
 ## 对象如何创建
 
-Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。每次请求产生自己的数据对象。TeamService 按版本缓存 TeamSession，一个版本的多个浏览器连接共享会话，各自持有 SseEmitter。沙箱拥有独立 JVM，静态字段只在各自进程中共享。
+Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。每次请求产生自己的数据对象。TeamService 按版本缓存 TeamSession，一个版本的多个浏览器连接共享会话，每个连接独立订阅 Reactor 变更流。沙箱拥有独立 JVM，静态字段只在各自进程中共享。
 
 文档 ID 标识整份简历。版本 ID 关联页面和团队。Asset.id 对应文件目录，保存后写入 Version.storageKey。Draft.revision 用来确认用户操作的草稿。版本号只用于同一份简历内的排序与展示。
 
@@ -50,7 +50,7 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 
 | 类型 | 职责 | 实例字段 | 静态字段 |
 |---|---|---|---|
-| [OcrController](../src/main/java/cn/byfragments/resume/parsing/OcrController.java) | 检查版本归属，按版本管理订阅，收到变更后读取最新页状态。 | `documents:DocumentService`<br>`queue:PageQueue`<br>`pages:OcrMapper`<br>`streams:ConcurrentHashMap<String, SseFeed>` | — |
+| [OcrController](../src/main/java/cn/byfragments/resume/parsing/OcrController.java) | 检查版本归属，按版本管理订阅，收到变更后读取最新页状态。 | `documents:DocumentService`<br>`queue:PageQueue`<br>`pages:OcrMapper`<br>`changes:Sinks.Many<String>` | — |
 | [OcrMapper](../src/main/java/cn/byfragments/resume/parsing/OcrMapper.java) | 读写页级任务、识别结果及失败状态。 | — | — |
 | [OcrMapper.State](../src/main/java/cn/byfragments/resume/parsing/OcrMapper.java) | 供进度订阅使用的单页快照，版本由订阅确定。 | `pageNo:int`<br>`width:int`<br>`height:int`<br>`ocrStatus:String` | — |
 | [OcrMapper.Task](../src/main/java/cn/byfragments/resume/parsing/OcrMapper.java) | 消费一页时读取的文件信息、远端任务号及页面尺寸。 | `storageKey:String`<br>`originalName:String`<br>`ocrJobId:String`<br>`width:int`<br>`height:int` | — |
@@ -72,10 +72,12 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | [TeamGateway](../src/main/java/cn/byfragments/resume/team/TeamGateway.java) | 主服务中的私有 Unix 套接字网关，转发沙箱请求并管理超时。 | `server:Server`<br>`telemetry:Telemetry`<br>`deadlines:ScheduledExecutorService` | — |
 | [TeamGateway.Listener](../src/main/java/cn/byfragments/resume/team/TeamGateway.java) | 将当前连接的回调限定到绑定的团队会话。 | `session:TeamSession` | — |
 | [TeamMapper](../src/main/java/cn/byfragments/resume/team/TeamMapper.java) | 执行团队业务数据的 SQL。 | — | — |
-| [TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) | 为当前版本提供工具，检查角色权限并在变更后通知会话。 | `data:TeamData`<br>`drafts:Drafts`<br>`original:Path`<br>`telemetry:Telemetry`<br>`notify:Runnable` | `ROLES:Set<String>`<br>`WRITERS:Set<String>`<br>`RENDERERS:Set<String>`<br>`TEXT:JsonNode`<br>`PAGE:JsonNode`<br>`ITEM:JsonNode`<br>`EMPTY:JsonNode`<br>`TOOLS:Map<String, Map<String, Tool>>` |
+| [TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) | 为当前版本提供工具，检查角色权限并在变更后通知会话。 | `data:TeamData`<br>`drafts:Drafts`<br>`original:Path`<br>`telemetry:Telemetry`<br>`notify:Consumer<TeamSession.Part>` | `ROLES:Set<String>`<br>`WRITERS:Set<String>`<br>`RENDERERS:Set<String>`<br>`TEXT:JsonNode`<br>`PAGE:JsonNode`<br>`ITEM:JsonNode`<br>`EMPTY:JsonNode`<br>`TOOLS:Map<String, Map<String, Tool>>` |
 | [TeamMcp.Tool](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) | 一项工具的名称、用途与输入结构。 | `name:String`<br>`description:String`<br>`inputSchema:JsonNode` | — |
 | [TeamService](../src/main/java/cn/byfragments/resume/team/TeamService.java) | 校验版本归属，按版本 ID 复用和释放会话。 | `store:DocumentService`<br>`mapper:TeamMapper`<br>`renderer:Renderer`<br>`telemetry:Telemetry`<br>`gateway:TeamGateway`<br>`root:Path`<br>`sessions:Map<String, TeamSession>` | — |
-| [TeamSession](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 单个版本的工作目录、数据、草稿、工具、网关监听与 SSE 订阅。 | `dir:Path`<br>`data:TeamData`<br>`drafts:Drafts`<br>`mcp:TeamMcp`<br>`gateway:TeamGateway`<br>`deleted:boolean`<br>`listener:AutoCloseable`<br>`events:SseFeed` | — |
+| [TeamSession](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 单个版本的工作目录、数据、草稿、工具、网关监听与 SSE 订阅。 | `dir:Path`<br>`data:TeamData`<br>`drafts:Drafts`<br>`mcp:TeamMcp`<br>`gateway:TeamGateway`<br>`deleted:boolean`<br>`listener:AutoCloseable`<br>`changes:Sinks.Many<Change>`<br>`sequence:long` | — |
+| [TeamSession.Part](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 需要刷新的数据类别。 | — | `HISTORY`、`ANNOTATIONS`、`JOBS`、`LOCATIONS`、`DRAFT` |
+| [TeamSession.Change](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 记录会话内的变更顺序和类别。 | `number:long`<br>`part:Part` | — |
 
 ## revision
 
@@ -141,7 +143,7 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | [GlobalExceptionHandler](../src/main/java/cn/byfragments/resume/common/GlobalExceptionHandler.java) | 将异常转成 HTTP 响应，根据校验码查找提示。 | `messages:MessageSource` | — |
 | [ErrorBody](../src/main/java/cn/byfragments/resume/common/ErrorBody.java) | MVC 和安全层共用的错误响应。 | `error:Detail` | — |
 | [ErrorBody.Detail](../src/main/java/cn/byfragments/resume/common/ErrorBody.java) | 错误码与提示。 | `code:String`<br>`message:String` | — |
-| [SseFeed](../src/main/java/cn/byfragments/resume/common/SseFeed.java) | 一组订阅同一快照的浏览器连接，断开时移除对应连接。 | `clients:CopyOnWriteArraySet<SseEmitter>` | — |
+| [SseFeed](../src/main/java/cn/byfragments/resume/common/SseFeed.java) | 合并业务事件和 15 秒心跳，业务流结束时停止心跳。 | — | — |
 
 ## config
 

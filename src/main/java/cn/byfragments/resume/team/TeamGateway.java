@@ -78,7 +78,7 @@ final class TeamGateway extends AbstractHandler implements AutoCloseable {
                 return;
             }
             if (target.equals("/changed")) {
-                session.changed();
+                session.changed(TeamSession.Part.HISTORY);
                 res.setStatus(204);
                 return;
             }

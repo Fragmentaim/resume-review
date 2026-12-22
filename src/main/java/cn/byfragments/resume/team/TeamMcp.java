@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.Consumer;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -72,7 +73,7 @@ final class TeamMcp {
     private final Drafts drafts;
     private final Path original;
     private final Telemetry telemetry;
-    private final Runnable notify;
+    private final Consumer<TeamSession.Part> notify;
 
     ObjectNode respond(String role, JsonNode request) {
         var allowed = TOOLS.getOrDefault(role, Map.of());
@@ -109,8 +110,9 @@ final class TeamMcp {
         try {
             var content = telemetry.tool(data.version(), role, tool.name, args, () -> invoke(role, tool, args));
             switch (tool.name) {
-                case "submit_draft", "render_draft", "add_annotation", "show_job_match" ->
-                        notify.run();
+                case "submit_draft", "render_draft" -> notify.accept(TeamSession.Part.DRAFT);
+                case "add_annotation" -> notify.accept(TeamSession.Part.ANNOTATIONS);
+                case "show_job_match" -> notify.accept(TeamSession.Part.JOBS);
             }
             result.put("isError", false).set("content", content);
         } catch (Exception e) {

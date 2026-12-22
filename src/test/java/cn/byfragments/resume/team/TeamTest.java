@@ -2,8 +2,10 @@ package cn.byfragments.resume.team;
 
 import static cn.byfragments.resume.common.Api.JSON;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -14,6 +16,7 @@ import cn.byfragments.resume.account.User;
 import cn.byfragments.resume.common.ApiError;
 import cn.byfragments.resume.document.Version;
 import cn.byfragments.resume.observability.Telemetry;
+import cn.byfragments.resume.parsing.PageQueue;
 import cn.byfragments.resume.render.Asset;
 import cn.byfragments.resume.render.Page;
 import cn.byfragments.resume.render.Renderer;
@@ -23,10 +26,14 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
+
+import reactor.test.StepVerifier;
 
 import java.net.UnixDomainSocketAddress;
 import java.nio.channels.*;
 import java.nio.file.*;
+import java.time.Duration;
 import java.util.*;
 
 class TeamTest extends SpringIT {
@@ -111,20 +118,68 @@ WHERE version_id=?::uuid
         var other = mvc.perform(request).andReturn();
         var result = mvc.perform(request)
                 .andExpect(status().isOk()).andExpect(request().asyncStarted()).andReturn();
+        header().string("X-Accel-Buffering", "no").match(result);
+        await().until(() -> result.getResponse().getContentAsString(UTF_8).contains("annotations")
+                && other.getResponse().getContentAsString(UTF_8).contains("annotations"));
         var team = teams.owned(new User(owner, owner+"@example.test", "user", true, null), v.id());
         team.data.annotate("editor", JSON.readTree("[\"P1-B01\"]"), "请说明项目背景");
-        team.changed();
+        team.changed(TeamSession.Part.ANNOTATIONS);
+        await().until(() -> result.getResponse().getContentAsString(UTF_8).contains("请说明项目背景")
+                && other.getResponse().getContentAsString(UTF_8).contains("请说明项目背景"));
         var states = result.getResponse().getContentAsString(UTF_8).lines()
                 .filter(line -> line.startsWith("data:")).map(line -> line.substring(5)).toList();
         assertEquals(2, states.size());
         assertTrue(JSON.readTree(states.get(0)).path("annotations").isEmpty());
         assertEquals("请说明项目背景", JSON.readTree(states.get(1)).at("/annotations/0/problem").asText());
-        assertTrue(other.getResponse().getContentAsString(UTF_8).contains("请说明项目背景"));
+        assertEquals(1, JSON.readTree(states.get(1)).size());
+        team.changed(TeamSession.Part.HISTORY);
+        await().until(() -> result.getResponse().getContentAsString(UTF_8).lines().filter(l -> l.startsWith("data:")).count() >= 3);
+        var history = JSON.readTree(result.getResponse().getContentAsString(UTF_8).lines()
+                .filter(l -> l.startsWith("data:")).skip(2).findFirst().orElseThrow().substring(5));
+        assertTrue(history.has("messages"));
+        assertFalse(history.has("annotations"));
+        assertFalse(history.has("locations"));
         result.getRequest().getAsyncContext().complete();
         other.getRequest().getAsyncContext().complete();
         var reopened = mvc.perform(request).andReturn();
-        assertTrue(reopened.getResponse().getContentAsString(UTF_8).contains("请说明项目背景"));
+        await().until(() -> reopened.getResponse().getContentAsString(UTF_8).contains("请说明项目背景"));
+        assertTrue(reopened.getResponse().getContentAsString(UTF_8).contains("locations"));
         reopened.getRequest().getAsyncContext().complete();
+    }
+
+    @Test
+    void routesOcrAndDraftChangesToTheRightVersion(@Autowired ApplicationEventPublisher publisher) throws Exception {
+        var version = version();
+        var session = teams.owned(new User(owner, owner+"@example.test", "user", true, null), version.id());
+        StepVerifier.create(session.watch())
+                .expectNextMatches(e -> e.data().has("messages") && e.data().has("annotations"))
+                .then(() -> publisher.publishEvent(new PageQueue.Changed(UUID.randomUUID().toString())))
+                .then(() -> publisher.publishEvent(new PageQueue.Changed(version.id())))
+                .expectNextMatches(e -> e.data().size() == 1 && e.data().has("locations"))
+                .then(() -> session.changed(TeamSession.Part.DRAFT))
+                .expectNextMatches(e -> e.data().has("revision") && !e.data().has("locations"))
+                .then(() -> session.changed(TeamSession.Part.JOBS))
+                .expectNextMatches(e -> e.data().size() == 1 && e.data().has("jobs"))
+                .thenCancel().verify(Duration.ofSeconds(5));
+    }
+
+    @Test
+    void slowClientGetsFreshBaselineAfterBurst() throws Exception {
+        var version = version();
+        var session = teams.owned(new User(owner, owner+"@example.test", "user", true, null), version.id());
+        var ids = JSON.readTree("[\"P1-B01\"]");
+        StepVerifier.create(session.watch(), 1)
+                .expectNextMatches(e -> e.data().has("messages") && e.data().path("annotations").isEmpty())
+                .then(() -> {
+                    for (int i = 0; i < 100; i++) session.changed(TeamSession.Part.HISTORY);
+                    session.data.annotate("editor", ids, "仍然可见");
+                    session.changed(TeamSession.Part.ANNOTATIONS);
+                    session.changed(TeamSession.Part.HISTORY);
+                })
+                .thenRequest(10)
+                .thenConsumeWhile(e -> !e.data().at("/annotations/0/problem").asText().equals("仍然可见"))
+                .expectNextMatches(e -> e.data().has("messages") && e.data().has("locations"))
+                .thenCancel().verify(Duration.ofSeconds(5));
     }
 
     @Test

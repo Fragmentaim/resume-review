@@ -36,5 +36,5 @@ UI -> Team : 发送消息
 Team -> Box : 唤起对应版本，交给顾问
 Box -> Team : 调用原文批注工具
 Team -> DB : 写入批注
-Team --> UI : SSE 团队快照
+Team --> UI : SSE 批注更新
 @enduml

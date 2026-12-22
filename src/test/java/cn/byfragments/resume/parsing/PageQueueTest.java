@@ -63,7 +63,7 @@ class PageQueueTest extends SpringIT {
         var cookie = cookie(id);
         var stream = mvc.perform(get("/api/versions/{id}/ocr", version).cookie(cookie))
                 .andExpect(request().asyncStarted()).andReturn();
-        assertTrue(stream.getResponse().getContentAsString().contains("\"ocrStatus\":\"queued\""));
+        org.awaitility.Awaitility.await().until(() -> stream.getResponse().getContentAsString().contains("\"ocrStatus\":\"queued\""));
         var listener = listeners.getListenerContainer("ocrPages");
         listener.start();
         try {

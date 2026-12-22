@@ -4,10 +4,11 @@ import cn.byfragments.resume.account.User;
 import cn.byfragments.resume.document.DocumentService;
 import cn.byfragments.resume.document.Version;
 import cn.byfragments.resume.observability.Telemetry;
+import cn.byfragments.resume.parsing.PageQueue;
 import cn.byfragments.resume.render.Renderer;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 import java.nio.file.Path;
@@ -43,9 +44,10 @@ public final class TeamService {
             version, root.resolve(id), new TeamData(mapper, id), store, gateway, renderer, telemetry));
     }
 
-    @Scheduled(fixedDelay = 15000)
-    void heartbeat() {
-        sessions.values().forEach(TeamSession::heartbeat);
+    @EventListener
+    void pageChanged(PageQueue.Changed event) {
+        var team = sessions.get(event.versionId());
+        if (team != null) team.changed(TeamSession.Part.LOCATIONS);
     }
 
     public void release(Version version) throws Exception {

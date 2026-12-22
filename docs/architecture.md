@@ -22,8 +22,8 @@
 
 1. 浏览器请求进入 Tomcat。Spring Security 通过 HttpSessionSecurityContextRepository 恢复登录身份和权限，文档查询使用登录用户 ID 限定归属。
 2. 上传先渲染文件，再调用 DocumentService.create 或 append。Spring 在方法返回调用方前提交事务。写库失败时清理新文件。提交后 PageQueue 才按页投递 RabbitMQ，队列与数据库不共享事务。
-3. Spring AMQP 监听器消费页任务，通过飞桨接口取得识别块。PageQueue.Changed 是进程内的刷新通知，OcrController 查询最新页状态并用 SseEmitter 推送。重连时重新读取快照。
-4. 打开团队面板只读取快照。首次发消息才经 Unix 套接字唤起独立的 [Sandbox](../src/main/java/cn/byfragments/resume/sandbox/Sandbox.java) 进程。Jetty 仅用于私有套接字通信。CCCC 协调[四个角色](../sandbox/roles/)，[TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) 根据角色和绑定版本处理工具调用。History 合并团队消息与执行记录，TeamSession 合并批注、岗位匹配和草稿后推给浏览器。
+3. Spring AMQP 监听器消费页任务，通过飞桨接口取得识别块。PageQueue.Changed 是进程内的刷新通知，OcrController 按版本过滤通知，通过 Reactor Flux 推送最新页状态列表。重连时重新查询，所有页面结束后关闭流。
+4. 打开团队面板只读取快照。首次发消息才经 Unix 套接字唤起独立的 [Sandbox](../src/main/java/cn/byfragments/resume/sandbox/Sandbox.java) 进程。Jetty 仅用于私有套接字通信。CCCC 协调[四个角色](../sandbox/roles/)，[TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) 根据角色和绑定版本处理工具调用。History 合并团队消息与执行记录，TeamSession 在首次连接和重连时发送完整快照。之后按团队记录、批注、岗位匹配、OCR 定位、草稿分别刷新，前端按顶层字段替换。慢连接只保留最新待处理通知，序号跳跃时重新读取完整快照。
 5. 用户采纳候选稿后可以另存为新版本。保存会追加子版本。若用户已切到其他版本，后台完成的 AI 稿不会切走当前版本。
 
 ## 七张业务表
@@ -58,10 +58,10 @@ PostgreSQL 触发器 revoke_user_sessions 在账号停用或角色实际变化�
 | PATCH /api/versions/{id}、PUT /api/versions/{id}/selection | 命名、切换当前版本 |
 | GET /api/versions/{id}/file | 获取原件或渲染文件 |
 | GET、POST /api/versions/{id}/ocr | 识别进度 SSE、失败页重试 |
-| GET /api/versions/{id}/team/events、preview | 团队快照 SSE、候选页图 |
+| GET /api/versions/{id}/team/events、preview | 团队快照与分项更新 SSE、候选页图 |
 | POST /api/versions/{id}/team/{action} | send、stop、ignore、accept、reject、commit |
 
-团队任务来自 CCCC 的 `task_list`，随现有 SSE 快照更新。顾问对话只显示用户收发的消息，群聊展示成员通信，单个成员的视图保留工具和工作记录。
+团队任务来自 CCCC 的 `task_list`，随消息、工具活动和成员状态一起更新。顾问对话只显示用户收发的消息，群聊展示成员通信，单个成员的视图保留工具和工作记录。
 
 删除版本时在同一个数据库事务中更新父子关系和当前版本，移除批注、匹配记录和页面。当前版本被删除后优先回到父版本，否则选剩余版本中编号最大的版本。事务提交后由启动器清理该版本的容器和会话，应用移除文件。文件清理失败会返回提示并记录版本 ID。已上报的云端日志遵循独立的保留策略。
 

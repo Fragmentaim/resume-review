@@ -49,7 +49,7 @@ public final class PageQueue {
     };
 
     record Job(String versionId, int pageNo, int attempt) {}
-    record Changed(String versionId) {}
+    public record Changed(String versionId) {}
 
     private final OcrMapper pages;
     private final Renderer renderer;

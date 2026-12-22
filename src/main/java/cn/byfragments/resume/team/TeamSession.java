@@ -13,11 +13,17 @@ import cn.byfragments.resume.revision.Drafts;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import org.springframework.http.codec.ServerSentEvent;
+
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
+import reactor.core.scheduler.Schedulers;
 
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
 
 final class TeamSession {
     final Path dir;
@@ -27,7 +33,10 @@ final class TeamSession {
     private final TeamGateway gateway;
     private boolean deleted;
     private AutoCloseable listener;
-    private final SseFeed events = new SseFeed();
+    enum Part { HISTORY, ANNOTATIONS, JOBS, LOCATIONS, DRAFT }
+    private record Change(long number, Part part) {}
+    private final Sinks.Many<Change> changes = Sinks.many().replay().latestOrDefault(new Change(0, Part.HISTORY));
+    private long sequence;
 
     TeamSession(
             Version version,
@@ -48,16 +57,9 @@ final class TeamSession {
         return data.version();
     }
 
-    void heartbeat() { events.heartbeat(); }
-
-    void changed() {
-        synchronized (events) {
-            if (events.isEmpty()) return;
-            try {
-                events.send(snapshot());
-            } catch (Exception error) {
-                events.completeWithError(error);
-            }
+    void changed(Part part) {
+        synchronized (changes) {
+            if (!deleted) changes.emitNext(new Change(++sequence, part), Sinks.EmitFailureHandler.FAIL_FAST);
         }
     }
 
@@ -88,8 +90,10 @@ final class TeamSession {
     }
 
     synchronized void release() throws Exception {
-        deleted = true;
-        events.complete();
+        synchronized (changes) {
+            deleted = true;
+            changes.emitComplete(Sinks.EmitFailureHandler.FAIL_FAST);
+        }
         if (listener != null) listener.close();
         try {
             if (Files.exists(dir)) gateway.launch(dir, "purge " + id());
@@ -98,31 +102,48 @@ final class TeamSession {
         }
     }
 
-    ObjectNode snapshot() throws Exception {
+    private void history(ObjectNode state) throws IOException {
         JsonNode history;
         try (var input = Files.newInputStream(dir.resolve("history.json"), LinkOption.NOFOLLOW_LINKS)) {
             history = JSON.readTree(input);
         } catch (NoSuchFileException e) {
             history = JSON.createObjectNode();
         }
-        var state = JSON.createObjectNode();
         for (String field : List.of("messages", "activity", "working", "tasks")) {
             state.set(
                     field, history.hasNonNull(field) ? history.get(field) : JSON.createArrayNode());
         }
-        state.set("locations", data.locations());
-        state.set("jobs", data.jobs());
-        state.set("annotations", data.annotations());
-        drafts.snapshot(state);
+    }
+
+    private void read(Part part, ObjectNode state) throws Exception {
+        switch (part) {
+            case HISTORY -> history(state);
+            case LOCATIONS -> state.set("locations", data.locations());
+            case JOBS -> state.set("jobs", data.jobs());
+            case ANNOTATIONS -> state.set("annotations", data.annotations());
+            case DRAFT -> drafts.snapshot(state);
+        }
+    }
+
+    ObjectNode snapshot() throws Exception {
+        var state = JSON.createObjectNode();
+        for (var part : Part.values()) read(part, state);
         return state;
     }
 
-    SseEmitter watch() throws Exception {
-        synchronized (events) {
-            var state = snapshot();
-            var emitter = events.subscribe();
-            emitter.send(state);
-            return emitter;
-        }
+    Flux<ServerSentEvent<ObjectNode>> watch() {
+        return Flux.defer(() -> {
+            var last = new AtomicReference<Change>();
+            var updates = changes.asFlux().onBackpressureLatest()
+                    .concatMap(change -> Mono.fromCallable(() -> {
+                        // A reconnect or skipped update needs a fresh baseline for all sections.
+                        var previous = last.getAndSet(change);
+                        if (previous == null || previous.number() + 1 != change.number()) return snapshot();
+                        var patch = JSON.createObjectNode();
+                        read(change.part(), patch);
+                        return patch;
+                    }).subscribeOn(Schedulers.boundedElastic()), 0);
+            return SseFeed.stream(updates);
+        });
     }
 }

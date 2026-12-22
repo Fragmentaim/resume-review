@@ -6,18 +6,21 @@ import cn.byfragments.resume.common.ApiError;
 import cn.byfragments.resume.parsing.PageQueue;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.*;
+import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import reactor.core.publisher.Flux;
 
 @RestController
 @RequestMapping("/api/versions/{id}/team")
 record TeamController(TeamService teams, PageQueue queue) {
     @GetMapping(value = "/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    SseEmitter events(@AuthenticationPrincipal User user, @PathVariable String id) throws Exception {
+    Flux<ServerSentEvent<ObjectNode>> events(@AuthenticationPrincipal User user, @PathVariable String id) {
         return teams.owned(user, id).watch();
     }
 
@@ -37,15 +40,15 @@ record TeamController(TeamService teams, PageQueue queue) {
             case "stop" -> team.stop();
             case "ignore" -> {
                 team.data.ignore(Api.id(input.path("id").asText()), input.path("ignored").asBoolean());
-                team.changed();
+                team.changed(TeamSession.Part.ANNOTATIONS);
             }
             case "accept", "reject" -> {
                 team.drafts.decide(revision, action.equals("accept"));
-                team.changed();
+                team.changed(TeamSession.Part.DRAFT);
             }
             case "commit" -> {
                 var created = team.drafts.commit(revision);
-                team.changed();
+                team.changed(TeamSession.Part.DRAFT);
                 queue.queuePages(created.version().id(), created.pages().size());
                 return ResponseEntity.status(HttpStatus.CREATED).body(created);
             }
