@@ -247,6 +247,42 @@ WHERE version_id=?::uuid
 
     @Test
     @EnabledIfEnvironmentVariable(named = "CHROME_PATH", matches = ".+")
+    void rejectingSecondDraftRestoresAcceptedFilesAfterRestart() throws Exception {
+        var version = version();
+        var renderer = new Renderer(tmp, System.getenv("CHROME_PATH"));
+        var drafts = new Drafts(version, renderer, store, tmp);
+        drafts.prepare();
+        var html = tmp.resolve("draft/resume.html");
+        var css = tmp.resolve("draft/resume.css");
+        Files.writeString(html, "<p>第一稿</p>");
+        Files.writeString(css, "p{color:blue}");
+        var firstPage = drafts.render("reviewer").get(0);
+        String first = drafts.submit().path("revision").asText();
+        drafts.decide(first, true);
+
+        Files.writeString(html, "<p>第二稿</p>");
+        Files.writeString(css, "p{color:red}");
+        drafts.render("reviewer");
+        String second = drafts.submit().path("revision").asText();
+        var restored = new Drafts(version, renderer, store, tmp);
+        assertThrows(ApiError.class, () -> restored.decide(first, true));
+        restored.decide(second, false);
+        assertEquals("<p>第一稿</p>", Files.readString(html));
+        assertEquals("p{color:blue}", Files.readString(css));
+        assertFalse(Files.exists(renderer.path(second)));
+        try (var preview = restored.preview(first, 1)) {
+            assertArrayEquals(firstPage, preview.readAllBytes());
+        }
+        var state = JSON.createObjectNode();
+        restored.snapshot(state);
+        assertTrue(state.path("accepted").asBoolean());
+        assertFalse(state.path("submitted").asBoolean());
+        restored.release();
+        assertFalse(Files.exists(renderer.path(first)));
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CHROME_PATH", matches = ".+")
     void onlyReviewedAndAcceptedSnapshotIsPublishedOnce() throws Exception {
         var v = version();
         var drafts =
