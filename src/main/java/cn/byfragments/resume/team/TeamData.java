@@ -20,35 +20,27 @@ record TeamData(TeamMapper mapper, String version) {
         return rows;
     }
 
-    ArrayNode pages() throws JsonProcessingException { return rows(mapper.pages(version)); }
+    int pageCount() { return mapper.pageCount(version); }
+
+    ArrayNode pages(Integer page) throws JsonProcessingException { return rows(mapper.pages(version, page)); }
 
     ArrayNode annotations() throws JsonProcessingException { return rows(mapper.annotations(version)); }
 
     ArrayNode jobs() throws JsonProcessingException { return rows(mapper.jobs(version)); }
 
-    ObjectNode locations() throws JsonProcessingException {
-        var result = JSON.createObjectNode();
-        for (var page : pages()) {
-            for (var block : page.path("blocks")) {
-                var id = block.path("id").asText();
-                result.putObject(id)
-                        .put("blockId", id)
-                        .put("pageNo", page.path("page_no").asInt())
-                        .set("quad", block.path("quad"));
-            }
-        }
-        return result;
+    JsonNode locations() throws JsonProcessingException {
+        return JSON.readTree(mapper.locations(version));
     }
 
     void ignore(String id, boolean ignored) {
         if (mapper.ignore(version, id, ignored) == 0) throw ApiError.notFound();
     }
 
-    ObjectNode annotate(String role, JsonNode ids, String issue) throws JsonProcessingException {
+    ObjectNode annotate(String role, JsonNode ids, String issue) {
         if (!ids.isArray() || ids.isEmpty() || issue.isBlank()) throw conflict("问题和引用的段落不能为空");
-        var valid = locations();
+        var valid = mapper.blockIds(version);
         for (var id : ids) {
-            if (!id.isTextual() || valid.remove(id.textValue()) == null)
+            if (!id.isTextual() || !valid.remove(id.textValue()))
                 throw conflict("段落编号无效或重复，请重新读取原文");
         }
         String id = UUID.randomUUID().toString();

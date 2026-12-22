@@ -12,12 +12,15 @@ import io.opentelemetry.sdk.autoconfigure.AutoConfiguredOpenTelemetrySdk;
 
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.stereotype.Service;
 
 import java.util.*;
 import java.util.concurrent.Callable;
 
 @Service
+@Slf4j
 public final class Telemetry {
     private final ModelProxy model;
     private final SlsArchive archive;
@@ -122,7 +125,7 @@ public final class Telemetry {
             case "ActorStop" -> event.hasNonNull("exit_code") ? event.get("exit_code").asInt()!=0 : reason.equals("process_exit");
             default -> throw new ApiError(400,"invalid_event","无效事件");
         };
-        org.slf4j.LoggerFactory.getLogger(Telemetry.class).info("agent.runtime version={} role={} kind={} failed={} pid={} reason={}", version, role, kind, failed, event.path("pid").asLong(),reason);
+        log.info("agent.runtime version={} role={} kind={} failed={} pid={} reason={}", version, role, kind, failed, event.path("pid").asLong(),reason);
         try (var call = new Call(version,role,"runtime."+kind)) {
             call.failed = failed;
             call.span.setAttribute("process.pid",event.path("pid").asLong())

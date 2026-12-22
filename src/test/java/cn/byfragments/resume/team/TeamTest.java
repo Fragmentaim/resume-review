@@ -34,7 +34,7 @@ class TeamTest extends SpringIT {
     @Autowired TeamGateway gateway;
     @Autowired Telemetry telemetry;
     @TempDir Path tmp;
-    private final String owner = UUID.randomUUID().toString();
+    private final UUID owner = UUID.randomUUID();
 
     private Version version() throws Exception {
         jdbc.update(
@@ -87,9 +87,27 @@ WHERE version_id=?::uuid
     }
 
     @Test
+    void readsOnlyRequestedPageAndKeepsOriginalCoordinates() throws Exception {
+        var version = version();
+        jdbc.update("""
+                INSERT INTO resume_pages (version_id,page_no,width,height,ocr_status,ocr_job_id)
+                VALUES (?::uuid,2,600,900,'queued','')
+                """, version.id());
+        var data = new TeamData(mapper, version.id());
+        assertEquals(2, data.pageCount());
+        assertEquals(2, data.pages(null).size());
+        var second = data.pages(2);
+        assertEquals(1, second.size());
+        assertEquals("queued", second.at("/0/status").asText());
+        assertEquals(2, second.at("/0/page_no").asInt());
+        assertEquals(1, data.locations().at("/P1-B01/quad/1/0").asInt());
+        assertTrue(new TeamData(mapper, UUID.randomUUID().toString()).locations().isEmpty());
+    }
+
+    @Test
     void ssePublishesCurrentAndUpdatedState() throws Exception {
         var v = version();
-        var request = get("/api/versions/{id}/team/events", v.id()).cookie(cookie(owner));
+        var request = get("/api/versions/{id}/team/events", v.id()).cookie(cookie(owner.toString()));
         var other = mvc.perform(request).andReturn();
         var result = mvc.perform(request)
                 .andExpect(status().isOk()).andExpect(request().asyncStarted()).andReturn();
@@ -136,6 +154,11 @@ WHERE version_id=?::uuid
                     """
                     {"block_ids":["P1-B01"],"problem":"请补充项目背景"}
                     """;
+            assertTrue(call(tmp, "advisor", "view_resume", "{\"page_no\":1}").contains("image/png"));
+            assertTrue(call(tmp, "advisor", "view_resume", "{\"page_no\":2}").contains("页码超出范围"));
+            var blocks = call(tmp, "editor", "get_ocr_blocks", "{\"page_no\":1}");
+            assertTrue(blocks.contains("P1-B01"));
+            assertFalse(blocks.contains("quad"));
             assertTrue(call(tmp, "advisor", "add_annotation", mark).contains("-32602"));
             assertTrue(call(tmp, "designer", "submit_draft", "{}").contains("-32602"));
             assertTrue(
@@ -145,6 +168,8 @@ WHERE version_id=?::uuid
             assertTrue(
                     call(tmp, "editor", "add_annotation", mark.replace("B01", "B02"))
                             .contains("段落编号无效"));
+            assertTrue(call(tmp, "editor", "add_annotation", mark.replace("[\"P1-B01\"]", "[\"P1-B01\",\"P1-B01\"]"))
+                    .contains("段落编号无效或重复"));
             assertTrue(call(tmp, "editor", "add_annotation", mark).contains("annotation_id"));
             assertTrue(
                     call(

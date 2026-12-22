@@ -79,7 +79,7 @@ record DocumentController(DocumentService store, DocumentWorkflow workflow, Rend
                   @RequestParam(required=false) MultipartFile file, @RequestParam(required=false) String title,
                   @RequestParam(required=false) String parentVersionId) throws Exception {
         if (file == null) throw new ApiError(400, "upload", "请上传简历文件");
-        String owner = user.id();
+        var owner = user.id();
         Version parent = id == null ? null : store.parent(owner, Api.id(id),
                 parentVersionId == null || parentVersionId.isEmpty() ? null : Api.id(parentVersionId));
         return workflow.upload(owner, parent, file, title);

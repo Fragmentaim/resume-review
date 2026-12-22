@@ -61,3 +61,14 @@ CREATE TABLE IF NOT EXISTS job_matches (
 );
 CREATE INDEX IF NOT EXISTS idx_annotations_version_id ON annotations(version_id);
 CREATE INDEX IF NOT EXISTS idx_job_matches_version_id ON job_matches(version_id);
+
+CREATE OR REPLACE FUNCTION revoke_user_sessions() RETURNS trigger LANGUAGE plpgsql AS '
+BEGIN
+    DELETE FROM spring_session WHERE principal_name = NEW.id::text;
+    RETURN NEW;
+END;';
+
+CREATE OR REPLACE TRIGGER revoke_user_sessions
+AFTER UPDATE OF enabled, role ON users
+FOR EACH ROW WHEN ((OLD.enabled AND NOT NEW.enabled) OR OLD.role IS DISTINCT FROM NEW.role)
+EXECUTE FUNCTION revoke_user_sessions();

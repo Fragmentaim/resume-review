@@ -35,6 +35,7 @@ public final class Renderer {
     private static final String OFFICE_ERROR = "Office 文件转换失败，请检查文件是否损坏或加密";
     private static final Map<String,String> OFFICE_ENTRIES = Map.of(
             ".docx", "word/document.xml", ".xlsx", "xl/workbook.xml", ".pptx", "ppt/presentation.xml");
+    private static final Set<String> PHOTOS = Set.of(".jpg", ".jpeg", ".png");
     private static final byte[] OLE = {(byte)0xd0,(byte)0xcf,0x11,(byte)0xe0,(byte)0xa1,(byte)0xb1,0x1a,(byte)0xe1};
     private final Path root;
     private final String chrome;
@@ -68,7 +69,7 @@ public final class Renderer {
     }
 
     public static boolean isPhoto(String name) {
-        return name != null && Set.of(".jpg", ".jpeg", ".png").contains(extension(name));
+        return name != null && PHOTOS.contains(extension(name));
     }
 
     private static ApiError invalid(String message) {
@@ -78,14 +79,15 @@ public final class Renderer {
     public Asset upload(String name, InputStream in) throws IOException, InterruptedException {
         String base = Path.of(name.replace('\\','/')).getFileName().toString();
         String ext = extension(base);
-        if (!(isPhoto(base) || OFFICE_ENTRIES.containsKey(ext) || Set.of(".pdf",".doc",".ppt",".xls").contains(ext))) {
+        boolean isPhoto = PHOTOS.contains(ext);
+        if (!(isPhoto || OFFICE_ENTRIES.containsKey(ext) || Set.of(".pdf",".doc",".ppt",".xls").contains(ext))) {
             throw invalid(FORMAT_ERROR);
         }
         Path dir = Files.createDirectory(path(UUID.randomUUID().toString()));
         try {
             Path original = dir.resolve("resume" + ext);
             Files.copy(in, original);
-            if (isPhoto(base)) {
+            if (isPhoto) {
                 return new Asset(dir.getFileName().toString(), base, List.of(photo(original, ext)));
             }
             if (!ext.equals(".pdf")) convertOffice(original, ext);

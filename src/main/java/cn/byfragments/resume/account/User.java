@@ -1,23 +1,20 @@
 package cn.byfragments.resume.account;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
-import jakarta.mail.internet.AddressException;
-import jakarta.mail.internet.InternetAddress;
+import org.springframework.security.core.AuthenticatedPrincipal;
 
+import java.io.Serializable;
 import java.time.Instant;
+import java.util.UUID;
 
 @TableName("users")
-public record User(String id, String email, String role, boolean enabled, Instant createdAt) {
-    static boolean validEmail(String email) {
-        if (email.getBytes(UTF_8).length > 254 || email.indexOf('@') < 1 || email.contains("\n") || email.contains("\r")) return false;
-        try {
-            var address = new InternetAddress(email, true);
-            return !address.isGroup() && address.getAddress().equals(email);
-        } catch (AddressException e) {
-            return false;
-        }
+public record User(UUID id, String email, String role, boolean enabled, Instant createdAt)
+        implements AuthenticatedPrincipal, Serializable {
+    @Override
+    @JsonIgnore
+    public String getName() {
+        return id.toString();
     }
 }

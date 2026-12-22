@@ -1,6 +1,6 @@
 # Java 类型与字段索引
 
-主源码共 57 个顶层类型、18 个嵌套类型。按声明形式统计为 38 个 class、28 个 record、9 个 interface。不计测试、匿名类、继承字段和框架生成的代理。
+主源码共 59 个顶层类型、17 个嵌套类型。按声明形式统计为 35 个 class、31 个 record、10 个 interface。不计测试、匿名类、继承字段和框架生成的代理。
 
 [调用链](architecture.md) ｜ [类图](uml/classes.puml) ｜ [时序图](uml/review-sequence.puml)
 
@@ -44,7 +44,7 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 |---|---|---|---|
 | [Asset](../src/main/java/cn/byfragments/resume/render/Asset.java) | 一次渲染产生的目录标识、原文件名与页面清单。 | `id:String`<br>`originalName:String`<br>`pages:List<Page>` | — |
 | [Page](../src/main/java/cn/byfragments/resume/render/Page.java) | 渲染完成的一页，只包含页码和尺寸。 | `no:int`<br>`width:int`<br>`height:int` | — |
-| [Renderer](../src/main/java/cn/byfragments/resume/render/Renderer.java) | 在文件根目录内转换上传文件、渲染 HTML、管理页图。 | `root:Path`<br>`chrome:String` | `PDF_ERROR:String`<br>`FORMAT_ERROR:String`<br>`OFFICE_ERROR:String`<br>`OFFICE_ENTRIES:Map<String, String>`<br>`OLE:byte[]` |
+| [Renderer](../src/main/java/cn/byfragments/resume/render/Renderer.java) | 在文件根目录内转换上传文件、渲染 HTML、管理页图。 | `root:Path`<br>`chrome:String` | `PDF_ERROR:String`<br>`FORMAT_ERROR:String`<br>`OFFICE_ERROR:String`<br>`OFFICE_ENTRIES:Map<String, String>`<br>`PHOTOS:Set<String>`<br>`OLE:byte[]` |
 
 ## parsing
 
@@ -72,7 +72,7 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | [TeamGateway](../src/main/java/cn/byfragments/resume/team/TeamGateway.java) | 主服务中的私有 Unix 套接字网关，转发沙箱请求并管理超时。 | `server:Server`<br>`telemetry:Telemetry`<br>`deadlines:ScheduledExecutorService` | — |
 | [TeamGateway.Listener](../src/main/java/cn/byfragments/resume/team/TeamGateway.java) | 将当前连接的回调限定到绑定的团队会话。 | `session:TeamSession` | — |
 | [TeamMapper](../src/main/java/cn/byfragments/resume/team/TeamMapper.java) | 执行团队业务数据的 SQL。 | — | — |
-| [TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) | 为当前版本提供工具，检查角色权限并在变更后通知会话。 | `data:TeamData`<br>`drafts:Drafts`<br>`original:Path`<br>`telemetry:Telemetry`<br>`notify:Runnable` | `ROLES:Set<String>`<br>`WRITERS:Set<String>`<br>`RENDERERS:Set<String>`<br>`TEXT:JsonNode`<br>`PAGE:JsonNode`<br>`ITEM:JsonNode`<br>`EMPTY:JsonNode`<br>`TOOLS:Map<Tool, Set<String>>` |
+| [TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) | 为当前版本提供工具，检查角色权限并在变更后通知会话。 | `data:TeamData`<br>`drafts:Drafts`<br>`original:Path`<br>`telemetry:Telemetry`<br>`notify:Runnable` | `ROLES:Set<String>`<br>`WRITERS:Set<String>`<br>`RENDERERS:Set<String>`<br>`TEXT:JsonNode`<br>`PAGE:JsonNode`<br>`ITEM:JsonNode`<br>`EMPTY:JsonNode`<br>`TOOLS:Map<String, Map<String, Tool>>` |
 | [TeamMcp.Tool](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) | 一项工具的名称、用途与输入结构。 | `name:String`<br>`description:String`<br>`inputSchema:JsonNode` | — |
 | [TeamService](../src/main/java/cn/byfragments/resume/team/TeamService.java) | 校验版本归属，按版本 ID 复用和释放会话。 | `store:DocumentService`<br>`mapper:TeamMapper`<br>`renderer:Renderer`<br>`telemetry:Telemetry`<br>`gateway:TeamGateway`<br>`root:Path`<br>`sessions:Map<String, TeamSession>` | — |
 | [TeamSession](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 单个版本的工作目录、数据、草稿、工具、网关监听与 SSE 订阅。 | `dir:Path`<br>`data:TeamData`<br>`drafts:Drafts`<br>`mcp:TeamMcp`<br>`gateway:TeamGateway`<br>`deleted:boolean`<br>`listener:AutoCloseable`<br>`events:SseFeed` | — |
@@ -83,7 +83,7 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 |---|---|---|---|
 | [Draft](../src/main/java/cn/byfragments/resume/revision/Draft.java) | 一次草稿快照。revision 标识内容版本，preview 指向渲染产物，submitted 表示已提交候选稿。 | `html:String`<br>`css:String`<br>`revision:String`<br>`preview:Asset`<br>`submitted:boolean` | — |
 | [Draft.Source](../src/main/java/cn/byfragments/resume/revision/Draft.java) | 一对待渲染的 HTML 与 CSS 源文件。 | `html:String`<br>`css:String` | — |
-| [Drafts](../src/main/java/cn/byfragments/resume/revision/Drafts.java) | 每个团队会话持有一份，管理草稿文件、共享目录、已审修订号和正式保存。 | `version:Version`<br>`renderer:Renderer`<br>`store:DocumentService`<br>`privateDir:Path`<br>`bridge:Path`<br>`reviewed:String` | `log:Logger` |
+| [Drafts](../src/main/java/cn/byfragments/resume/revision/Drafts.java) | 每个团队会话持有一份，管理草稿文件、共享目录、已审修订号和正式保存。 | `version:Version`<br>`renderer:Renderer`<br>`store:DocumentService`<br>`privateDir:Path`<br>`bridge:Path`<br>`reviewed:String` | — |
 
 ## sandbox
 
@@ -102,19 +102,20 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 
 | 类型 | 职责 | 实例字段 | 静态字段 |
 |---|---|---|---|
-| [AccountController](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 处理验证码、登录、当前账号与用户管理，成功登录时创建新会话。 | `accounts:AccountService` | — |
+| [AccountController](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 绑定账号请求参数，触发校验，登录时交给 LoginSession。 | `accounts:AccountService`<br>`sessions:LoginSession` | — |
 | [AccountController.CodeRequest](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 申请验证码时的邮箱。 | `email:String` | — |
 | [AccountController.LoginRequest](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 登录时的邮箱和验证码。 | `email:String`<br>`code:String` | — |
-| [AccountController.StatusRequest](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 管理员提交的账号状态。保留原始 JSON 值类型，仅接受布尔值。 | `enabled:Object` | — |
-| [AccountService](../src/main/java/cn/byfragments/resume/account/AccountService.java) | 处理验证码、登录和账号状态。数据库操作交给 users，投递交给 mail。 | `users:UserMapper`<br>`codes:CodeDigest`<br>`mail:MailSender` | `RANDOM:SecureRandom` |
-| [CodeDigest](../src/main/java/cn/byfragments/resume/account/CodeDigest.java) | 用服务端密钥计算验证码摘要。 | `key:SecretKeySpec` | — |
-| [MailDeliveryException](../src/main/java/cn/byfragments/resume/account/MailDeliveryException.java) | 标识验证码邮件投递失败，由 ApiErrors 返回 502 和重试间隔。 | — | — |
+| [AccountController.StatusRequest](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 管理员提交的账号状态，仅接受 JSON 布尔值。 | `enabled:Boolean` | — |
+| [AccountService](../src/main/java/cn/byfragments/resume/account/AccountService.java) | 处理验证码、登录和账号状态。用户与验证码分开访问，投递交给 mail。 | `users:UserMapper`<br>`loginCodes:EmailLoginCodeMapper`<br>`codeDigest:CodeDigest`<br>`mail:MailSender` | `RANDOM:SecureRandom` |
+| [CodeDigest](../src/main/java/cn/byfragments/resume/account/CodeDigest.java) | 用服务端密钥计算验证码摘要。 | `key:byte[]` | — |
+| [EmailLoginCodeMapper](../src/main/java/cn/byfragments/resume/account/EmailLoginCodeMapper.java) | 原子写入和消费验证码，限制重发频率和尝试次数。 | — | — |
+| [LoginSession](../src/main/java/cn/byfragments/resume/account/LoginSession.java) | 验证成功后替换旧会话并保存 SecurityContext。失败时在验证码事务结束后返回 401。 | `accounts:AccountService`<br>`contexts:SecurityContextRepository` | — |
 | [MailSender](../src/main/java/cn/byfragments/resume/account/MailSender.java) | 定义验证码邮件投递接口。 | — | — |
 | [SecurityConfig](../src/main/java/cn/byfragments/resume/account/SecurityConfig.java) | 配置 Spring Security 的公开接口、角色、CSRF、注销与错误响应。 | — | — |
-| [SecurityConfig.SessionUserFilter](../src/main/java/cn/byfragments/resume/account/SecurityConfig.java) | 从 JDBC 会话读取用户 ID，执行绝对过期检查，加载实时账号状态和权限。 | `accounts:AccountService` | — |
-| [SmtpMailSender](../src/main/java/cn/byfragments/resume/account/SmtpMailSender.java) | 复用邮件会话，使用发件人凭据发送验证码卡片。 | `session:Session`<br>`sender:String`<br>`password:String` | `CARD:String` |
-| [User](../src/main/java/cn/byfragments/resume/account/User.java) | 一个账号的身份、角色、启用状态和注册时间。 | `id:String`<br>`email:String`<br>`role:String`<br>`enabled:boolean`<br>`createdAt:Instant` | — |
-| [UserMapper](../src/main/java/cn/byfragments/resume/account/UserMapper.java) | 账号查询和验证码原子操作，由 MyBatis-Plus 生成实现。 | — | — |
+| [SmtpMailSender](../src/main/java/cn/byfragments/resume/account/SmtpMailSender.java) | 读取验证码模板并通过 Spring Mail 发送邮件。 | `mail:JavaMailSender`<br>`from:String`<br>`template:String` | — |
+| [User](../src/main/java/cn/byfragments/resume/account/User.java) | 一个账号的身份、角色、启用状态和注册时间。 | `id:UUID`<br>`email:String`<br>`role:String`<br>`enabled:boolean`<br>`createdAt:Instant` | — |
+| [UserMapper](../src/main/java/cn/byfragments/resume/account/UserMapper.java) | 注册、查询和更新用户状态。 | — | — |
+| [UserPage](../src/main/java/cn/byfragments/resume/account/UserPage.java) | 管理员分页查询的当前页用户列表和匹配总数。 | `items:List<User>`<br>`total:long` | — |
 
 ## observability
 
@@ -144,5 +145,5 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 
 | 类型 | 职责 | 实例字段 | 静态字段 |
 |---|---|---|---|
-| [RuntimeConfig](../src/main/java/cn/byfragments/resume/config/RuntimeConfig.java) | 注册 Jackson、数据目录、渲染器和飞桨 OCR 客户端。 | — | — |
-| [WebConfig](../src/main/java/cn/byfragments/resume/config/WebConfig.java) | 配置 SPA 路由、SSE 响应头及 JSON 请求大小检查。 | — | — |
+| [RuntimeConfig](../src/main/java/cn/byfragments/resume/config/RuntimeConfig.java) | 注册 PostgreSQL 分页插件、Jackson、数据目录、渲染器和飞桨 OCR 客户端。 | — | — |
+| [WebConfig](../src/main/java/cn/byfragments/resume/config/WebConfig.java) | 配置 SPA 路由、SSE 响应头及已认证请求的 Cookie 续期。 | `cookies:CookieSerializer` | — |

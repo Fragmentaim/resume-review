@@ -4,6 +4,8 @@ import cn.byfragments.resume.account.User;
 import cn.byfragments.resume.common.SseFeed;
 import cn.byfragments.resume.document.DocumentService;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -16,17 +18,12 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @RestController
 @RequestMapping("/api/versions/{id}/ocr")
+@RequiredArgsConstructor
 final class OcrController {
     private final DocumentService documents;
     private final PageQueue queue;
     private final OcrMapper pages;
     private final ConcurrentHashMap<String, SseFeed> streams = new ConcurrentHashMap<>();
-
-    OcrController(DocumentService documents, PageQueue queue, OcrMapper pages) {
-        this.documents = documents;
-        this.queue = queue;
-        this.pages = pages;
-    }
 
     @PostMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)

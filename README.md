@@ -8,13 +8,13 @@
 
 ## 部署
 
-单机部署使用 Linux amd64、systemd、Docker Compose 和 cgroup v2。准备好 [团队镜像和启动器](docs/team.md)，从 `.env.example` 复制一份 `.env` 并设置以下值。首次启动自动创建业务表和 Spring Session JDBC 的两张会话表。原有签名 Cookie 在切换后失效，用户需要重新登录一次。
+单机部署使用 Linux amd64、systemd、Docker Compose 和 cgroup v2。准备好 [团队镜像和启动器](docs/team.md)，从 `.env.example` 复制一份 `.env` 并设置以下值。首次启动自动创建业务表和 Spring Session JDBC 的两张会话表。切换后，使用旧登录凭据的用户需重新登录一次。之后连续 7 天没有访问才过期。停用账号或修改角色会清除该账号全部登录会话，重新启用后仍需登录。
 
 | 配置 | 用途 |
 | --- | --- |
 | SESSION_SECRET | 至少 32 个字符的随机密钥，用于计算验证码摘要 |
 | RABBITMQ_PASSWORD、POSTGRES_PASSWORD | 首次建卷前设置，使用独立的随机十六进制密码 |
-| SMTP_ADDR、SMTP_EMAIL、SMTP_PASSWORD | 隐式 TLS 邮件服务器、发件邮箱和 SMTP 授权码 |
+| SMTP_EMAIL、SMTP_PASSWORD | 发件邮箱和 SMTP 授权码。默认使用 smtp.qq.com 的 465 端口，其他服务通过 SPRING_MAIL_HOST 和 SPRING_MAIL_PORT 指定隐式 TLS 地址，替代旧的 SMTP_ADDR |
 | MODEL_API_KEY、TEAM_MODEL_URL | 服务端模型凭据与 Anthropic 兼容 HTTPS 地址，默认请求 DeepSeek |
 | PADDLEOCR_ACCESS_TOKEN | 上传后将页图提交给飞桨识别 |
 | WORKERS | OCR 消费并发数，取值 1–8 |

@@ -54,10 +54,11 @@ class PageQueueTest extends SpringIT {
     @Test
     @EnabledIfEnvironmentVariable(named="TEST_AMQP_URL", matches=".+")
     void retriesExistingJobAfterTemporaryFailure() throws Exception {
-        String id = UUID.randomUUID().toString();
+        UUID owner = UUID.randomUUID();
+        String id = owner.toString();
         jdbc.update("INSERT INTO users VALUES(?::uuid,?,'user',true,now())",id,id+"@example.test");
         Files.writeString(Files.createDirectory(root.resolve(id)).resolve("page-1.png"),"synthetic");
-        var doc = store.create(id, "测试", new Asset(id, "sample.pdf", List.of(new Page(1,100,200))));
+        var doc = store.create(owner, "测试", new Asset(id, "sample.pdf", List.of(new Page(1,100,200))));
         String version = doc.currentVersionId();
         var cookie = cookie(id);
         var stream = mvc.perform(get("/api/versions/{id}/ocr", version).cookie(cookie))

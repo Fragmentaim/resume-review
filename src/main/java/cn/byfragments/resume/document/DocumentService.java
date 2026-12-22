@@ -6,6 +6,8 @@ import cn.byfragments.resume.common.Api;
 import cn.byfragments.resume.common.ApiError;
 import cn.byfragments.resume.render.Asset;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,24 +16,21 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
+@RequiredArgsConstructor
 public class DocumentService {
     private final DocumentMapper mapper;
 
-    DocumentService(DocumentMapper mapper) {
-        this.mapper = mapper;
-    }
-
-    public List<DocumentSummary> summaries(String owner) {
+    public List<DocumentSummary> summaries(UUID owner) {
         return mapper.summaries(owner);
     }
 
-    public Version version(String owner, String raw) {
+    public Version version(UUID owner, String raw) {
         var version = mapper.owned(owner, Api.id(raw));
         if (version == null) throw notFound();
         return version;
     }
 
-    public DocumentDetail detail(String owner, String id) {
+    public DocumentDetail detail(UUID owner, String id) {
         var doc = mapper.document(owner, id);
         if (doc == null) throw notFound();
         var pages = mapper.pages(id).stream().collect(Collectors.groupingBy(PageInfo::versionId));
@@ -40,7 +39,7 @@ public class DocumentService {
         return new DocumentDetail(doc, versions);
     }
 
-    public Version parent(String owner, String doc, String parentId) {
+    public Version parent(UUID owner, String doc, String parentId) {
         var parent = mapper.parent(owner, doc, parentId);
         if (parent == null) throw notFound();
         return parent;
@@ -51,7 +50,7 @@ public class DocumentService {
     }
 
     @Transactional
-    public DocumentSummary create(String owner, String title, Asset asset) {
+    public DocumentSummary create(UUID owner, String title, Asset asset) {
         String id = UUID.randomUUID().toString();
         var doc = mapper.create(owner, title, id);
         mapper.insertVersion(id, doc.id(), 1, null, "upload", asset);
@@ -78,7 +77,7 @@ public class DocumentService {
         if (mapper.selectVersion(version.documentId(), version.id()) == 0) throw notFound();
     }
 
-    public void renameDocument(String owner, String id, String title) {
+    public void renameDocument(UUID owner, String id, String title) {
         if (title.isEmpty() || title.codePointCount(0, title.length()) > 120) throw conflict("简历名称应为 1 至 120 个字符");
         if (mapper.renameDocument(owner,id,title) == 0) throw notFound();
     }
@@ -89,7 +88,7 @@ public class DocumentService {
     }
 
     @Transactional
-    public List<Version> delete(String owner, String documentId, String versionId) {
+    public List<Version> delete(UUID owner, String documentId, String versionId) {
         var doc = mapper.lockForDelete(owner, documentId, versionId);
         if (doc == null) throw notFound();
         String id = doc.id();

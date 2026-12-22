@@ -12,10 +12,11 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import lombok.extern.slf4j.Slf4j;
+
 import org.eclipse.jetty.server.*;
 import org.eclipse.jetty.server.handler.AbstractHandler;
 import org.eclipse.jetty.unixdomain.server.UnixDomainServerConnector;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.io.*;
@@ -27,6 +28,7 @@ import java.time.Duration;
 import java.util.concurrent.*;
 
 @Component
+@Slf4j
 final class TeamGateway extends AbstractHandler implements AutoCloseable {
     private final Server server = new Server();
     private final Telemetry telemetry;
@@ -122,7 +124,7 @@ final class TeamGateway extends AbstractHandler implements AutoCloseable {
         } catch (JsonProcessingException | ApiError e) {
             res.setStatus(400);
         } catch (Exception e) {
-            LoggerFactory.getLogger(TeamGateway.class).error("团队网关请求失败 {}", session.id(), e);
+            log.error("团队网关请求失败 {}", session.id(), e);
             res.setStatus(502);
         }
     }

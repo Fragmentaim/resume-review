@@ -13,26 +13,24 @@ import io.opentelemetry.api.GlobalOpenTelemetry;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.trace.StatusCode;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.UUID;
 import java.util.concurrent.Semaphore;
 
 @Service
-@lombok.extern.slf4j.Slf4j
+@Slf4j
+@RequiredArgsConstructor
 final class DocumentWorkflow {
     private final DocumentService store;
     private final Renderer renderer;
     private final PageQueue queue;
     private final TeamService teams;
     private final Semaphore uploads = new Semaphore(3);
-
-    DocumentWorkflow(DocumentService store, Renderer renderer, PageQueue queue, TeamService teams) {
-        this.store = store;
-        this.renderer = renderer;
-        this.queue = queue;
-        this.teams = teams;
-    }
 
     static String title(String requested, String file) {
         String value = requested == null ? "" : requested.strip();
@@ -42,7 +40,7 @@ final class DocumentWorkflow {
         return value;
     }
 
-    UploadResult upload(String owner, Version parent, MultipartFile file, String requestedTitle) throws Exception {
+    UploadResult upload(UUID owner, Version parent, MultipartFile file, String requestedTitle) throws Exception {
         if (!uploads.tryAcquire()) throw new ApiError(503, "upload_busy", "有其它文件正在处理，请稍后再试");
         var trace = GlobalOpenTelemetry.getTracer("resume-review");
         var upload = trace.spanBuilder("document.upload").startSpan();
@@ -57,8 +55,9 @@ final class DocumentWorkflow {
                 renderer.remove(asset.id());
                 throw error;
             }
-            upload.setAttribute("version.id", result.uploadedVersionId());
-            queue.queuePages(result.uploadedVersionId(), asset.pages().size());
+            String versionId = result.uploadedVersionId();
+            upload.setAttribute("version.id", versionId);
+            queue.queuePages(versionId, asset.pages().size());
             return result;
         } finally {
             uploads.release();
@@ -83,7 +82,7 @@ final class DocumentWorkflow {
         }
     }
 
-    void delete(String owner, String doc, String version) {
+    void delete(UUID owner, String doc, String version) {
         boolean failed = false;
         for (Version v : store.delete(owner, doc, version)) {
             try {

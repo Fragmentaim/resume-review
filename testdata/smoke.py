@@ -74,7 +74,7 @@ def run(base):
     expect(admin.patch(base + f"/api/admin/users/{actor['id']}/status", json={"enabled": False}), 204)
     assert session.get(base + "/api/documents").status_code == 401
     expect(admin.patch(base + f"/api/admin/users/{actor['id']}/status", json={"enabled": True}), 204)
-    assert session.get(base + "/api/documents").status_code == 200
+    assert session.get(base + "/api/documents").status_code == 401
     print("HTTP verification passed", flush=True)
 
 
