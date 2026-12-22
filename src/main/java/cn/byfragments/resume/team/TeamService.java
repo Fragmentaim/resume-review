@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.UUID;
 
 @Service
 public final class TeamService {
@@ -35,12 +36,12 @@ public final class TeamService {
         this.root = root;
     }
 
-    TeamSession owned(User user, String id) {
+    TeamSession owned(User user, UUID id) {
         return session(store.version(user.id(), id));
     }
 
     private TeamSession session(Version version) {
-        return sessions.computeIfAbsent(version.id(), id -> new TeamSession(
+        return sessions.computeIfAbsent(version.id().toString(), id -> new TeamSession(
             version, root.resolve(id), new TeamData(mapper, id), store, gateway, renderer, telemetry));
     }
 
@@ -52,7 +53,7 @@ public final class TeamService {
 
     public void release(Version version) throws Exception {
         var team = session(version);
-        sessions.remove(version.id());
+        sessions.remove(version.id().toString());
         team.release();
     }
 }

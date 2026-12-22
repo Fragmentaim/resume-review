@@ -18,6 +18,7 @@ import reactor.core.publisher.Sinks;
 import reactor.core.scheduler.Schedulers;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/versions/{id}/ocr")
@@ -30,13 +31,13 @@ final class OcrController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void retry(@AuthenticationPrincipal User user, @PathVariable String id) {
-        queue.retryFailed(documents.version(user.id(), id).id());
+    void retry(@AuthenticationPrincipal User user, @PathVariable UUID id) {
+        queue.retryFailed(documents.version(user.id(), id).id().toString());
     }
 
     @GetMapping(produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    Flux<ServerSentEvent<List<OcrMapper.State>>> watch(@AuthenticationPrincipal User user, @PathVariable String id) {
-        String version = documents.version(user.id(), id).id();
+    Flux<ServerSentEvent<List<OcrMapper.State>>> watch(@AuthenticationPrincipal User user, @PathVariable UUID id) {
+        String version = documents.version(user.id(), id).id().toString();
         var states = changes.asFlux().filter(version::equals)
                 .mergeWith(Flux.just(version))
                 .onBackpressureLatest()

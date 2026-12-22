@@ -32,7 +32,7 @@ record DocumentController(DocumentService store, DocumentWorkflow workflow) {
 
     @GetMapping("/documents/{id}")
     DocumentDetail detail(@AuthenticationPrincipal User user, @PathVariable UUID id) {
-        return store.detail(user.id(), id.toString());
+        return store.detail(user.id(), id);
     }
 
     @PostMapping(value = "/documents", consumes = MULTIPART_FORM_DATA_VALUE)
@@ -70,7 +70,7 @@ record DocumentController(DocumentService store, DocumentWorkflow workflow) {
 
     @PutMapping("/versions/{id}/selection")
     @ResponseStatus(NO_CONTENT)
-    void select(@AuthenticationPrincipal User user, @PathVariable String id) {
+    void select(@AuthenticationPrincipal User user, @PathVariable UUID id) {
         store.select(user.id(), id);
     }
 

@@ -100,7 +100,7 @@ WHERE version_id=?::uuid
                 INSERT INTO resume_pages (version_id,page_no,width,height,ocr_status,ocr_job_id)
                 VALUES (?::uuid,2,600,900,'queued','')
                 """, version.id());
-        var data = new TeamData(mapper, version.id());
+        var data = new TeamData(mapper, version.id().toString());
         assertEquals(2, data.pageCount());
         assertEquals(2, data.pages(null).size());
         var second = data.pages(2);
@@ -154,7 +154,7 @@ WHERE version_id=?::uuid
         StepVerifier.create(session.watch())
                 .expectNextMatches(e -> e.data().has("messages") && e.data().has("annotations"))
                 .then(() -> publisher.publishEvent(new PageQueue.Changed(UUID.randomUUID().toString())))
-                .then(() -> publisher.publishEvent(new PageQueue.Changed(version.id())))
+                .then(() -> publisher.publishEvent(new PageQueue.Changed(version.id().toString())))
                 .expectNextMatches(e -> e.data().size() == 1 && e.data().has("locations"))
                 .then(() -> session.changed(TeamSession.Part.DRAFT))
                 .expectNextMatches(e -> e.data().has("revision") && !e.data().has("locations"))
@@ -189,7 +189,7 @@ WHERE version_id=?::uuid
                 new TeamSession(
                         v,
                         tmp,
-                        new TeamData(mapper, v.id()),
+                        new TeamData(mapper, v.id().toString()),
                         store,
                         gateway,
                         new Renderer(tmp, ""),
@@ -237,7 +237,7 @@ WHERE version_id=?::uuid
                             .contains("job_match_id"));
             var state = session.snapshot();
             assertEquals(1, state.path("annotations").size());
-            assertEquals(v.id(), state.at("/annotations/0/versionId").asText());
+            assertEquals(v.id().toString(), state.at("/annotations/0/versionId").asText());
             assertEquals(1, state.at("/locations/P1-B01/pageNo").asInt());
             assertEquals("后端", state.at("/jobs/0/jobTitle").asText());
             session.data.ignore(state.at("/annotations/0/id").asText(), true);
@@ -280,7 +280,7 @@ WHERE version_id=?::uuid
         assertThrows(ApiError.class, () -> drafts.commit(revision));
         var state = JSON.createObjectNode();
         drafts.snapshot(state);
-        assertEquals(v.id(), state.path("revision").asText());
+        assertEquals(v.id().toString(), state.path("revision").asText());
         Files.writeString(html, "<p>不采纳</p>");
         drafts.render("reviewer");
         drafts.decide(drafts.submit().path("revision").asText(), false);

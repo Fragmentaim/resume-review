@@ -94,7 +94,7 @@ class PageQueueTest extends SpringIT {
         jdbc.update("INSERT INTO users VALUES(?::uuid,?,'user',true,now())",id,id+"@example.test");
         Files.writeString(Files.createDirectory(root.resolve(id)).resolve("page-1.png"),"synthetic");
         var doc = store.create(owner, "测试", new Asset(id, "sample.pdf", List.of(new Page(1,100,200))));
-        String version = doc.currentVersionId();
+        String version = doc.uploadedVersionId();
         var cookie = cookie(id);
         var stream = mvc.perform(get("/api/versions/{id}/ocr", version).cookie(cookie))
                 .andExpect(request().asyncStarted()).andReturn();

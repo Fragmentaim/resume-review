@@ -17,23 +17,24 @@ import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/versions/{id}")
 record VersionFileController(DocumentService store, Renderer renderer) {
     @GetMapping("/pages/{page}")
-    ResponseEntity<FileSystemResource> page(@AuthenticationPrincipal User user, @PathVariable String id,
+    ResponseEntity<FileSystemResource> page(@AuthenticationPrincipal User user, @PathVariable UUID id,
                                             @PathVariable @Positive int page) throws IOException {
         return send(store.version(user.id(), id), "page-" + page + ".png", ResponseEntity.ok().contentType(MediaType.IMAGE_PNG));
     }
 
     @GetMapping("/pdf")
-    ResponseEntity<FileSystemResource> pdf(@AuthenticationPrincipal User user, @PathVariable String id) throws IOException {
+    ResponseEntity<FileSystemResource> pdf(@AuthenticationPrincipal User user, @PathVariable UUID id) throws IOException {
         return send(store.version(user.id(), id), "resume.pdf", ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF));
     }
 
     @GetMapping("/html")
-    ResponseEntity<FileSystemResource> html(@AuthenticationPrincipal User user, @PathVariable String id) throws IOException {
+    ResponseEntity<FileSystemResource> html(@AuthenticationPrincipal User user, @PathVariable UUID id) throws IOException {
         var version = store.version(user.id(), id);
         if (!"ai".equals(version.source())) throw new ApiError(404, "no_html", "仅 AI 改稿提供 HTML");
         var response = attachment("resume-v" + version.versionNo() + ".html")
@@ -43,7 +44,7 @@ record VersionFileController(DocumentService store, Renderer renderer) {
     }
 
     @GetMapping("/original")
-    ResponseEntity<FileSystemResource> original(@AuthenticationPrincipal User user, @PathVariable String id) throws IOException {
+    ResponseEntity<FileSystemResource> original(@AuthenticationPrincipal User user, @PathVariable UUID id) throws IOException {
         var version = store.version(user.id(), id);
         if (!"upload".equals(version.source())) throw new ApiError(404, "no_original", "该版本没有上传原件");
         String name = version.originalName();

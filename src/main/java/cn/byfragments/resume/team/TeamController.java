@@ -16,22 +16,24 @@ import org.springframework.web.bind.annotation.*;
 
 import reactor.core.publisher.Flux;
 
+import java.util.UUID;
+
 @RestController
 @RequestMapping("/api/versions/{id}/team")
 record TeamController(TeamService teams, PageQueue queue) {
     @GetMapping(value = "/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    Flux<ServerSentEvent<ObjectNode>> events(@AuthenticationPrincipal User user, @PathVariable String id) {
+    Flux<ServerSentEvent<ObjectNode>> events(@AuthenticationPrincipal User user, @PathVariable UUID id) {
         return teams.owned(user, id).watch();
     }
 
     @GetMapping(value = "/preview", produces = MediaType.IMAGE_PNG_VALUE)
-    InputStreamResource preview(@AuthenticationPrincipal User user, @PathVariable String id,
+    InputStreamResource preview(@AuthenticationPrincipal User user, @PathVariable UUID id,
                                 @RequestParam String revision, @RequestParam int page) throws Exception {
         return new InputStreamResource(teams.owned(user, id).drafts.preview(revision, page));
     }
 
     @PostMapping("/{action}")
-    ResponseEntity<?> action(@AuthenticationPrincipal User user, @PathVariable String id,
+    ResponseEntity<?> action(@AuthenticationPrincipal User user, @PathVariable UUID id,
                              @PathVariable String action, @RequestBody JsonNode input) throws Exception {
         var team = teams.owned(user, id);
         String revision = input.path("revision").asText("");
@@ -49,7 +51,7 @@ record TeamController(TeamService teams, PageQueue queue) {
             case "commit" -> {
                 var created = team.drafts.commit(revision);
                 team.changed(TeamSession.Part.DRAFT);
-                queue.queuePages(created.version().id(), created.pages().size());
+                queue.queuePages(created.uploadedVersionId(), created.pages().size());
                 return ResponseEntity.status(HttpStatus.CREATED).body(created);
             }
             default -> throw ApiError.notFound();

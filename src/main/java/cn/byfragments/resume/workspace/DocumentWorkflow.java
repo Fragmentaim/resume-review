@@ -64,11 +64,11 @@ record DocumentWorkflow(DocumentService store, Renderer renderer, PageQueue queu
     }
 
     void deleteDocument(UUID owner, UUID id) {
-        clean(store.delete(owner, id.toString(), null));
+        clean(store.deleteDocument(owner, id));
     }
 
     void deleteVersion(UUID owner, UUID id) {
-        clean(store.delete(owner, null, id.toString()));
+        clean(List.of(store.deleteVersion(owner, id)));
     }
 
     private void clean(List<Version> versions) {

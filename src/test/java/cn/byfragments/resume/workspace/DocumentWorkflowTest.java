@@ -19,7 +19,9 @@ import cn.byfragments.resume.team.TeamService;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -41,7 +43,7 @@ class DocumentWorkflowTest extends SpringIT {
         var team = mock(TeamService.class);
         doThrow(new IOException("sandbox unavailable")).when(team).release(any());
         var workflow = new DocumentWorkflow(store, renderer, queue, team, new Semaphore(1), telemetry);
-        assertThrows(ApiError.class, () -> workflow.deleteDocument(owner, UUID.fromString(doc.id())));
+        assertThrows(ApiError.class, () -> workflow.deleteDocument(owner, doc.id()));
         assertFalse(Files.exists(dir));
         assertTrue(store.summaries(owner).isEmpty());
     }
@@ -87,38 +89,72 @@ class DocumentWorkflowTest extends SpringIT {
         jdbc.update("INSERT INTO users VALUES (?::uuid,'one@example.test','user',true,now())", owner);
         var originalAsset = asset();
         var doc = store.create(owner, "投递", originalAsset);
-        String id = doc.id();
-        String first = doc.currentVersionId();
+        UUID id = doc.id();
+        UUID first = doc.currentVersionId();
         assertThrows(DuplicateKeyException.class, () -> store.create(owner,"重复",originalAsset));
         assertEquals(1,store.summaries(owner).size());
         assertEquals(404, assertThrows(ApiError.class, () -> store.version(other,first)).status);
-        assertThrows(ApiError.class, () -> store.delete(other,id,null));
-        assertThrows(ApiError.class, () -> store.delete(owner,null,first));
+        assertThrows(ApiError.class, () -> store.deleteDocument(other,id));
+        assertThrows(ApiError.class, () -> store.deleteVersion(owner,first));
         assertTrue(store.summaries(other).isEmpty());
 
         Version original = store.version(owner,first);
-        String second = store.append(original,asset(),"upload").version().id();
+        UUID second = store.append(original,asset(),"upload").version().id();
         var branch = store.append(original,asset(),"ai");
         assertEquals(3,branch.version().versionNo());
         assertEquals(second,store.detail(owner,id).document().currentVersionId());
         assertEquals(3,store.summaries(owner).get(0).versionCount());
 
-        Version parent = store.parent(owner,UUID.fromString(id),null);
-        String fourth = store.append(parent,asset(),"upload").version().id();
+        Version parent = store.parent(owner,id,null);
+        UUID fourth = store.append(parent,asset(),"upload").version().id();
         store.select(owner, parent.id());
-        assertEquals(1,store.delete(owner,null,second).size());
+        assertEquals(second, store.deleteVersion(owner, second).id());
         var result = store.detail(owner,id);
         assertEquals(first,result.document().currentVersionId());
         assertEquals(fourth,result.versions().get(0).version().id());
         assertEquals(first,result.versions().get(0).version().parentVersionId());
         assertEquals(600,result.versions().get(0).pages().get(0).width());
         var json = Api.JSON.valueToTree(result);
-        assertEquals(first,json.path("currentVersionId").asText());
+        assertEquals(first.toString(),json.path("currentVersionId").asText());
         assertTrue(json.at("/versions/0/storageKey").isMissingNode());
-        assertEquals(first,json.at("/versions/0/parentVersionId").asText());
+        assertEquals(first.toString(),json.at("/versions/0/parentVersionId").asText());
         assertThrows(ApiError.class, () -> store.append(parent,asset(),"ai"));
-        assertEquals(3,store.delete(owner,id,null).size());
+        assertEquals(3,store.deleteDocument(owner,id).size());
         assertTrue(store.summaries(owner).isEmpty());
+    }
+
+    @Test
+    void upgradesExistingForeignKeysAndCascadesOnlyDeletedVersions() {
+        var children = List.of("resume_pages", "annotations", "job_matches");
+        for (var table : children) {
+            jdbc.execute("ALTER TABLE " + table + " DROP CONSTRAINT " + table + "_version_id_fkey, "
+                    + "ADD FOREIGN KEY(version_id) REFERENCES resume_versions(id)");
+        }
+        UUID owner = UUID.randomUUID();
+        jdbc.update("INSERT INTO users VALUES (?, 'cascade@example.test','user',true,now())", owner);
+        var doc = store.create(owner, "删除测试", asset());
+        var root = store.version(owner, doc.currentVersionId());
+        var child = store.append(root, asset(), "upload").version();
+        for (var v : List.of(root, child)) {
+            jdbc.update("INSERT INTO annotations VALUES(gen_random_uuid(),?,'editor','[]','问题',false,now())", v.id());
+            jdbc.update("INSERT INTO job_matches VALUES(gen_random_uuid(),?,'开发','[]',now())", v.id());
+        }
+        var schema = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+        schema.execute(jdbc.getDataSource());
+        schema.execute(jdbc.getDataSource());
+        store.select(owner, root.id());
+        assertThrows(ApiError.class, () -> store.deleteVersion(UUID.randomUUID(), root.id()));
+        store.deleteVersion(owner, root.id());
+        assertEquals(child.id(), store.detail(owner, doc.id()).document().currentVersionId());
+        assertNull(store.version(owner, child.id()).parentVersionId());
+        for (var table : children) {
+            String count = "SELECT count(*) FROM " + table + " WHERE version_id=?";
+            assertEquals(0, jdbc.queryForObject(count, Integer.class, root.id()));
+            assertEquals(1, jdbc.queryForObject(count, Integer.class, child.id()));
+        }
+        store.deleteDocument(owner, doc.id());
+        for (var table : children)
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE version_id=?", Integer.class, child.id()));
     }
 
     @Test

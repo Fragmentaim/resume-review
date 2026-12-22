@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS resume_versions (
 );
 
 CREATE TABLE IF NOT EXISTS resume_pages (
-    version_id uuid NOT NULL REFERENCES resume_versions(id),
+    version_id uuid NOT NULL REFERENCES resume_versions(id) ON DELETE CASCADE,
     page_no bigint NOT NULL,
     width bigint,
     height bigint,
@@ -51,16 +51,33 @@ CREATE TABLE IF NOT EXISTS resume_pages (
 CREATE INDEX IF NOT EXISTS idx_resume_pages_ocr_status ON resume_pages(ocr_status);
 
 CREATE TABLE IF NOT EXISTS annotations (
- id uuid PRIMARY KEY, version_id uuid NOT NULL REFERENCES resume_versions(id),
+ id uuid PRIMARY KEY, version_id uuid NOT NULL REFERENCES resume_versions(id) ON DELETE CASCADE,
  agent_id text NOT NULL, block_ids jsonb NOT NULL, problem text NOT NULL,
  ignored boolean NOT NULL, created_at timestamptz
 );
 CREATE TABLE IF NOT EXISTS job_matches (
- id uuid PRIMARY KEY, version_id uuid NOT NULL REFERENCES resume_versions(id),
+ id uuid PRIMARY KEY, version_id uuid NOT NULL REFERENCES resume_versions(id) ON DELETE CASCADE,
  job_title text NOT NULL, requirements jsonb NOT NULL, created_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS idx_annotations_version_id ON annotations(version_id);
 CREATE INDEX IF NOT EXISTS idx_job_matches_version_id ON job_matches(version_id);
+
+-- Upgrade existing version_id constraints once. Fresh tables already cascade.
+DO '
+DECLARE fk record;
+BEGIN
+    FOR fk IN
+        SELECT c.conrelid::regclass AS child, c.conname
+        FROM pg_constraint c JOIN pg_attribute a ON a.attrelid=c.conrelid AND c.conkey=ARRAY[a.attnum]
+        WHERE c.confrelid=''resume_versions''::regclass AND c.contype=''f'' AND c.confdeltype<>''c''
+          AND a.attname=''version_id'' AND c.conrelid IN
+              (''resume_pages''::regclass, ''annotations''::regclass, ''job_matches''::regclass)
+    LOOP
+        EXECUTE format(''ALTER TABLE %s DROP CONSTRAINT %I, ADD CONSTRAINT %I
+            FOREIGN KEY(version_id) REFERENCES resume_versions(id) ON DELETE CASCADE'',
+            fk.child, fk.conname, fk.conname);
+    END LOOP;
+END;';
 
 CREATE OR REPLACE FUNCTION revoke_user_sessions() RETURNS trigger LANGUAGE plpgsql AS '
 BEGIN

@@ -56,7 +56,7 @@ public final class Drafts {
                         ? Files.readString(
                                 renderer.path(version.storageKey()).resolve("resume.html"))
                         : "";
-        return new Draft(html, "", version.id(), null, false);
+        return new Draft(html, "", version.id().toString(), null, false);
     }
 
     private Draft base() throws Exception {
