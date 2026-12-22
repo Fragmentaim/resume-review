@@ -87,6 +87,13 @@ final class Cccc implements AutoCloseable {
         env.put("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC","1");
         env.put("DISABLE_AUTOUPDATER","1");
         env.put("ENABLE_TOOL_SEARCH","false");
+        String version = System.getenv("TEAM_VERSION");
+        if (version != null) {
+            env.put("CLAUDE_CODE_ENABLE_TELEMETRY","1");
+            env.put("OTEL_RESOURCE_ATTRIBUTES","version.id="+version+",agent="+role);
+            env.put("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",Sandbox.GATEWAY+"/v1/logs");
+            env.put("OTEL_EXPORTER_OTLP_LOGS_HEADERS","Authorization=Bearer "+Sandbox.TOKEN);
+        }
         request(op,Map.of("group_id",group,"actor_id",role,"title",title,"by","user",
             "runtime","claude","command",command,"env",env));
     }

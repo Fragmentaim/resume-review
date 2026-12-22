@@ -6,6 +6,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import cn.byfragments.resume.common.ApiError;
 import cn.byfragments.resume.observability.Telemetry;
+import cn.byfragments.resume.observability.ModelProxy;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 
@@ -39,13 +40,15 @@ final class TeamGateway extends AbstractHandler implements AutoCloseable {
     private final RestClient client;
     private final ConcurrentMap<String, TeamSession> sessions = new ConcurrentHashMap<>();
     private final Telemetry telemetry;
+    private final ModelProxy model;
     private final TeamProtocol protocol;
     private final ScheduledExecutorService deadlines = Executors.newSingleThreadScheduledExecutor();
 
-    TeamGateway(Telemetry telemetry, TeamProtocol protocol,
+    TeamGateway(Telemetry telemetry, TeamProtocol protocol, ModelProxy model,
                 @Value("${TEAM_HTTP_HOST:127.0.0.1}") String host,
                 @Value("${TEAM_HTTP_PORT:0}") int port) throws Exception {
         this.protocol = protocol;
+        this.model = model;
         this.telemetry = telemetry;
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(5));
@@ -81,6 +84,12 @@ final class TeamGateway extends AbstractHandler implements AutoCloseable {
         try {
             if (!req.getMethod().equals("POST")) {
                 res.setStatus(405);
+                return;
+            }
+            if (target.equals("/v1/logs")) {
+                model.logs(JSON.readTree(req.getInputStream()));
+                res.setContentType("application/json");
+                res.getWriter().write("{}");
                 return;
             }
             if (target.equals("/changed")) {
@@ -124,7 +133,7 @@ final class TeamGateway extends AbstractHandler implements AutoCloseable {
                         res.setStatus(404);
                         return;
                     }
-                    telemetry.proxy(session.id(), role, "/" + parts[3], in.readAllBytes(), res);
+                    model.forward("/" + parts[3], in.readAllBytes(), res);
                 }
                 default -> res.setStatus(404);
             }

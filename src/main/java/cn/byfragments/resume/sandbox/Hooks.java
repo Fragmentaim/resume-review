@@ -17,8 +17,10 @@ final class Hooks {
 
     static String settings(String role) throws IOException {
         var hooks=JSON.createObjectNode();
-        for (String name: List.of("SessionStart","SessionEnd","PreToolUse","PostToolUse","PostToolUseFailure")) {
-            hooks.putArray(name).addObject().putArray("hooks").addObject().put("type","command")
+        for (String name: List.of("SessionStart","SessionEnd","PreToolUse")) {
+            var hook = hooks.putArray(name).addObject();
+            if (name.equals("PreToolUse")) hook.put("matcher", String.join("|", files));
+            hook.putArray("hooks").addObject().put("type","command")
                 .put("command","exec /usr/local/bin/sandbox hook "+role);
         }
         return JSON.writeValueAsString(Map.of("hooks",hooks));
@@ -59,7 +61,7 @@ final class Hooks {
                 report(role,exit);
             }));
         }
-        report(role,event);
+        if (!kind.equals("PreToolUse") || denied) report(role,event);
         if (denied) throw new SecurityException("仅允许在本工作区内按角色权限读写文件");
         return fileCheck;
     }

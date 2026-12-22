@@ -20,6 +20,22 @@ compose() {
 
 start_app() {
   local dir=$1 image_ref=$2 endpoint
+  if [[ -f "$dir/otel.yaml" ]]; then
+    export COLLECTOR_CONFIG="$dir/otel.yaml"
+    local headers
+    headers=$(compose "$dir" "$image_ref" config --format json | python3 -c '
+import json,sys,urllib.parse
+env=json.load(sys.stdin)["services"]["app"]["environment"]
+if env.get("OTEL_EXPORTER_OTLP_ENDPOINT") or env.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"):
+    pairs=(s.split("=",1) for s in env.get("OTEL_EXPORTER_OTLP_HEADERS","").split(",") if s.strip())
+    print(json.dumps({k.strip():urllib.parse.unquote(v.strip()) for k,v in pairs}))
+') || return
+    if [[ -n "$headers" ]]; then
+      COLLECTOR_HEADERS="$headers" compose "$dir" "$image_ref" up -d --no-deps collector || return
+    else
+      compose "$dir" "$image_ref" --profile observability rm -sf collector || return
+    fi
+  fi
   compose "$dir" "$image_ref" up -d --no-deps --no-build --pull never app || return
   endpoint=$(compose "$dir" "$image_ref" port app 8080) || return
   curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 2 \

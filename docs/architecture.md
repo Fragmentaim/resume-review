@@ -85,6 +85,8 @@ PostgreSQL 触发器 revoke_user_sessions 在账号停用或角色实际变化�
 
 主服务的 Logback 在应用包上监听 ERROR，记录日志模板、异常类型和应用调用位置。服务异常可在观测页按类型筛选，不计入模型与工具统计。SLS 归档器本身的错误仅保留本地日志，避免递归上报。
 
-通过 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT、OTEL_EXPORTER_OTLP_METRICS_ENDPOINT 和 OTEL_EXPORTER_OTLP_HEADERS 设置服务端上报。每次模型请求或业务工具调用单独记录耗时、版本和成员。模型请求额外记录返回的用量和首个增量耗时。
+通过 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT、OTEL_EXPORTER_OTLP_METRICS_ENDPOINT 和 OTEL_EXPORTER_OTLP_HEADERS 设置服务端上报。部署脚本从同一组环境变量为内部 Collector 配置云端出口。Claude Code 将 Trace、Metrics 发送到内部 collector:4318，沙箱不持有云端密钥。Java 服务继续直接上报 OCR、业务工具、队列、异常和进程事件。Hook 只监听会话生命周期和文件权限，拒绝访问仍上报。
+
+模型代理保持 SSE 原始字节，使用独立 request-id 关联每轮输入、原生 llm_request Span 和 assistant_response 日志。后台使用 first_content_ms 统计首段内容耗时。没有关联 ID 的调用只展示摘要。回复经带团队认证的 /v1/logs 接收，按请求归档公开文本，不启用原始 API 报文采集。仅有工具调用的轮次可能没有回复正文。
 
 管理员在 /admin?tab=observations 查看最近七天的调用。GET /api/admin/observations 从 SLS_TRACE_PROJECT 的 logstore-tracing 读取最新 1000 个相关 Span，正文按调用查询。启用 SLS_ENDPOINT 后，SLS_PROJECT 和 SLS_LOGSTORE 指向正文库，服务端使用 SLS_ACCESS_KEY_ID 和 SLS_ACCESS_KEY_SECRET。模型最近一次用户消息中的文本、公开回复、业务工具参数和文字结果可能包含简历内容。仅在获准记录这些内容的环境启用。图片数据和模型认证头不写入正文库。

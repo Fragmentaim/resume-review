@@ -25,6 +25,7 @@ type Entry = {
   start: number
   duration: number
   model?: string
+  summaryOnly?: boolean
   ttft?: number
   input?: number
   output?: number
@@ -85,9 +86,9 @@ function Stats({ runs }: { runs: Run[] }) {
     },
     {
       icon: Timer,
-      title: '平均首包时间',
+      title: '平均首段内容耗时',
       value: samples.length ? ms(samples.reduce((s, e) => s + e.ttft!, 0) / samples.length) : '—',
-      hint: 'TTFT · ' + samples.length + ' 次采样',
+      hint: '首段内容 · ' + samples.length + ' 次采样',
     },
     {
       icon: Cpu,
@@ -208,6 +209,7 @@ function Inspector({ run, entry, close }: { run: Run; entry: Entry; close: () =>
   const [fault, setFault] = useState('')
   const [tab, setTab] = useState<'input' | 'output'>(['runtime', 'application'].includes(run.kind) ? 'output' : 'input')
   useEffect(() => {
+    if (entry.summaryOnly) return
     const ctrl = new AbortController()
     api<Payload>('/admin/observations/' + run.id + '/' + entry.id, { signal: ctrl.signal })
       .then(setPayload)
@@ -215,7 +217,7 @@ function Inspector({ run, entry, close }: { run: Run; entry: Entry; close: () =>
         if (!ctrl.signal.aborted) setFault(errorText(e))
       })
     return () => ctrl.abort()
-  }, [run.id, entry.id])
+  }, [run.id, entry.id, entry.summaryOnly])
   return (
     <aside className="obs-inspect">
       <div className="obs-head">
@@ -232,7 +234,7 @@ function Inspector({ run, entry, close }: { run: Run; entry: Entry; close: () =>
         {entry.model && (
           <>
             <span>
-              TTFT <b>{entry.ttft ? ms(entry.ttft) : '—'}</b>
+              首段内容 <b>{entry.ttft ? ms(entry.ttft) : '—'}</b>
             </span>
             <span>
               输入 <b>{fmt(entry.input ?? 0)}</b>
@@ -247,18 +249,18 @@ function Inspector({ run, entry, close }: { run: Run; entry: Entry; close: () =>
         )}
       </div>
       {entry.error && <ErrorNote message={entry.error} />}
-      <nav className="obs-nav">
+      {!entry.summaryOnly && <nav className="obs-nav">
         {(['input', 'output'] as const).map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
             {run.kind === 'application' ? (t === 'input' ? '来源' : '异常详情') : t === 'input' ? '输入' : '输出'}
           </button>
         ))}
-      </nav>
-      {fault ? (
+      </nav>}
+      {entry.summaryOnly ? <p>本次仅记录执行信息</p> : fault ? (
         <ErrorNote message={fault} />
       ) : payload ? (
         <div className="obs-json">
-          <JsonBlock data={payload[tab]} />
+          {payload[tab] === undefined ? <p>暂无正文</p> : <JsonBlock data={payload[tab]} />}
         </div>
       ) : (
         <Busy />

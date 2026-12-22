@@ -28,8 +28,12 @@ fi
 if [[ ${running:-false} != true ]]; then
   [[ -d $bridge/draft && ! -L $bridge/draft && -d $bridge/original && ! -L $bridge/original ]] || exit 3
   install -d -m 700 -o 997 -g 997 "$state"
+  telemetry=()
+  if docker inspect -f '{{.State.Running}}' jianping-collector 2>/dev/null | grep -qx true; then
+    telemetry=(--env "TEAM_VERSION=$id")
+  fi
   docker run -d --rm --init --name "$name" --user 997:997 \
-    --network jianping-teams --env TEAM_TOKEN --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --network jianping-teams --env TEAM_TOKEN "${telemetry[@]}" --read-only --cap-drop ALL --security-opt no-new-privileges \
     --label app=jianping-team --cgroup-parent=jianping.slice --pids-limit 640 \
     --memory 2400m --memory-swap 4g --cpus 1.5 --stop-timeout 25 \
     --tmpfs /work/tmp:rw,noexec,nosuid,nodev,mode=1777 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=96m \

@@ -28,6 +28,18 @@ services:
       retries: 8
     volumes:
       - rabbit-data:/var/lib/rabbitmq
+  collector:
+    image: otel/opentelemetry-collector:0.130.0
+    profiles: [observability]
+    container_name: jianping-collector
+    restart: unless-stopped
+    networks: [default, teams]
+    volumes:
+      - ${COLLECTOR_CONFIG:-./otel.yaml}:/etc/otelcol/config.yaml:ro
+    environment:
+      TRACES_URL: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-${OTEL_EXPORTER_OTLP_ENDPOINT:-}/v1/traces}
+      METRICS_URL: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:-${OTEL_EXPORTER_OTLP_ENDPOINT:-}/v1/metrics}
+      CLOUD_HEADERS: ${COLLECTOR_HEADERS:-}
   app:
     build: .
     depends_on:

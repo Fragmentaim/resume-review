@@ -1,5 +1,4 @@
 package cn.byfragments.resume.observability;
-import cn.byfragments.resume.common.Api;
 import cn.byfragments.resume.common.ApiError;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -8,7 +7,7 @@ import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import io.opentelemetry.api.GlobalOpenTelemetry;
 import io.opentelemetry.api.common.Attributes;
-import io.opentelemetry.api.metrics.Meter;
+import io.opentelemetry.api.metrics.LongCounter;
 import io.opentelemetry.api.metrics.DoubleHistogram;
 import io.opentelemetry.context.Context;
 import io.opentelemetry.context.Scope;
@@ -16,7 +15,6 @@ import io.opentelemetry.context.propagation.TextMapGetter;
 import io.opentelemetry.api.trace.*;
 import io.opentelemetry.sdk.autoconfigure.AutoConfiguredOpenTelemetrySdk;
 
-import jakarta.servlet.http.HttpServletResponse;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -38,10 +36,9 @@ public final class Telemetry {
     };
 
     private final DoubleHistogram duration;
-    private final ModelProxy model;
     private final SlsArchive archive;
     private final Tracer tracer;
-    private final Meter meter;
+    private final LongCounter runtimeEvents;
 
     public static void setup() {
 
@@ -58,11 +55,11 @@ public final class Telemetry {
             ? "none" : "otlp";
     }
 
-    Telemetry(ModelProxy model, Optional<SlsArchive> archive) {
-        this.model = model;
+    Telemetry(Optional<SlsArchive> archive) {
         this.archive = archive.orElse(null);
         tracer = GlobalOpenTelemetry.getTracer("resume-review");
-        meter = GlobalOpenTelemetry.getMeter("resume-review");
+        var meter = GlobalOpenTelemetry.getMeter("resume-review");
+        runtimeEvents = meter.counterBuilder("agent.runtime.events").build();
         duration = meter.histogramBuilder("operation.duration").setUnit("s").build();
     }
 
@@ -119,10 +116,8 @@ public final class Telemetry {
         public void version(String version) { span.setAttribute("version.id", version); }
         public void success() { failed = false; }
 
-        private void record(Object input, Object output, int status) {
-            if (archive != null) archive.record(id, span.getSpanContext(), status == 0
-                ? Map.of("input", input, "output", output)
-                : Map.of("input", input, "output", output, "status", status));
+        private void record(Object input, Object output) {
+            if (archive != null) archive.record(id, span.getSpanContext(), Map.of("input", input, "output", output));
         }
 
         public void close() {
@@ -147,33 +142,16 @@ public final class Telemetry {
             if (archive != null) {
                 var texts = new ArrayList<String>();
                 for (var item : result.content()) if (item instanceof TextContent text) texts.add(text.text());
-                call.record(args, texts, 0);
+                call.record(args, texts);
             }
             return result;
-        }
-    }
-
-    public void proxy(String version, String role, String path, byte[] body, HttpServletResponse response) throws Exception {
-        if (path.endsWith("/count_tokens")) {
-            model.forward(path,body,response,null);
-            return;
-        }
-        var req = Api.JSON.readTree(body);
-        var tags = Attributes.builder().put("operation", "llm.chat").put("agent", role).build();
-        try (var call = agent(version, role, "llm.chat", tags)) {
-            call.span.setAttribute("model",req.path("model").asText());
-            var usage = new ModelProxy.Usage(call.span,meter,role,call.start);
-            model.forward(path,body,response,usage);
-            call.failed = response.getStatus()!=200;
-            usage.finish();
-            if (archive != null) call.record(ModelProxy.prompt(req),usage.text.toString(),response.getStatus());
         }
     }
 
     void applicationError(String logger, String message, Object details) {
         try (var call = agent("", "server", "application." + message, null)) {
             call.span.setAttribute("error.type", logger);
-            call.record(Map.of("来源", logger, "事件", message), details, 0);
+            call.record(Map.of("来源", logger, "事件", message), details);
         }
     }
 
@@ -182,8 +160,7 @@ public final class Telemetry {
         String reason = event.path("reason").asText();
         boolean failed = switch (kind) {
             case "SessionStart","SessionEnd" -> false;
-            case "PreToolUse","PostToolUse" -> !reason.isEmpty();
-            case "PostToolUseFailure" -> true;
+            case "PreToolUse" -> true;
             case "ProcessExit" -> reason.equals("missing_session_end");
             case "ActorStop" -> event.hasNonNull("exit_code") ? event.get("exit_code").asInt()!=0 : reason.equals("process_exit");
             default -> throw new ApiError(400,"invalid_event","无效事件");
@@ -195,8 +172,8 @@ public final class Telemetry {
                 .setAttribute("session.id",event.path("session_id").asText())
                 .setAttribute("tool.id",event.path("tool_use_id").asText())
                 .setAttribute("tool",event.path("tool_name").asText()).setAttribute("reason",reason);
-            call.record(Map.of("version",version,"role",role),event,0);
-            meter.counterBuilder("agent.runtime.events").build().add(1,Attributes.builder()
+            call.record(Map.of("version",version,"role",role),event);
+            runtimeEvents.add(1,Attributes.builder()
                 .put("agent",role).put("event",kind).put("failed",failed).build());
         }
     }

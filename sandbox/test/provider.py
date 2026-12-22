@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import threading
 import time
 import uuid
 
@@ -18,6 +19,18 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
         b = json.loads(
             self.rfile.read(int(self.headers.get("content-length", "0"))) or "{}"
         )
+        if self.path == "/v1/logs":
+            for resource in b["resourceLogs"]:
+                for scope in resource["scopeLogs"]:
+                    for record in scope["logRecords"]:
+                        attrs = {a["key"]: a["value"].get("stringValue") for a in record["attributes"]}
+                        if attrs.get("event.name") == "assistant_response" and attrs.get("response") == "核对样例":
+                            print("OTEL", attrs["agent"], attrs["version.id"], attrs["request_id"], flush=True)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b"{}")
+            return
         if self.path.startswith("/runtime/"):
             print("RUNTIME", self.path, b, flush=True)
             self.send_response(204)
@@ -135,6 +148,7 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
         time.sleep(0.8)
         mid = uuid.uuid4().hex[:10]
         self.send_response(200)
+        self.send_header("request-id", str(uuid.uuid4()))
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
 
@@ -198,5 +212,17 @@ class TestProvider(http.server.BaseHTTPRequestHandler):
         return "local"
 
 
+class Collector(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        data = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/v1/traces" and b"claude_code.llm_request" in data:
+            print("NATIVE_TRACE", flush=True)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-protobuf")
+        self.end_headers()
+
+
+collector = http.server.ThreadingHTTPServer(("0.0.0.0", 4318), Collector)
+threading.Thread(target=collector.serve_forever, daemon=True).start()
 with http.server.ThreadingHTTPServer(("0.0.0.0", 9741), TestProvider) as s:
     s.serve_forever()
