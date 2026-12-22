@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Search, ShieldCheck, Activity, Users } from 'lucide-react'
+import { Search, ShieldCheck, Activity, Gauge, Users } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
+import { Performance } from './Performance'
 import { Observations } from './Observations'
 import { api, errorText, json } from '../api'
 import { Blank, Busy, ErrorNote, Pagination } from '../ui'
@@ -9,12 +10,14 @@ import { timestamp, type Result, type User } from '../types'
 export function Admin({user}: {user: User}) {
   const [query, change] = useSearchParams()
   const observe = query.get('tab') === 'observations'
+  const performance = query.get('tab') === 'performance'
   return <main className="shell admin">
     <nav className="obs-nav">
-      <button aria-pressed={!observe} onClick={() => change({})}><Users size={16}/>用户管理</button>
+      <button aria-pressed={!observe && !performance} onClick={() => change({})}><Users size={16}/>用户管理</button>
       <button aria-pressed={observe} onClick={() => change({tab:'observations'})}><Activity size={16}/>运行日志</button>
+      <button aria-pressed={performance} onClick={() => change({tab:'performance'})}><Gauge size={16}/>性能监控</button>
     </nav>
-    {observe ? <Observations/> : <>
+    {performance ? <Performance/> : observe ? <Observations/> : <>
     <div className="admin-heading"><div className="admin-mark"><ShieldCheck size={24} /></div><div><h1>用户管理</h1></div></div>
     <Table actor={user} /></>}
   </main>
