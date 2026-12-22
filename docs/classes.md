@@ -1,6 +1,6 @@
 # Java 类型与字段索引
 
-主源码共 57 个顶层类型、18 个嵌套类型。按声明形式统计为 38 个 class、28 个 record、9 个 interface。不计测试、匿名类、继承字段和框架生成的代理。
+主源码共 59 个顶层类型、18 个嵌套类型。按声明形式统计为 38 个 class、30 个 record、9 个 interface。不计测试、匿名类、继承字段和框架生成的代理。
 
 [调用链](architecture.md) ｜ [类图](uml/classes.puml) ｜ [时序图](uml/review-sequence.puml)
 
@@ -102,12 +102,13 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 
 | 类型 | 职责 | 实例字段 | 静态字段 |
 |---|---|---|---|
-| [AccountController](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 处理验证码、登录、当前账号与用户管理，成功登录时创建新会话。 | `accounts:AccountService` | — |
+| [AccountController](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 绑定账号请求参数，触发校验，登录时交给 LoginSession。 | `accounts:AccountService`<br>`sessions:LoginSession` | — |
 | [AccountController.CodeRequest](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 申请验证码时的邮箱。 | `email:String` | — |
 | [AccountController.LoginRequest](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 登录时的邮箱和验证码。 | `email:String`<br>`code:String` | — |
-| [AccountController.StatusRequest](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 管理员提交的账号状态。保留原始 JSON 值类型，仅接受布尔值。 | `enabled:Object` | — |
+| [AccountController.StatusRequest](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 管理员提交的账号状态，仅接受 JSON 布尔值。 | `enabled:Boolean` | — |
 | [AccountService](../src/main/java/cn/byfragments/resume/account/AccountService.java) | 处理验证码、登录和账号状态。数据库操作交给 users，投递交给 mail。 | `users:UserMapper`<br>`codes:CodeDigest`<br>`mail:MailSender` | `RANDOM:SecureRandom` |
 | [CodeDigest](../src/main/java/cn/byfragments/resume/account/CodeDigest.java) | 用服务端密钥计算验证码摘要。 | `key:SecretKeySpec` | — |
+| [LoginSession](../src/main/java/cn/byfragments/resume/account/LoginSession.java) | 验证成功后替换旧会话，保存用户 ID。失败时在验证码事务结束后返回 401。 | `accounts:AccountService` | — |
 | [MailDeliveryException](../src/main/java/cn/byfragments/resume/account/MailDeliveryException.java) | 标识验证码邮件投递失败，由 ApiErrors 返回 502 和重试间隔。 | — | — |
 | [MailSender](../src/main/java/cn/byfragments/resume/account/MailSender.java) | 定义验证码邮件投递接口。 | — | — |
 | [SecurityConfig](../src/main/java/cn/byfragments/resume/account/SecurityConfig.java) | 配置 Spring Security 的公开接口、角色、CSRF、注销与错误响应。 | — | — |
@@ -115,6 +116,7 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | [SmtpMailSender](../src/main/java/cn/byfragments/resume/account/SmtpMailSender.java) | 复用邮件会话，使用发件人凭据发送验证码卡片。 | `session:Session`<br>`sender:String`<br>`password:String` | `CARD:String` |
 | [User](../src/main/java/cn/byfragments/resume/account/User.java) | 一个账号的身份、角色、启用状态和注册时间。 | `id:String`<br>`email:String`<br>`role:String`<br>`enabled:boolean`<br>`createdAt:Instant` | — |
 | [UserMapper](../src/main/java/cn/byfragments/resume/account/UserMapper.java) | 账号查询和验证码原子操作，由 MyBatis-Plus 生成实现。 | — | — |
+| [UserPage](../src/main/java/cn/byfragments/resume/account/UserPage.java) | 管理员分页查询的当前页用户列表和匹配总数。 | `items:List<User>`<br>`total:long` | — |
 
 ## observability
 

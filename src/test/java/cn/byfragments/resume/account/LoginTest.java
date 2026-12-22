@@ -45,6 +45,18 @@ class LoginTest extends SpringIT {
     }
 
     @Test
+    void validatesMailboxBeforeDelivery() throws Exception {
+        var request = post("/api/auth/code").with(csrf().asHeader()).contentType("application/json");
+        for (var address : java.util.List.of("", "demo", "Demo <demo@example.test>", "a@example.test,b@example.test",
+                "demo@example.test\\r\\nBcc: guest@example.test")) {
+            mvc.perform(request.content("{\"email\":\"" + address + "\"}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_email"));
+        }
+        mvc.perform(request.content("{\"email\":\"  Demo+Tag@Example.Test  \"}")).andExpect(status().isNoContent());
+        assertTrue(recorder.sent.containsKey("demo+tag@example.test"));
+    }
+
+    @Test
     void loginAttemptsAndPrivileges() throws Exception {
         String email = UUID.randomUUID() + "@example.test";
         var request = post("/api/auth/code").with(csrf().asHeader()).contentType("application/json")
@@ -57,10 +69,13 @@ class LoginTest extends SpringIT {
 
         var login = post("/api/auth/login").with(csrf().asHeader()).contentType("application/json");
         String body = "{\"email\":\"" + email + "\",\"code\":\"%s\"}";
+        mvc.perform(login.content(body.formatted("abc123"))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("invalid_code"));
+        assertEquals(0, jdbc.queryForObject("SELECT attempts FROM email_login_codes WHERE email=?", Integer.class, email));
         String wrong = code.equals("000000") ? "111111" : "000000";
         mvc.perform(login.content(body.formatted(wrong))).andExpect(status().isUnauthorized());
         assertEquals(1, jdbc.queryForObject("SELECT attempts FROM email_login_codes WHERE email=?", Integer.class, email));
-        var response = mvc.perform(login.content(body.formatted(code))).andExpect(status().isOk())
+        var response = mvc.perform(login.content(body.formatted(" " + code + " "))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value(email)).andReturn().getResponse();
         mvc.perform(login.content(body.formatted(code))).andExpect(status().isUnauthorized());
         var cookie = response.getCookie("resume_session");
@@ -73,9 +88,13 @@ class LoginTest extends SpringIT {
         mvc.perform(get("/api/admin/users").param("q",email).cookie(cookie))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.items[0].email").value(email));
-        mvc.perform(patch("/api/admin/users/{id}/status", UUID.randomUUID()).cookie(cookie)
-                .with(csrf().asHeader()).contentType("application/json").content("{\"enabled\":\"true\"}"))
-                .andExpect(status().isBadRequest());
+        var update = patch("/api/admin/users/{id}/status", UUID.randomUUID()).cookie(cookie)
+                .with(csrf().asHeader()).contentType("application/json");
+        for (var value : java.util.List.of("\"true\"", "1", "0", "null", "[]", "{}")) {
+            mvc.perform(update.content("{\"enabled\":" + value + "}")).andExpect(status().isBadRequest());
+        }
+        mvc.perform(update.content("{\"enabled\":false}")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/admin/users").param("pageSize", "101").cookie(cookie)).andExpect(status().isBadRequest());
         mvc.perform(get("/api/admin/users").param("page", "0").cookie(cookie)).andExpect(status().isBadRequest());
         jdbc.update("UPDATE users SET enabled=false WHERE email=?", email);
         mvc.perform(get("/api/auth/me").cookie(cookie)).andExpect(status().isUnauthorized());

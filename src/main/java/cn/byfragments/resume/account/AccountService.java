@@ -11,7 +11,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
 import java.util.Locale;
-import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -22,7 +21,6 @@ class AccountService {
     private final MailSender mail;
 
     void sendCode(String email) {
-        if (!User.validEmail(email)) throw new ApiError(400, "invalid_email", "请输入有效邮箱");
         String code = String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000));
         if (users.reserveCode(email, codes.digest(email, code)) == 0)
             throw new ApiError(429, "code_rate_limited", "验证码发送太频繁，请稍后再试");
@@ -31,7 +29,6 @@ class AccountService {
 
     @Transactional
     public User login(String email, String code) {
-        if (!User.validEmail(email) || !code.matches("[0-9]{6}")) return null;
         // Returning normally commits a failed attempt as well as consuming a valid code.
         if (!Boolean.TRUE.equals(users.consumeCode(email, codes.digest(email, code)))) return null;
         users.register(email);
@@ -42,7 +39,7 @@ class AccountService {
         return users.selectOne(new QueryWrapper<User>().apply("id={0}::uuid", id).eq("enabled", true));
     }
 
-    Map<String, ?> search(String email, String status, int page, int size) {
+    UserPage search(String email, String status, int page, int size) {
         var query = new QueryWrapper<User>().apply("email ILIKE {0}", "%" + email + "%");
         switch (status) {
             case "enabled" -> query.eq("enabled", true);
@@ -50,7 +47,7 @@ class AccountService {
         }
         long total = users.selectCount(query);
         query.orderByDesc("created_at", "id").last("LIMIT " + size + " OFFSET " + (page - 1) * size);
-        return Map.of("items", users.selectList(query), "total", total);
+        return new UserPage(users.selectList(query), total);
     }
 
     void setEnabled(User actor, String id, boolean enabled) {

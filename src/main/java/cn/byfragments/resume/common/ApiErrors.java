@@ -9,7 +9,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.ErrorResponse;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
@@ -41,6 +43,14 @@ final class ApiErrors {
         return error(new ApiError(500, "internal_error", "服务暂时不可用，请稍后重试"));
     }
 
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    ResponseEntity<?> invalidBodyField(MethodArgumentNotValidException e) {
+        if (e.hasFieldErrors("email")) return error(new ApiError(400, "invalid_email", "请输入有效邮箱"));
+        if (e.hasFieldErrors("code")) return error(new ApiError(400, "invalid_code", "请输入六位数字验证码"));
+        if (e.hasFieldErrors("enabled")) return error(new ApiError(400, "required", "请选择账号状态"));
+        return invalidBody();
+    }
+
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     ResponseEntity<?> tooLarge() {
         return error(new ApiError(413,"file_size","文件大小不能超过 10 MB"));
@@ -51,7 +61,8 @@ final class ApiErrors {
         return error(new ApiError(400,"invalid_request","请求内容格式错误"));
     }
 
-    @ExceptionHandler({MissingServletRequestParameterException.class, MethodArgumentTypeMismatchException.class})
+    @ExceptionHandler({MissingServletRequestParameterException.class, MethodArgumentTypeMismatchException.class,
+            HandlerMethodValidationException.class})
     ResponseEntity<?> invalidParameter() {
         return error(new ApiError(400, "invalid_request", "请求参数格式错误"));
     }
