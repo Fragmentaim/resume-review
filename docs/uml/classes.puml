@@ -53,9 +53,22 @@ package parsing {
 package team {
   class TeamService
   class TeamSession
+  class SandboxClient
+  class TeamCallbackController
   class TeamMcp
   TeamService "1" o-- "*" TeamSession
-  TeamSession --> TeamMcp
+  TeamSession --> SandboxClient
+  SandboxHttpConfig --> SandboxClient
+  TeamCallbackController --> TeamProtocol
+  TeamProtocol --> TeamMcp
+}
+package sandbox {
+  SandboxApplication --> History
+  History --> Cccc
+  SandboxController --> Cccc
+  SandboxController --> Hooks
+  SandboxClient ..> SandboxController : HTTP 9742
+  Hooks ..> TeamCallbackController : HTTP 9741
 }
 class Drafts
 class Renderer

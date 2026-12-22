@@ -4,7 +4,7 @@
 
 ## 代码入口
 
-项目使用 Java 17 和 Maven。主服务采用 Spring Boot 3.5 和内嵌 Tomcat，使用 MyBatis-Plus 与 HikariCP 访问 PostgreSQL，通过 Spring AMQP 处理 OCR。沙箱运行独立的 Java 进程，负责 CCCC 与 Claude Code 的通信和文件权限。参考[调用链与数据设计](docs/architecture.md)、[类与字段](docs/classes.md)、[主服务入口](src/main/java/cn/byfragments/resume/Application.java)和[沙箱入口](src/main/java/cn/byfragments/resume/sandbox/Sandbox.java)。
+项目使用 Java 17 和 Maven。主服务采用 Spring Boot 3.5 和内嵌 Tomcat，使用 MyBatis-Plus 与 HikariCP 访问 PostgreSQL，通过 Spring AMQP 处理 OCR。沙箱使用独立的 Spring Boot 工程和内嵌 Tomcat，负责 CCCC 与 Claude Code 的通信和文件权限。参考[调用链与数据设计](docs/architecture.md)、[类与字段](docs/classes.md)、[主服务入口](src/main/java/cn/byfragments/resume/Application.java)和[沙箱入口](sandbox/src/main/java/cn/byfragments/resume/sandbox/SandboxApplication.java)。
 
 ## 部署
 
@@ -40,6 +40,7 @@ UPDATE users SET role = 'admin' WHERE email = 'admin@example.test';
 
 ```sh
 mvn clean package
+mvn -f sandbox/pom.xml clean package
 npm --prefix web ci
 npm --prefix web run build
 ```

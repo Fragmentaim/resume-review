@@ -31,9 +31,9 @@ final class TeamSession implements AutoCloseable {
     final TeamData data;
     final Drafts drafts;
     final Path original;
-    private final TeamGateway gateway;
+    private final SandboxClient sandbox;
     private boolean closed;
-    private AutoCloseable listener;
+    private AutoCloseable registration;
     enum Part { HISTORY, ANNOTATIONS, JOBS, LOCATIONS, DRAFT }
     private record Change(long number, Part part) {}
     private final Sinks.Many<Change> changes = Sinks.many().replay().latestOrDefault(new Change(0, Part.HISTORY));
@@ -61,7 +61,7 @@ final class TeamSession implements AutoCloseable {
         message.validate();
         wake();
         ObjectNode command = JSON.valueToTree(message);
-        gateway.command(this, "send", command.put("id", UUID.randomUUID().toString()));
+        sandbox.command(this, "send", command.put("id", UUID.randomUUID().toString()));
     }
 
     void ignore(UUID id, boolean ignored) {
@@ -76,16 +76,16 @@ final class TeamSession implements AutoCloseable {
 
     private synchronized void wake() throws Exception {
         if (closed) throw ApiError.conflict("该版本已删除");
-        if (listener == null) {
+        if (registration == null) {
             drafts.prepare();
-            listener = gateway.listen(this);
+            registration = sandbox.register(this);
         }
-        gateway.launch(dir, "start " + id() + " " + token);
+        sandbox.launch(dir, "start " + id() + " " + token);
     }
 
     synchronized void stop() throws IOException {
-        if (listener != null)
-            gateway.command(this, "stop", Map.of());
+        if (registration != null)
+            sandbox.command(this, "stop", Map.of());
     }
 
     @Override
@@ -94,7 +94,7 @@ final class TeamSession implements AutoCloseable {
             closed = true;
             changes.emitComplete(Sinks.EmitFailureHandler.FAIL_FAST);
         }
-        if (listener != null) listener.close();
+        if (registration != null) registration.close();
     }
 
     private void history(ObjectNode state) throws IOException {

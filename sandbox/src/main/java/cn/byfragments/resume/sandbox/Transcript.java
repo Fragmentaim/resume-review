@@ -7,10 +7,13 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import org.springframework.stereotype.Component;
+
 import java.io.*;
 import java.nio.file.Path;
 import java.util.*;
 
+@Component
 final class Transcript {
 
     private static final Set<String> PUBLIC_INPUT =

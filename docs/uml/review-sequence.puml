@@ -10,7 +10,9 @@ participant PageQueue as Worker
 queue RabbitMQ as MQ
 participant OcrController as OCR
 participant "团队会话" as Team
+participant SandboxClient as Client
 participant "沙箱与 CCCC" as Box
+participant TeamCallbackController as Callback
 用户 -> UI : 上传简历
 UI -> HTTP : 上传文件
 HTTP -> Flow : upload
@@ -33,8 +35,10 @@ OCR -> DB : 查询页状态
 OCR --> UI : SSE 更新
 用户 -> UI : 发起评审
 UI -> Team : 发送消息
-Team -> Box : 唤起对应版本，交给顾问
-Box -> Team : 调用原文批注工具
-Team -> DB : 写入批注
+Team -> Client : 唤起对应版本
+Client -> Box : 9742 POST /send
+Box -> Callback : 9741 POST /mcp/editor
+Callback -> DB : 经 TeamMcp 写入批注
+Callback -> Team : 通知批注变化
 Team --> UI : SSE 批注更新
 @enduml

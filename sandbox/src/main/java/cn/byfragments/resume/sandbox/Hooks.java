@@ -5,14 +5,30 @@ import static cn.byfragments.resume.sandbox.Cccc.JSON;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import java.io.*;
-import java.net.*;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
+@Component
 final class Hooks {
-    private static final Set<Long> sessions=ConcurrentHashMap.newKeySet();
+    private final RestClient client;
+
+    Hooks(TeamSettings settings) {
+        var factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(1000);
+        factory.setReadTimeout(3000);
+        client = RestClient.builder().baseUrl(settings.gateway()).requestFactory(factory)
+                .defaultHeaders(h -> h.setBearerAuth(settings.token().toString())).build();
+    }
+
+    private final Set<Long> sessions=ConcurrentHashMap.newKeySet();
     private static final Set<String> files=Set.of("Read","Write","Edit","Glob","Grep");
 
     static String settings(String role) throws IOException {
@@ -44,7 +60,7 @@ final class Hooks {
               || role.equals("designer") && path.equals(Path.of("/work/draft/resume.css")));
     }
 
-    static boolean handle(String role,long pid,ObjectNode event) {
+    boolean handle(String role,long pid,ObjectNode event) {
         String kind=event.path("hook_event_name").asText();
         String tool=event.path("tool_name").asText();
         String session=event.path("session_id").asText();
@@ -73,23 +89,16 @@ final class Hooks {
         } catch(IOException e) { System.err.println(e); }
     }
 
-    static void changed() { post("/changed",null); }
-    static void report(String role,ObjectNode event) { post("/runtime/"+role,event); }
+    void changed() { post("/changed",null); }
+    void report(String role,ObjectNode event) { post("/runtime/"+role,event); }
 
-    private static void post(String path,ObjectNode payload) {
+    private void post(String path, ObjectNode payload) {
         try {
-            var conn=(HttpURLConnection) URI.create(Sandbox.GATEWAY + path).toURL().openConnection();
-            conn.setConnectTimeout(1000);
-            conn.setReadTimeout(3000);
-            conn.setRequestMethod("POST");
-            conn.setRequestProperty("Content-Type","application/json");
-            conn.setRequestProperty("Authorization", "Bearer " + Sandbox.TOKEN);
-            conn.setDoOutput(true);
-            try (var out=conn.getOutputStream()) {
-                if (payload!=null) JSON.writeValue(out,payload);
-            }
-            if (conn.getResponseCode()!=204) System.err.println(path+" returned "+conn.getResponseCode());
-            conn.disconnect();
-        } catch(IOException e) { System.err.println(path+" "+e); }
+            var request = client.post().uri(path);
+            if (payload != null) request.contentType(MediaType.APPLICATION_JSON).body(payload.toString());
+            request.retrieve().toBodilessEntity();
+        } catch (RestClientException e) {
+            System.getLogger(Hooks.class.getName()).log(System.Logger.Level.ERROR, "上报失败 " + path, e);
+        }
     }
 }

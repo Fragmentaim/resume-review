@@ -32,7 +32,7 @@ ready() {
   return 1
 }
 control() {
-  docker exec "$name" curl -qfsS --noproxy '*' -H "Authorization: Bearer $TEAM_TOKEN" "http://127.0.0.1:9742/$1" "${@:2}"
+  docker exec "$name" curl -qfsS -H "Content-Type: application/json" --noproxy '*' -H "Authorization: Bearer $TEAM_TOKEN" "http://127.0.0.1:9742/$1" "${@:2}"
 }
 ready
 docker exec "$name" test ! -w /work/original/resume.pdf

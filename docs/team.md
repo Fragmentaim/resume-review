@@ -2,6 +2,14 @@
 
 每个版本独立保存 CCCC 群组和成员会话。登录用户只能向自己拥有的版本发送消息。
 
+## 两个 Spring Boot 进程
+
+主服务在同一个 Tomcat 中使用两个端口。8080 处理登录与用户业务。9741 只接收沙箱的 POST 回调，用版本会话凭据鉴权，不复用用户登录态。SandboxClient 先通过 launch.sock 请求宿主机启动容器，再调用沙箱的 9742 端口。
+
+沙箱有独立的 [pom.xml](../sandbox/pom.xml)。从仓库根目录运行 `mvn -f sandbox/pom.xml clean package` 可单独执行测试并生成 `sandbox/target/sandbox.jar`。镜像以 Java 17 运行该文件。CCCC 仍通过自己的 Unix 套接字交换 JSON。Hook 通过容器内回环地址调用沙箱，不新建 JVM。
+
+[沙箱配置](../sandbox/src/main/resources/application.properties) 集中维护模型、推理强度、输出上限、压缩窗口和空闲时间。启动器为每次会话传入 TEAM_TOKEN。Spring 在启动时绑定配置，修改后需要重新启动沙箱。History 检测到 15 分钟无相关文件变化时请求团队停止，返回后关闭 Spring 上下文并释放 CCCC。
+
 ## 本地构建
 
 在原生 Linux amd64、Ubuntu 24.04 上，从仓库根目录执行。需要 Rust 1.91 以上、CMake、OpenSSL 开发包、JDK 17、Maven 3.9、Docker 和现有简评依赖。GitHub Actions 的 CCCC sandbox 工作流执行同样的构建和离线测试。

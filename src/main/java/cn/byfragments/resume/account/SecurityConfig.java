@@ -36,6 +36,7 @@ class SecurityConfig {
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR, DispatcherType.ASYNC).permitAll()
+                        .requestMatchers("/changed", "/model/**", "/runtime/**", "/mcp/**", "/v1/logs").denyAll()
                         .requestMatchers("/api/auth/code", "/api/auth/login", "/api/auth/csrf").permitAll()
                         .requestMatchers("/api/admin/**").hasAuthority("admin")
                         .requestMatchers("/api/**").authenticated()

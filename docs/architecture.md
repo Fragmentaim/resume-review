@@ -12,7 +12,7 @@
 | document | DocumentController、VersionFileController → DocumentWorkflow、DocumentService → DocumentMapper、VersionMapper | 上传、版本管理、文件访问、识别投递和删除清理 |
 | render | Renderer → Asset → Page | 将上传文件或草稿转换成 PDF、页图等产物 |
 | parsing | PageQueue → OcrProvider、OcrMapper | 按页识别，更新数据库后通知 OcrController |
-| team | TeamController → TeamService → TeamSession | 按版本管理会话，通过 TeamGateway 与独立沙箱通信 |
+| team | TeamController → TeamService → TeamSession | 按版本管理会话，SandboxClient 发送指令，TeamCallbackController 接收沙箱回调 |
 | revision | Drafts → Renderer、DocumentService | 生成预览、处理候选稿、保存正式版本 |
 | observability | ModelProxy → ModelProvider | 转发模型响应，记录调用指标，按配置归档和查询 |
 | common、config | RuntimeConfig、WebConfig、GlobalExceptionHandler、SseFeed | 环境配置、请求拦截、错误响应、连接管理 |
@@ -24,7 +24,7 @@
 1. 浏览器请求进入 Tomcat。Spring Security 通过 HttpSessionSecurityContextRepository 恢复登录身份和权限，文档查询使用登录用户 ID 限定归属。
 2. 上传先渲染文件，释放渲染许可后再调用 DocumentService.create 或 append。Spring 在方法返回调用方前提交事务。写库失败时清理新文件。提交后 PageQueue 先发出各页消息，再逐页检查确认。每页确认从发送后计时，超时 5 秒。队列与数据库不共享事务。渲染并发由 `document.render-concurrency` 设置，单实例默认 3。
 3. Spring AMQP 监听器消费页任务，通过飞桨接口取得识别块。PageQueue.Changed 是进程内的刷新通知，OcrController 按版本过滤通知，通过 Reactor Flux 推送最新页状态列表。重连时重新查询，所有页面结束后关闭流。
-4. 打开团队面板只读取快照。首次发消息才经 Unix 套接字唤起独立的 [Sandbox](../src/main/java/cn/byfragments/resume/sandbox/Sandbox.java) 进程。主服务和沙箱通过 Docker 内网 HTTP 双向通信，宿主机启动器保留 launch.sock。CCCC 协调[四个角色](../sandbox/roles/)，[TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) 用 @McpTool 声明七个工具。TeamProtocol 通过 MCP Java SDK 按角色注册无状态处理器，工具发现和执行使用相同的权限列表。每次回调由 Bearer 凭据绑定版本，角色来自请求路径。History 合并团队消息与执行记录，TeamSession 在首次连接和重连时发送完整快照。之后按团队记录、批注、岗位匹配、OCR 定位、草稿分别刷新，前端按顶层字段替换。慢连接只保留最新待处理通知，序号跳跃时重新读取完整快照。
+4. 打开团队面板只读取快照。首次发消息才经 Unix 套接字唤起独立的 [SandboxApplication](../sandbox/src/main/java/cn/byfragments/resume/sandbox/SandboxApplication.java) 进程。主服务的 Tomcat 在 8080 接收用户请求，在 9741 接收凭据认证的团队回调。沙箱独立启动 Tomcat，在 9742 接收指令。CCCC 协调[四个角色](../sandbox/roles/)，[TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) 用 @McpTool 声明七个工具。TeamProtocol 通过 MCP Java SDK 按角色注册无状态处理器，工具发现和执行使用相同的权限列表。每次回调由 Bearer 凭据绑定版本，角色来自请求路径。History 合并团队消息与执行记录，TeamSession 在首次连接和重连时发送完整快照。之后按团队记录、批注、岗位匹配、OCR 定位、草稿分别刷新，前端按顶层字段替换。慢连接只保留最新待处理通知，序号跳跃时重新读取完整快照。
 5. 用户采纳候选稿后可以另存为新版本。保存会追加子版本。若用户已切到其他版本，后台完成的 AI 稿不会切走当前版本。
 
 ## 七张业务表

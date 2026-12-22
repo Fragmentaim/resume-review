@@ -26,7 +26,7 @@ public final class TeamService {
     private final DocumentService store;
     private final TeamMapper mapper;
     private final Renderer renderer;
-    private final TeamGateway gateway;
+    private final SandboxClient sandbox;
     private final PageQueue queue;
     @Value("${TEAM_BRIDGE_DIR:/bridge}") private Path root;
     private final Map<String, TeamSession> sessions = new ConcurrentHashMap<>();
@@ -36,7 +36,7 @@ public final class TeamService {
         return sessions.computeIfAbsent(id.toString(), key -> {
             var dir = root.resolve(key);
             return new TeamSession(dir, new TeamData(mapper, key), new Drafts(version, renderer, store, dir),
-                    renderer.path(version.storageKey()), gateway);
+                    renderer.path(version.storageKey()), sandbox);
         });
     }
 
@@ -67,7 +67,7 @@ public final class TeamService {
 
     private void purge(Path dir, Drafts drafts) throws IOException {
         try {
-            if (Files.exists(dir)) gateway.launch(dir, "purge " + dir.getFileName());
+            if (Files.exists(dir)) sandbox.launch(dir, "purge " + dir.getFileName());
         } finally {
             drafts.release();
         }

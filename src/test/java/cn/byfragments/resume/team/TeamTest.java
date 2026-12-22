@@ -20,6 +20,12 @@ import cn.byfragments.resume.account.User;
 import cn.byfragments.resume.common.ApiError;
 import cn.byfragments.resume.document.entity.Version;
 import cn.byfragments.resume.parsing.PageQueue;
+import cn.byfragments.resume.observability.ModelProxy;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.doAnswer;
 import cn.byfragments.resume.render.Asset;
 import cn.byfragments.resume.render.Page;
 import cn.byfragments.resume.render.Renderer;
@@ -30,6 +36,8 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -41,10 +49,14 @@ import java.nio.file.*;
 import java.time.Duration;
 import java.util.*;
 
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @MockitoBean(types = PageQueue.class)
 class TeamTest extends SpringIT {
+    @MockitoSpyBean ModelProxy proxy;
     @Autowired TeamMapper mapper;
-    @Autowired TeamGateway gateway;
+    @Autowired SandboxClient sandbox;
+    @Autowired SandboxHttpConfig internal;
+    @LocalServerPort int publicPort;
     @TempDir Path tmp;
     @AutoClose Renderer draftRenderer;
     private final UUID owner = UUID.randomUUID();
@@ -74,7 +86,7 @@ WHERE version_id=?::uuid
 
     private TeamSession session(Version version, Renderer engine) {
         return new TeamSession(tmp, new TeamData(mapper, version.id().toString()),
-                new Drafts(version, engine, store, tmp), engine.path(version.storageKey()), gateway);
+                new Drafts(version, engine, store, tmp), engine.path(version.storageKey()), sandbox);
     }
 
     private String call(TeamSession team, String role, String name, String args) throws Exception {
@@ -84,7 +96,7 @@ WHERE version_id=?::uuid
     }
 
     private HttpResponse<String> sendRpc(String token, String role, String body) throws Exception {
-        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + gateway.port() + "/mcp/" + role))
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + internal.port() + "/mcp/" + role))
                 .header("Content-Type", "application/json")
                 .header("Authorization", "Bearer " + token)
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
@@ -252,6 +264,63 @@ WHERE version_id=?::uuid
     }
 
     @Test
+    void callbackPortDoesNotServeUserRoutesAndPublicPortRejectsCallbacks() throws Exception {
+        var team = session(version(), renderer);
+        try (var registration = sandbox.register(team)) {
+            var client = HttpClient.newHttpClient();
+            var callback = HttpRequest.newBuilder()
+                    .header("Authorization", "Bearer " + team.token)
+                    .POST(HttpRequest.BodyPublishers.noBody());
+            var internalUri = "http://127.0.0.1:" + internal.port();
+            var externalUri = "http://127.0.0.1:" + publicPort;
+            var handler = HttpResponse.BodyHandlers.discarding();
+            var valid = client.send(callback.uri(URI.create(internalUri + "/changed")).build(), handler);
+            assertEquals(204, valid.statusCode());
+            assertTrue(valid.headers().allValues("Set-Cookie").isEmpty());
+            assertEquals(403, client.send(callback.uri(URI.create(externalUri + "/changed")).build(), handler).statusCode());
+            assertEquals(401, client.send(callback.uri(URI.create(internalUri + "/api/auth/csrf")).GET().build(), handler).statusCode());
+            assertEquals(404, sendRpc(team.token, "unknown", "{}").statusCode());
+            assertEquals(202, sendRpc(team.token, "editor", "{\"method\":\"notifications/initialized\"}").statusCode());
+            assertEquals(400, sendRpc(team.token, "editor", "x".repeat((2 << 20) + 1)).statusCode());
+        }
+    }
+
+    @Test
+    void modelCallbacksKeepTheRoleAndStreamBody() throws Exception {
+        var team = session(version(), renderer);
+        try (var registration = sandbox.register(team)) {
+            String stream = "data: 答复\n\ndata: [DONE]\n\n";
+            doAnswer(call -> {
+                HttpServletResponse res = call.getArgument(2);
+                res.setContentType("text/event-stream");
+                res.getOutputStream().write(stream.getBytes(UTF_8));
+                res.flushBuffer();
+                return null;
+            }).when(proxy).forward(eq("/v1/messages"), eq("{}".getBytes(UTF_8)), any());
+            var client = HttpClient.newHttpClient();
+            String base = "http://127.0.0.1:" + internal.port();
+            var callback = HttpRequest.newBuilder()
+                    .header("Authorization", "Bearer " + team.token)
+                    .header("Content-Type", "application/json");
+            var model = callback.uri(URI.create(base + "/model/editor/v1/messages"))
+                    .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
+            var response = client.send(model, HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, response.statusCode());
+            assertEquals(stream, response.body());
+            String batch = "{\"resourceLogs\":[]}";
+            var logs = callback.uri(URI.create(base + "/v1/logs"))
+                    .POST(HttpRequest.BodyPublishers.ofString(batch)).build();
+            var accepted = client.send(logs, HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, accepted.statusCode());
+            assertEquals("{}", accepted.body());
+            verify(proxy).logs(JSON.readTree(batch));
+            var runtime = callback.uri(URI.create(base + "/runtime/editor"))
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"hook_event_name\":\"PreToolUse\",\"pid\":12}")).build();
+            assertEquals(204, client.send(runtime, HttpResponse.BodyHandlers.discarding()).statusCode());
+        }
+    }
+
+    @Test
     void sharedRoleHandlerReadsOnlyTheConnectedVersion() throws Exception {
         var v = version();
         var first = session(v, renderer);
@@ -260,7 +329,7 @@ WHERE version_id=?::uuid
         var second = teams.owned(new User(owner, "test@example.test", "user", true, null), another.currentVersionId());
         first.data.annotate("editor", List.of("P1-B01"), "仅第一份可见");
         Files.createDirectories(second.dir);
-        try (var a = gateway.listen(first); var b = gateway.listen(second)) {
+        try (var a = sandbox.register(first); var b = sandbox.register(second)) {
             assertEquals(401, sendRpc("wrong", "advisor", "{}").statusCode());
             assertTrue(call(first, "advisor", "list_annotations", "{}").contains("仅第一份可见"));
             assertTrue(call(second, "advisor", "list_annotations", "{}").contains("[]"));
@@ -271,7 +340,7 @@ WHERE version_id=?::uuid
     @Test
     void sdkNegotiatesProtocolAndListsOnlyAllowedTools() throws Exception {
         var session = session(version(), renderer);
-        try (var listener = gateway.listen(session)) {
+        try (var listener = sandbox.register(session)) {
             var init = rpc(session, "advisor", "initialize", """
                     {"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}
                     """);
@@ -314,7 +383,7 @@ WHERE version_id=?::uuid
         session.drafts.prepare();
         assertFalse(Files.exists(tmp.resolve("original/private")));
         assertTrue(Files.exists(tmp.resolve("original/page-1.png")));
-        try (var listener = gateway.listen(session)) {
+        try (var listener = sandbox.register(session)) {
             String mark =
                     """
                     {"block_ids":["P1-B01"],"problem":"请补充项目背景"}
@@ -401,7 +470,7 @@ WHERE version_id=?::uuid
             drafts.prepare();
             var html = tmp.resolve("draft/resume.html");
             var state = JSON.createObjectNode();
-            try (var listener = gateway.listen(session)) {
+            try (var listener = sandbox.register(session)) {
                 Files.writeString(html, "<p>第一稿</p>");
                 assertTrue(call(session, "designer", "render_draft", "{}").contains("image/png"));
                 assertTrue(call(session, "designer", "submit_draft", "{}").contains("-32602"));

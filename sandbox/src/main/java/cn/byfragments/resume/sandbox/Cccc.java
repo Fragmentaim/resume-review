@@ -3,6 +3,8 @@ package cn.byfragments.resume.sandbox;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import org.springframework.stereotype.Component;
+
 import java.io.*;
 import java.net.UnixDomainSocketAddress;
 import java.nio.channels.*;
@@ -10,6 +12,7 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
 
+@Component
 final class Cccc implements AutoCloseable {
     static final ObjectMapper JSON = new ObjectMapper();
     static final List<String> ROLES = List.of("advisor", "editor", "designer", "reviewer");
@@ -19,7 +22,7 @@ final class Cccc implements AutoCloseable {
     final Path home = Path.of(System.getenv("CCCC_HOME"));
     final String group;
 
-    Cccc() throws Exception {
+    Cccc(TeamSettings settings) throws Exception {
         daemon("start");
         var addr = JSON.readTree(home.resolve("daemon/ccccd.addr.json").toFile());
         address = UnixDomainSocketAddress.of(addr.get("path").asText());
@@ -33,7 +36,7 @@ final class Cccc implements AutoCloseable {
             String role=ROLES.get(i);
             if (i<actors.size() && !role.equals(actors.get(i).path("id").asText()))
                 throw new IOException("成员配置不一致");
-            register(i<actors.size() ? "actor_update":"actor_add",role,TITLES.get(i));
+            register(i<actors.size() ? "actor_update":"actor_add",role,TITLES.get(i), settings);
         }
     }
 
@@ -62,7 +65,7 @@ final class Cccc implements AutoCloseable {
         }
     }
 
-    private void register(String op,String role,String title) throws IOException {
+    private void register(String op,String role,String title, TeamSettings settings) throws IOException {
         String dir="/roles/"+role;
         var state=Files.createDirectories(Path.of("/state",role));
         var config=state.resolve(".claude.json");
@@ -74,16 +77,16 @@ final class Cccc implements AutoCloseable {
             "--append-system-prompt-file",dir+"/CLAUDE.md","--tools",tools,"--settings",Hooks.settings(role));
         Map<String,String> env = new LinkedHashMap<>();
         for (String key:List.of("ANTHROPIC_MODEL","ANTHROPIC_DEFAULT_OPUS_MODEL","ANTHROPIC_DEFAULT_SONNET_MODEL"))
-            env.put(key,"deepseek-flash[1m]");
-        env.put("ANTHROPIC_DEFAULT_HAIKU_MODEL","deepseek-flash");
-        env.put("CLAUDE_CODE_SUBAGENT_MODEL","deepseek-flash");
-        env.put("CLAUDE_CODE_EFFORT_LEVEL","high");
-        env.put("CLAUDE_CODE_MAX_OUTPUT_TOKENS","64000");
-        env.put("CLAUDE_CODE_AUTO_COMPACT_WINDOW","786432");
+            env.put(key,settings.model());
+        env.put("ANTHROPIC_DEFAULT_HAIKU_MODEL",settings.smallModel());
+        env.put("CLAUDE_CODE_SUBAGENT_MODEL",settings.smallModel());
+        env.put("CLAUDE_CODE_EFFORT_LEVEL",settings.effort());
+        env.put("CLAUDE_CODE_MAX_OUTPUT_TOKENS",String.valueOf(settings.maxOutputTokens()));
+        env.put("CLAUDE_CODE_AUTO_COMPACT_WINDOW",String.valueOf(settings.compactWindow()));
         env.put("CLAUDE_CONFIG_DIR",state.toString());
-        env.put("TEAM_TOKEN", Sandbox.TOKEN);
-        env.put("ANTHROPIC_AUTH_TOKEN", Sandbox.TOKEN);
-        env.put("ANTHROPIC_BASE_URL",Sandbox.GATEWAY + "/model/" + role);
+        env.put("TEAM_TOKEN", settings.token().toString());
+        env.put("ANTHROPIC_AUTH_TOKEN", settings.token().toString());
+        env.put("ANTHROPIC_BASE_URL",settings.gateway() + "/model/" + role);
         env.put("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC","1");
         env.put("DISABLE_AUTOUPDATER","1");
         env.put("ENABLE_TOOL_SEARCH","false");
@@ -91,8 +94,8 @@ final class Cccc implements AutoCloseable {
         if (version != null) {
             env.put("CLAUDE_CODE_ENABLE_TELEMETRY","1");
             env.put("OTEL_RESOURCE_ATTRIBUTES","version.id="+version+",agent="+role);
-            env.put("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",Sandbox.GATEWAY+"/v1/logs");
-            env.put("OTEL_EXPORTER_OTLP_LOGS_HEADERS","Authorization=Bearer "+Sandbox.TOKEN);
+            env.put("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",settings.gateway()+"/v1/logs");
+            env.put("OTEL_EXPORTER_OTLP_LOGS_HEADERS","Authorization=Bearer "+settings.token());
         }
         request(op,Map.of("group_id",group,"actor_id",role,"title",title,"by","user",
             "runtime","claude","command",command,"env",env));

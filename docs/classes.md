@@ -1,6 +1,6 @@
 # Java 类型与字段索引
 
-主源码共 64 个顶层类型、25 个嵌套类型。按声明形式统计为 32 个 class、45 个 record、11 个 interface、1 个 enum。不计测试、匿名类、继承字段和框架生成的代理。
+两个工程共 68 个顶层类型、26 个嵌套类型。按声明形式统计为 33 个 class、49 个 record、11 个 interface、1 个 enum。不计测试、匿名类、继承字段和框架生成的代理。
 
 [调用链](architecture.md) ｜ [类图](uml/classes.puml) ｜ [时序图](uml/review-sequence.puml)
 
@@ -95,13 +95,16 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | [TeamController.Ignore](../src/main/java/cn/byfragments/resume/team/TeamController.java) | 更改批注状态。 | `id:UUID`<br>`ignored:Boolean` | — |
 | [TeamController.Revision](../src/main/java/cn/byfragments/resume/team/TeamController.java) | 采纳、拒绝或保存的修订号。 | `revision:String` | — |
 | [TeamData](../src/main/java/cn/byfragments/resume/team/TeamData.java) | 绑定一个版本，使用 mapper 读写批注、识别块与岗位匹配。 | `mapper:TeamMapper`<br>`version:String` | — |
+| [TeamData.Annotation](../src/main/java/cn/byfragments/resume/team/TeamData.java) | 一条批注及其引用的 OCR 段落。 | `block_ids:List<String>`<br>`problem:String` | — |
 | [TeamData.Requirement](../src/main/java/cn/byfragments/resume/team/TeamData.java) | 单项岗位要求、判断依据与匹配结果。 | `requirement:String`<br>`reason:String`<br>`matched:boolean` | — |
-| [TeamGateway](../src/main/java/cn/byfragments/resume/team/TeamGateway.java) | 主服务的内部 HTTP 网关，通过 launch.sock 唤起沙箱。 | `client:RestClient`<br>`sessions:ConcurrentMap<String, TeamSession>`<br>`server:Server`<br>`protocol:TeamProtocol`<br>`telemetry:Telemetry`<br>`deadlines:ScheduledExecutorService` | — |
+| [SandboxClient](../src/main/java/cn/byfragments/resume/team/SandboxClient.java) | 唤起沙箱、注册回调凭据和发送指令。 | `client:RestClient`<br>`sessions:ConcurrentMap<String, TeamSession>`<br>`deadlines:ScheduledExecutorService` | — |
+| [SandboxHttpConfig](../src/main/java/cn/byfragments/resume/team/SandboxHttpConfig.java) | 配置内部端口和独立的 Spring Security 认证规则。 | `connector:Connector` | — |
+| [TeamCallbackController](../src/main/java/cn/byfragments/resume/team/TeamCallbackController.java) | 处理状态更新、运行事件、MCP 和模型调用。 | `protocol:TeamProtocol`<br>`telemetry:Telemetry` | — |
 | [TeamMapper](../src/main/java/cn/byfragments/resume/team/TeamMapper.java) | 执行团队业务数据的 SQL。 | — | — |
 | [TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) | 七个注解工具从请求上下文取当前会话，变更后通知前端。 | — | — |
 | [TeamProtocol](../src/main/java/cn/byfragments/resume/team/TeamProtocol.java) | 按角色注册无状态 MCP 处理器，检查工具参数并记录调用。 | `handlers:Map<String, McpStatelessServerHandler>`<br>`validator:DefaultJsonSchemaValidator`<br>`telemetry:Telemetry` | `ROLES:Set<String>` |
-| [TeamService](../src/main/java/cn/byfragments/resume/team/TeamService.java) | 校验版本归属，管理会话，保存版本后投递 OCR。 | `store:DocumentService`<br>`mapper:TeamMapper`<br>`renderer:Renderer`<br>`gateway:TeamGateway`<br>`queue:PageQueue`<br>`root:Path`<br>`sessions:Map<String, TeamSession>` | — |
-| [TeamSession](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 单个版本的工作目录、数据、草稿、原稿路径、网关注册与 SSE 订阅。 | `token:String`<br>`dir:Path`<br>`data:TeamData`<br>`drafts:Drafts`<br>`original:Path`<br>`gateway:TeamGateway`<br>`closed:boolean`<br>`listener:AutoCloseable`<br>`changes:Sinks.Many<Change>`<br>`sequence:long` | — |
+| [TeamService](../src/main/java/cn/byfragments/resume/team/TeamService.java) | 校验版本归属，管理会话，保存版本后投递 OCR。 | `store:DocumentService`<br>`mapper:TeamMapper`<br>`renderer:Renderer`<br>`sandbox:SandboxClient`<br>`queue:PageQueue`<br>`root:Path`<br>`sessions:Map<String, TeamSession>` | — |
+| [TeamSession](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 单个版本的工作目录、数据、草稿、原稿路径、网关注册与 SSE 订阅。 | `token:String`<br>`dir:Path`<br>`data:TeamData`<br>`drafts:Drafts`<br>`original:Path`<br>`sandbox:SandboxClient`<br>`closed:boolean`<br>`registration:AutoCloseable`<br>`changes:Sinks.Many<Change>`<br>`sequence:long` | — |
 | [TeamSession.Message](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 用户消息、引用或选项答复。 | `role:String`<br>`text:String`<br>`reply:String`<br>`option:String` | — |
 | [TeamSession.Part](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 需要刷新的数据类别。 | — | `HISTORY`、`ANNOTATIONS`、`JOBS`、`LOCATIONS`、`DRAFT` |
 | [TeamSession.Change](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 记录会话内的变更顺序和类别。 | `number:long`<br>`part:Part` | — |
@@ -118,13 +121,15 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 
 | 类型 | 职责 | 实例字段 | 静态字段 |
 |---|---|---|---|
-| [Cccc](../src/main/java/cn/byfragments/resume/sandbox/Cccc.java) | 管理沙箱内 CCCC 的工作目录、群组、通信地址和超时调度。 | `deadlines:ScheduledExecutorService`<br>`address:UnixDomainSocketAddress`<br>`home:Path`<br>`group:String` | `JSON:ObjectMapper`<br>`ROLES:List<String>`<br>`TITLES:List<String>` |
-| [History](../src/main/java/cn/byfragments/resume/sandbox/History.java) | 汇总 CCCC 消息和成员执行记录，生成会话历史。 | `c:Cccc`<br>`transcript:Transcript` | `LOG:System.Logger`<br>`IDLE:long` |
-| [Hooks](../src/main/java/cn/byfragments/resume/sandbox/Hooks.java) | 检查角色工具权限、跟踪会话并上报运行事件。 | — | `sessions:Set<Long>`<br>`files:Set<String>` |
-| [JsonLines](../src/main/java/cn/byfragments/resume/sandbox/JsonLines.java) | 按文件保存读取偏移量，增量读取角色记录。 | `file:Path`<br>`offset:long` | — |
-| [JsonLines.Row](../src/main/java/cn/byfragments/resume/sandbox/JsonLines.java) | 接收一条已读取的记录。 | — | — |
-| [Sandbox](../src/main/java/cn/byfragments/resume/sandbox/Sandbox.java) | 独立 Java 进程的入口，连接团队控制与执行记录。 | `cccc:Cccc`<br>`transcript:Transcript` | — |
-| [Transcript](../src/main/java/cn/byfragments/resume/sandbox/Transcript.java) | 管理各文件读取器和已整理的对话片段。 | `readers:Map<Path, JsonLines>`<br>`parts:List<ObjectNode>` | `PUBLIC_INPUT:Set<String>` |
+| [Cccc](../sandbox/src/main/java/cn/byfragments/resume/sandbox/Cccc.java) | 管理沙箱内 CCCC 的工作目录、群组、通信地址和超时调度。 | `deadlines:ScheduledExecutorService`<br>`address:UnixDomainSocketAddress`<br>`home:Path`<br>`group:String` | `JSON:ObjectMapper`<br>`ROLES:List<String>`<br>`TITLES:List<String>` |
+| [History](../sandbox/src/main/java/cn/byfragments/resume/sandbox/History.java) | 汇总 CCCC 消息和成员执行记录，生成会话历史。 | `c:Cccc`<br>`transcript:Transcript`<br>`hooks:Hooks`<br>`settings:TeamSettings` | `LOG:System.Logger` |
+| [Hooks](../sandbox/src/main/java/cn/byfragments/resume/sandbox/Hooks.java) | 检查角色工具权限、跟踪会话并上报运行事件。 | `client:RestClient`<br>`sessions:Set<Long>` | `files:Set<String>` |
+| [JsonLines](../sandbox/src/main/java/cn/byfragments/resume/sandbox/JsonLines.java) | 按文件保存读取偏移量，增量读取角色记录。 | `file:Path`<br>`offset:long` | — |
+| [JsonLines.Row](../sandbox/src/main/java/cn/byfragments/resume/sandbox/JsonLines.java) | 接收一条已读取的记录。 | — | — |
+| [SandboxApplication](../sandbox/src/main/java/cn/byfragments/resume/sandbox/SandboxApplication.java) | 启动沙箱，监听结束后关闭 Spring 容器。 | — | — |
+| [SandboxController](../sandbox/src/main/java/cn/byfragments/resume/sandbox/SandboxController.java) | 接收控制指令和本机 Hook。 | `cccc:Cccc`<br>`transcript:Transcript`<br>`hooks:Hooks`<br>`settings:TeamSettings` | `HOOK:String` |
+| [TeamSettings](../sandbox/src/main/java/cn/byfragments/resume/sandbox/TeamSettings.java) | 绑定沙箱运行配置。 | `token:UUID`<br>`gateway:String`<br>`idleTimeout:Duration`<br>`model:String`<br>`smallModel:String`<br>`effort:String`<br>`maxOutputTokens:int`<br>`compactWindow:int` | — |
+| [Transcript](../sandbox/src/main/java/cn/byfragments/resume/sandbox/Transcript.java) | 管理各文件读取器和已整理的对话片段。 | `readers:Map<Path, JsonLines>`<br>`parts:List<ObjectNode>` | `PUBLIC_INPUT:Set<String>` |
 
 ## account
 

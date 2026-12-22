@@ -11,4 +11,4 @@ if [ "$1" = hook ]; then
     esac
     exit 0
 fi
-exec java -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -Dfile.encoding=UTF-8 -cp '/opt/team/classes:/opt/team/dependency/*' cn.byfragments.resume.sandbox.Sandbox "$@"
+exec java -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -Dfile.encoding=UTF-8 -jar /opt/team/sandbox.jar "$@"

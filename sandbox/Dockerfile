@@ -3,8 +3,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jre-
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /state /bridge /work/draft /work/tmp /work/original && chown 10001:10001 /state /bridge && chmod 700 /state
 COPY --chmod=755 claude cccc sandbox /usr/local/bin/
-COPY dependency /opt/team/dependency
-COPY classes /opt/team/classes
+COPY sandbox.jar /opt/team/sandbox.jar
 COPY roles /roles
 ENV LANG=C.UTF-8 HOME=/state CCCC_HOME=/state/cccc
 ENV CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1 \

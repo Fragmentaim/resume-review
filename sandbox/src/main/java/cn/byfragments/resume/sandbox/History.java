@@ -7,14 +7,16 @@ import static java.nio.file.StandardWatchEventKinds.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import org.springframework.stereotype.Component;
+
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 
-record History(Cccc c, Transcript transcript) {
+@Component
+record History(Cccc c, Transcript transcript, Hooks hooks, TeamSettings settings) {
     private static final System.Logger LOG = System.getLogger(History.class.getName());
-    private static final long IDLE = TimeUnit.MINUTES.toNanos(15);
 
     private void save() throws IOException {
         var working = new ArrayList<String>();
@@ -43,7 +45,7 @@ record History(Cccc c, Transcript transcript) {
         Files.move(temp, Path.of("/bridge/history.json"), ATOMIC_MOVE, REPLACE_EXISTING);
     }
 
-    private static void reportStop(JsonNode row) {
+    private void reportStop(JsonNode row) {
         if (!row.path("kind").asText().equals("actor.stop")) return;
         var data = row.path("data");
         var event =
@@ -52,7 +54,7 @@ record History(Cccc c, Transcript transcript) {
                         .put("reason", data.path("reason").asText());
         if (data.hasNonNull("exit_code")) event.set("exit_code", data.get("exit_code"));
         Hooks.oom(event);
-        Hooks.report(data.path("actor_id").asText(), event);
+        hooks.report(data.path("actor_id").asText(), event);
     }
 
     void run() throws Exception {
@@ -70,8 +72,8 @@ record History(Cccc c, Transcript transcript) {
                 }
             }
             save();
-            Hooks.changed();
-            long deadline = System.nanoTime() + IDLE;
+            hooks.changed();
+            long deadline = System.nanoTime() + settings.idleTimeout().toNanos();
             while (true) {
                 var key = watch.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
                 if (key == null) {
@@ -88,10 +90,10 @@ record History(Cccc c, Transcript transcript) {
                 }
                 if (!key.reset()) throw new IOException("无法监听团队目录 " + key.watchable());
                 if (changes.isEmpty()) continue;
-                deadline = System.nanoTime() + IDLE;
+                deadline = System.nanoTime() + settings.idleTimeout().toNanos();
                 for (var file : changes) {
                     try {
-                        if (file.equals(ledger)) stops.read(History::reportStop);
+                        if (file.equals(ledger)) stops.read(this::reportStop);
                         else transcript.update(file);
                     } catch (IOException e) {
                         LOG.log(System.Logger.Level.ERROR, "读取团队事件失败 " + file, e);
@@ -99,7 +101,7 @@ record History(Cccc c, Transcript transcript) {
                 }
                 try {
                     save();
-                    Hooks.changed();
+                    hooks.changed();
                 } catch (IOException e) {
                     LOG.log(System.Logger.Level.ERROR, "刷新团队记录失败", e);
                 }
