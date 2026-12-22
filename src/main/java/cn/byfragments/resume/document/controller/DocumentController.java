@@ -1,13 +1,14 @@
-package cn.byfragments.resume.workspace;
+package cn.byfragments.resume.document.controller;
 
 import static org.springframework.http.HttpStatus.*;
 import static org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE;
 
 import cn.byfragments.resume.account.User;
-import cn.byfragments.resume.document.DocumentDetail;
-import cn.byfragments.resume.document.DocumentService;
-import cn.byfragments.resume.document.DocumentSummary;
-import cn.byfragments.resume.document.UploadResult;
+import cn.byfragments.resume.document.dto.DocumentDetail;
+import cn.byfragments.resume.document.dto.DocumentSummary;
+import cn.byfragments.resume.document.dto.UploadResult;
+import cn.byfragments.resume.document.service.DocumentService;
+import cn.byfragments.resume.document.service.DocumentWorkflow;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;

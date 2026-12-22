@@ -1,11 +1,11 @@
-package cn.byfragments.resume.workspace;
+package cn.byfragments.resume.document.controller;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import cn.byfragments.resume.account.User;
 import cn.byfragments.resume.common.ApiError;
-import cn.byfragments.resume.document.DocumentService;
-import cn.byfragments.resume.document.Version;
+import cn.byfragments.resume.document.entity.Version;
+import cn.byfragments.resume.document.service.DocumentService;
 import cn.byfragments.resume.render.Renderer;
 
 import jakarta.validation.constraints.Positive;

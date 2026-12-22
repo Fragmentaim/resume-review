@@ -1,9 +1,8 @@
-package cn.byfragments.resume.workspace;
+package cn.byfragments.resume.document.service;
 
 import cn.byfragments.resume.common.ApiError;
-import cn.byfragments.resume.document.DocumentService;
-import cn.byfragments.resume.document.UploadResult;
-import cn.byfragments.resume.document.Version;
+import cn.byfragments.resume.document.dto.UploadResult;
+import cn.byfragments.resume.document.entity.Version;
 import cn.byfragments.resume.observability.Telemetry;
 import cn.byfragments.resume.parsing.PageQueue;
 import cn.byfragments.resume.render.Asset;
@@ -22,7 +21,7 @@ import java.util.concurrent.Semaphore;
 
 @Service
 @Slf4j
-record DocumentWorkflow(DocumentService store, Renderer renderer, PageQueue queue,
+public record DocumentWorkflow(DocumentService store, Renderer renderer, PageQueue queue,
                         TeamService teams, Semaphore uploads, Telemetry telemetry) {
     static String title(String requested, String file) {
         String value = requested == null ? "" : requested.strip();
@@ -32,7 +31,7 @@ record DocumentWorkflow(DocumentService store, Renderer renderer, PageQueue queu
         return value;
     }
 
-    UploadResult upload(UUID owner, Version parent, MultipartFile file, String requestedTitle) throws Exception {
+    public UploadResult upload(UUID owner, Version parent, MultipartFile file, String requestedTitle) throws Exception {
         try (var upload = telemetry.start("document.upload")) {
             var asset = render(file);
             UploadResult result;
@@ -63,11 +62,11 @@ record DocumentWorkflow(DocumentService store, Renderer renderer, PageQueue queu
         }
     }
 
-    void deleteDocument(UUID owner, UUID id) {
+    public void deleteDocument(UUID owner, UUID id) {
         clean(store.deleteDocument(owner, id));
     }
 
-    void deleteVersion(UUID owner, UUID id) {
+    public void deleteVersion(UUID owner, UUID id) {
         clean(List.of(store.deleteVersion(owner, id)));
     }
 

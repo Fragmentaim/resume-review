@@ -1,8 +1,8 @@
 package cn.byfragments.resume.team;
 
 import cn.byfragments.resume.account.User;
-import cn.byfragments.resume.document.DocumentService;
-import cn.byfragments.resume.document.Version;
+import cn.byfragments.resume.document.entity.Version;
+import cn.byfragments.resume.document.service.DocumentService;
 import cn.byfragments.resume.observability.Telemetry;
 import cn.byfragments.resume.parsing.PageQueue;
 import cn.byfragments.resume.render.Renderer;

@@ -1,6 +1,8 @@
-package cn.byfragments.resume.document;
+package cn.byfragments.resume.document.mapper;
 
-import cn.byfragments.resume.document.DocumentDetail.Document;
+import cn.byfragments.resume.document.dto.DocumentSummary;
+import cn.byfragments.resume.document.entity.Document;
+import cn.byfragments.resume.document.entity.Version;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import org.apache.ibatis.annotations.*;
@@ -9,7 +11,7 @@ import java.util.List;
 import java.util.UUID;
 
 @Mapper
-interface DocumentMapper extends BaseMapper<Document> {
+public interface DocumentMapper extends BaseMapper<Document> {
     String DOCUMENT = "d.id,d.title,d.current_version_id,d.created_at,d.updated_at";
 
     @Select("SELECT " + DOCUMENT + """

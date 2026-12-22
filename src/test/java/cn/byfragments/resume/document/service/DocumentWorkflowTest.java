@@ -1,4 +1,4 @@
-package cn.byfragments.resume.workspace;
+package cn.byfragments.resume.document.service;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -9,7 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import cn.byfragments.resume.SpringIT;
 import cn.byfragments.resume.common.Api;
 import cn.byfragments.resume.common.ApiError;
-import cn.byfragments.resume.document.Version;
+import cn.byfragments.resume.document.entity.Version;
 import cn.byfragments.resume.observability.Telemetry;
 import cn.byfragments.resume.parsing.PageQueue;
 import cn.byfragments.resume.render.Asset;

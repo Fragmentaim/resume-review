@@ -14,7 +14,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import cn.byfragments.resume.SpringIT;
 import cn.byfragments.resume.account.User;
 import cn.byfragments.resume.common.ApiError;
-import cn.byfragments.resume.document.Version;
+import cn.byfragments.resume.document.entity.Version;
 import cn.byfragments.resume.observability.Telemetry;
 import cn.byfragments.resume.parsing.PageQueue;
 import cn.byfragments.resume.render.Asset;

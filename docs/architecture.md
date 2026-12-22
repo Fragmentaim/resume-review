@@ -9,14 +9,15 @@
 | 包 | 主要调用 | 职责 |
 |---|---|---|
 | account | AccountController → AccountService → UserMapper | 验证码校验与注册共用事务。发邮件在数据库操作之外执行 |
-| workspace | DocumentController → DocumentWorkflow | 协调文件、文档事务、识别投递及删除后的清理 |
-| document | DocumentService → DocumentMapper、VersionMapper | 文档归属、版本树、页记录和当前版本 |
+| document | DocumentController、VersionFileController → DocumentWorkflow、DocumentService → DocumentMapper、VersionMapper | 上传、版本管理、文件访问、识别投递和删除清理 |
 | render | Renderer → Asset → Page | 将上传文件或草稿转换成 PDF、页图等产物 |
 | parsing | PageQueue → OcrProvider、OcrMapper | 按页识别，更新数据库后通知 OcrController |
 | team | TeamController → TeamService → TeamSession | 按版本管理会话，通过 TeamGateway 与独立沙箱通信 |
 | revision | Drafts → Renderer、DocumentService | 生成预览、处理候选稿、保存正式版本 |
 | observability | ModelProxy → ModelProvider | 转发模型响应，记录调用指标，按配置归档和查询 |
 | common、config | RuntimeConfig、WebConfig、GlobalExceptionHandler、SseFeed | 环境配置、请求拦截、错误响应、连接管理 |
+
+简历模块按职责分为五个包。`controller` 接收 HTTP 请求，`service` 中的 DocumentWorkflow 协调渲染、消息投递和清理，DocumentService 管理版本规则与事务。`mapper` 负责读写 PostgreSQL，`entity` 定义 Document 和 Version 的表映射，`dto` 定义列表、详情和上传结果。普通查询从控制器直接进入 DocumentService。
 
 ## 从用户动作看调用链
 

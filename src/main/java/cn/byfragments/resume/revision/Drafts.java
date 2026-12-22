@@ -7,9 +7,9 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardCopyOption.*;
 
 import cn.byfragments.resume.common.ApiError;
-import cn.byfragments.resume.document.DocumentService;
-import cn.byfragments.resume.document.SavedVersion;
-import cn.byfragments.resume.document.Version;
+import cn.byfragments.resume.document.dto.SavedVersion;
+import cn.byfragments.resume.document.entity.Version;
+import cn.byfragments.resume.document.service.DocumentService;
 import cn.byfragments.resume.render.Asset;
 import cn.byfragments.resume.render.Renderer;
 import cn.byfragments.resume.revision.Draft.Source;

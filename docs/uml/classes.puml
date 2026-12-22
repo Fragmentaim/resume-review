@@ -2,42 +2,43 @@
 !pragma layout smetana
 hide empty members
 skinparam classAttributeIconSize 0
-package workspace {
-  class DocumentController
-  class VersionFileController
-  class DocumentWorkflow {
-    upload()
-    delete()
+package document {
+  package controller {
+    class DocumentController
+    class VersionFileController
+  }
+  package service {
+    class DocumentWorkflow
+    class DocumentService
+  }
+  package mapper {
+    interface DocumentMapper
+    interface VersionMapper
+  }
+  package entity {
+    class Document
+    class Version
+  }
+  package dto {
+    class DocumentSummary
+    class DocumentDetail
+    class SavedVersion
+    class PageInfo
+    interface UploadResult
   }
   DocumentController --> DocumentWorkflow
-}
-package document {
-  class DocumentService {
-    create()
-    append()
-    select()
-    deleteDocument()
-    deleteVersion()
-  }
-  interface DocumentMapper
-  interface VersionMapper
-  class DocumentSummary {
-    id
-    currentVersionId
-  }
-  class Version {
-    id
-    documentId
-    parentVersionId
-    storageKey
-  }
-  class PageInfo
+  DocumentController --> DocumentService
   VersionFileController --> DocumentService
   DocumentService --> DocumentMapper
   DocumentService --> VersionMapper
-  DocumentMapper ..> DocumentSummary
-  DocumentSummary "1" -- "*" Version
-  Version "1" -- "*" PageInfo
+  DocumentMapper ..> Document
+  VersionMapper ..> Version
+  DocumentDetail --> Document
+  DocumentDetail "1" -- "*" SavedVersion
+  SavedVersion --> Version
+  SavedVersion "1" -- "*" PageInfo
+  UploadResult <|.. DocumentSummary
+  UploadResult <|.. SavedVersion
 }
 package parsing {
   class PageQueue
@@ -60,6 +61,7 @@ class Drafts
 class Renderer
 DocumentWorkflow --> DocumentService
 DocumentWorkflow --> PageQueue
+VersionFileController --> Renderer
 DocumentWorkflow --> Renderer
 DocumentWorkflow --> TeamService
 TeamMcp --> Drafts

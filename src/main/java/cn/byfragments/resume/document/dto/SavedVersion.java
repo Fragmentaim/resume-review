@@ -1,4 +1,6 @@
-package cn.byfragments.resume.document;
+package cn.byfragments.resume.document.dto;
+
+import cn.byfragments.resume.document.entity.Version;
 
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 

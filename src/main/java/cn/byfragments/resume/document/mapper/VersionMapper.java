@@ -1,5 +1,7 @@
-package cn.byfragments.resume.document;
+package cn.byfragments.resume.document.mapper;
 
+import cn.byfragments.resume.document.dto.PageInfo;
+import cn.byfragments.resume.document.entity.Version;
 import cn.byfragments.resume.render.Asset;
 import cn.byfragments.resume.render.Page;
 
@@ -10,7 +12,7 @@ import java.util.List;
 import java.util.UUID;
 
 @Mapper
-interface VersionMapper extends BaseMapper<Version> {
+public interface VersionMapper extends BaseMapper<Version> {
     String VERSION = "id,document_id,storage_key,original_name,source,version_no,parent_version_id,name,created_at";
 
     @Select("""

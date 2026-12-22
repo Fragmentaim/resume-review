@@ -4,8 +4,8 @@ import static cn.byfragments.resume.common.Api.JSON;
 
 import cn.byfragments.resume.common.ApiError;
 import cn.byfragments.resume.common.SseFeed;
-import cn.byfragments.resume.document.DocumentService;
-import cn.byfragments.resume.document.Version;
+import cn.byfragments.resume.document.entity.Version;
+import cn.byfragments.resume.document.service.DocumentService;
 import cn.byfragments.resume.observability.Telemetry;
 import cn.byfragments.resume.render.Renderer;
 import cn.byfragments.resume.revision.Drafts;

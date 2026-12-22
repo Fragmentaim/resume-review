@@ -1,4 +1,4 @@
-package cn.byfragments.resume.document;
+package cn.byfragments.resume.document.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 

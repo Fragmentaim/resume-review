@@ -1,7 +1,7 @@
 package cn.byfragments.resume;
 
 import cn.byfragments.resume.account.User;
-import cn.byfragments.resume.document.DocumentService;
+import cn.byfragments.resume.document.service.DocumentService;
 import cn.byfragments.resume.parsing.PageQueue;
 import cn.byfragments.resume.render.Renderer;
 import cn.byfragments.resume.team.TeamService;

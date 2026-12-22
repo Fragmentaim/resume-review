@@ -1,4 +1,4 @@
-package cn.byfragments.resume.document;
+package cn.byfragments.resume.document.entity;
 
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.fasterxml.jackson.annotation.JsonIgnore;

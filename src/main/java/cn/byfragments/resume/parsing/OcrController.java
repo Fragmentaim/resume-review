@@ -2,7 +2,7 @@ package cn.byfragments.resume.parsing;
 
 import cn.byfragments.resume.account.User;
 import cn.byfragments.resume.common.SseFeed;
-import cn.byfragments.resume.document.DocumentService;
+import cn.byfragments.resume.document.service.DocumentService;
 
 import lombok.RequiredArgsConstructor;
 

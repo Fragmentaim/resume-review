@@ -1,8 +1,16 @@
-package cn.byfragments.resume.document;
+package cn.byfragments.resume.document.service;
 
 import static cn.byfragments.resume.common.ApiError.*;
 
 import cn.byfragments.resume.common.ApiError;
+import cn.byfragments.resume.document.dto.DocumentDetail;
+import cn.byfragments.resume.document.dto.DocumentSummary;
+import cn.byfragments.resume.document.dto.PageInfo;
+import cn.byfragments.resume.document.dto.SavedVersion;
+import cn.byfragments.resume.document.entity.Document;
+import cn.byfragments.resume.document.entity.Version;
+import cn.byfragments.resume.document.mapper.DocumentMapper;
+import cn.byfragments.resume.document.mapper.VersionMapper;
 import cn.byfragments.resume.render.Asset;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
@@ -35,7 +43,7 @@ public class DocumentService {
     }
 
     public DocumentDetail detail(UUID owner, UUID id) {
-        var doc = documents.selectOne(Wrappers.<DocumentDetail.Document>query()
+        var doc = documents.selectOne(Wrappers.<Document>query()
                 .eq("id", id).eq("owner_id", owner));
         if (doc == null) throw notFound();
         var pages = versions.pages(id).stream().collect(Collectors.groupingBy(PageInfo::versionId));

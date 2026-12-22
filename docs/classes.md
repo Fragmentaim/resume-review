@@ -1,6 +1,6 @@
 # Java 类型与字段索引
 
-主源码共 63 个顶层类型、24 个嵌套类型。按声明形式统计为 33 个 class、42 个 record、11 个 interface、1 个 enum。不计测试、匿名类、继承字段和框架生成的代理。
+主源码共 64 个顶层类型、23 个嵌套类型。按声明形式统计为 33 个 class、42 个 record、11 个 interface、1 个 enum。不计测试、匿名类、继承字段和框架生成的代理。
 
 [调用链](architecture.md) ｜ [类图](uml/classes.puml) ｜ [时序图](uml/review-sequence.puml)
 
@@ -18,31 +18,48 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 |---|---|---|---|
 | [Application](../src/main/java/cn/byfragments/resume/Application.java) | 初始化观测并启动 Spring Boot。 | — | — |
 
-## workspace
-
-| 类型 | 职责 | 实例字段 | 静态字段 |
-|---|---|---|---|
-| [DocumentController](../src/main/java/cn/byfragments/resume/workspace/DocumentController.java) | 管理简历及版本。 | `store:DocumentService`<br>`workflow:DocumentWorkflow` | — |
-| [DocumentController.DocumentTitle](../src/main/java/cn/byfragments/resume/workspace/DocumentController.java) | 重命名简历。 | `title:String` | — |
-| [DocumentController.VersionName](../src/main/java/cn/byfragments/resume/workspace/DocumentController.java) | 重命名版本。 | `name:String` | — |
-| [VersionFileController](../src/main/java/cn/byfragments/resume/workspace/VersionFileController.java) | 提供页图、PDF、HTML 和原件，校验文件访问权限。 | `store:DocumentService`<br>`renderer:Renderer` | — |
-| [DocumentWorkflow](../src/main/java/cn/byfragments/resume/workspace/DocumentWorkflow.java) | 协调上传和删除。uploads 仅限制渲染并发，删除后分别清理团队及版本文件。 | `store:DocumentService`<br>`renderer:Renderer`<br>`queue:PageQueue`<br>`teams:TeamService`<br>`uploads:Semaphore`<br>`telemetry:Telemetry` | — |
-
 ## document
 
+### controller
+
 | 类型 | 职责 | 实例字段 | 静态字段 |
 |---|---|---|---|
-| [DocumentDetail](../src/main/java/cn/byfragments/resume/document/DocumentDetail.java) | 打开简历时返回的摘要和所有版本，含各版页信息。 | `document:Document`<br>`versions:List<SavedVersion>` | — |
-| [DocumentDetail.Document](../src/main/java/cn/byfragments/resume/document/DocumentDetail.java) | 文档基本信息，不包含版本统计。 | `id:UUID`<br>`title:String`<br>`currentVersionId:UUID`<br>`createdAt:Instant`<br>`updatedAt:Instant` | — |
-| [DocumentMapper](../src/main/java/cn/byfragments/resume/document/DocumentMapper.java) | 管理简历、分配版本号和切换当前版本。 | — | `DOCUMENT:String` |
-| [VersionMapper](../src/main/java/cn/byfragments/resume/document/VersionMapper.java) | 读写版本、批量写入页信息和计算删除回退目标。 | — | `VERSION:String` |
-| [VersionMapper.Removal](../src/main/java/cn/byfragments/resume/document/VersionMapper.java) | 删除时所需的版本、父版本及回退目标。 | `id:UUID`<br>`parent:UUID`<br>`fallback:UUID` | — |
-| [DocumentService](../src/main/java/cn/byfragments/resume/document/DocumentService.java) | 以一次业务操作为事务边界，决定怎样追加、选中、删除版本。 | `documents:DocumentMapper`<br>`versions:VersionMapper` | — |
-| [DocumentSummary](../src/main/java/cn/byfragments/resume/document/DocumentSummary.java) | 列表或新建结果。id 指文档，currentVersionId 指当前版本。 | `id:UUID`<br>`title:String`<br>`currentVersionId:UUID`<br>`createdAt:Instant`<br>`updatedAt:Instant`<br>`versionCount:Integer` | — |
-| [PageInfo](../src/main/java/cn/byfragments/resume/document/PageInfo.java) | 一页的尺寸和识别进度，随版本返回，前端据此预留空间。 | `versionId:UUID`<br>`pageNo:int`<br>`width:int`<br>`height:int`<br>`ocrStatus:String` | — |
-| [SavedVersion](../src/main/java/cn/byfragments/resume/document/SavedVersion.java) | 一个版本及其各页。Jackson 在返回时把版本字段展开到顶层。 | `version:Version`<br>`pages:List<PageInfo>` | — |
-| [UploadResult](../src/main/java/cn/byfragments/resume/document/UploadResult.java) | 限定上传的两种返回类型，统一取得本次新版本 ID 用于投递 OCR。 | — | — |
-| [Version](../src/main/java/cn/byfragments/resume/document/Version.java) | 一份正式版本。parentVersionId 记录来源，storageKey 指向文件目录，不返回给浏览器。 | `id:UUID`<br>`documentId:UUID`<br>`storageKey:String`<br>`originalName:String`<br>`source:String`<br>`versionNo:int`<br>`parentVersionId:UUID`<br>`name:String`<br>`createdAt:Instant` | — |
+| [DocumentController](../src/main/java/cn/byfragments/resume/document/controller/DocumentController.java) | 管理简历及版本。 | `store:DocumentService`<br>`workflow:DocumentWorkflow` | — |
+| [DocumentController.DocumentTitle](../src/main/java/cn/byfragments/resume/document/controller/DocumentController.java) | 重命名简历。 | `title:String` | — |
+| [DocumentController.VersionName](../src/main/java/cn/byfragments/resume/document/controller/DocumentController.java) | 重命名版本。 | `name:String` | — |
+| [VersionFileController](../src/main/java/cn/byfragments/resume/document/controller/VersionFileController.java) | 提供页图、PDF、HTML 和原件，校验文件访问权限。 | `store:DocumentService`<br>`renderer:Renderer` | — |
+
+### service
+
+| 类型 | 职责 | 实例字段 | 静态字段 |
+|---|---|---|---|
+| [DocumentService](../src/main/java/cn/byfragments/resume/document/service/DocumentService.java) | 以一次业务操作为事务边界，决定怎样追加、选中、删除版本。 | `documents:DocumentMapper`<br>`versions:VersionMapper` | — |
+| [DocumentWorkflow](../src/main/java/cn/byfragments/resume/document/service/DocumentWorkflow.java) | 协调上传和删除。uploads 仅限制渲染并发，删除后分别清理团队及版本文件。 | `store:DocumentService`<br>`renderer:Renderer`<br>`queue:PageQueue`<br>`teams:TeamService`<br>`uploads:Semaphore`<br>`telemetry:Telemetry` | — |
+
+### mapper
+
+| 类型 | 职责 | 实例字段 | 静态字段 |
+|---|---|---|---|
+| [DocumentMapper](../src/main/java/cn/byfragments/resume/document/mapper/DocumentMapper.java) | 管理简历、分配版本号和切换当前版本。 | — | `DOCUMENT:String` |
+| [VersionMapper](../src/main/java/cn/byfragments/resume/document/mapper/VersionMapper.java) | 读写版本、批量写入页信息和计算删除回退目标。 | — | `VERSION:String` |
+| [VersionMapper.Removal](../src/main/java/cn/byfragments/resume/document/mapper/VersionMapper.java) | 删除时所需的版本、父版本及回退目标。 | `id:UUID`<br>`parent:UUID`<br>`fallback:UUID` | — |
+
+### entity
+
+| 类型 | 职责 | 实例字段 | 静态字段 |
+|---|---|---|---|
+| [Document](../src/main/java/cn/byfragments/resume/document/entity/Document.java) | 文档基本信息，不包含版本统计。 | `id:UUID`<br>`title:String`<br>`currentVersionId:UUID`<br>`createdAt:Instant`<br>`updatedAt:Instant` | — |
+| [Version](../src/main/java/cn/byfragments/resume/document/entity/Version.java) | 一份正式版本。parentVersionId 记录来源，storageKey 指向文件目录，不返回给浏览器。 | `id:UUID`<br>`documentId:UUID`<br>`storageKey:String`<br>`originalName:String`<br>`source:String`<br>`versionNo:int`<br>`parentVersionId:UUID`<br>`name:String`<br>`createdAt:Instant` | — |
+
+### dto
+
+| 类型 | 职责 | 实例字段 | 静态字段 |
+|---|---|---|---|
+| [DocumentDetail](../src/main/java/cn/byfragments/resume/document/dto/DocumentDetail.java) | 打开简历时返回的摘要和所有版本，含各版页信息。 | `document:Document`<br>`versions:List<SavedVersion>` | — |
+| [DocumentSummary](../src/main/java/cn/byfragments/resume/document/dto/DocumentSummary.java) | 列表或新建结果。id 指文档，currentVersionId 指当前版本。 | `id:UUID`<br>`title:String`<br>`currentVersionId:UUID`<br>`createdAt:Instant`<br>`updatedAt:Instant`<br>`versionCount:Integer` | — |
+| [PageInfo](../src/main/java/cn/byfragments/resume/document/dto/PageInfo.java) | 一页的尺寸和识别进度，随版本返回，前端据此预留空间。 | `versionId:UUID`<br>`pageNo:int`<br>`width:int`<br>`height:int`<br>`ocrStatus:String` | — |
+| [SavedVersion](../src/main/java/cn/byfragments/resume/document/dto/SavedVersion.java) | 一个版本及其各页。Jackson 在返回时把版本字段展开到顶层。 | `version:Version`<br>`pages:List<PageInfo>` | — |
+| [UploadResult](../src/main/java/cn/byfragments/resume/document/dto/UploadResult.java) | 限定上传的两种返回类型，统一取得本次新版本 ID 用于投递 OCR。 | — | — |
 
 ## render
 
