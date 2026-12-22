@@ -3,6 +3,8 @@ package cn.byfragments.resume.sandbox;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -15,7 +17,8 @@ import java.util.List;
 import static org.springframework.http.HttpStatus.*;
 
 @RestController
-record SandboxController(Cccc cccc, Transcript transcript, Hooks hooks, TeamSettings settings) {
+record SandboxController(Cccc cccc, Hooks hooks, TeamSettings settings) {
+    private static final Logger log = LoggerFactory.getLogger(SandboxController.class);
     private static final String HOOK = "/hook/{role}/{pid}";
 
     @ModelAttribute
@@ -31,16 +34,6 @@ record SandboxController(Cccc cccc, Transcript transcript, Hooks hooks, TeamSett
     @GetMapping("/members")
     List<ObjectNode> members() throws IOException {
         return cccc.members();
-    }
-
-    @GetMapping("/messages")
-    List<ObjectNode> messages() throws IOException {
-        return cccc.messages();
-    }
-
-    @GetMapping("/activity")
-    List<ObjectNode> activity() {
-        return transcript.snapshot();
     }
 
     @PostMapping("/send")
@@ -68,6 +61,6 @@ record SandboxController(Cccc cccc, Transcript transcript, Hooks hooks, TeamSett
     @ExceptionHandler
     @ResponseStatus(BAD_GATEWAY)
     void failed(IOException error) {
-        System.getLogger(getClass().getName()).log(System.Logger.Level.ERROR, "CCCC 请求失败", error);
+        log.error("CCCC 请求失败", error);
     }
 }

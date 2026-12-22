@@ -80,7 +80,9 @@ render_draft 读取共享文件并生成不可变预览快照。审查后如文�
 
 ## 排查角色中途退出
 
-观测后台选择“运行事件”，按版本 ID、角色或会话 ID 筛选。Claude Code 的 SessionStart、SessionEnd 和工具调用钩子经容器内 Hook 接口上报给 HTTP 网关。PreToolUse 与 PostToolUse 或 PostToolUseFailure 用工具调用 ID 配对。文件访问被拒会在对应事件的 reason 中标明。运行事件只带元数据，耗时表示事件上报耗时。调用统计仅包含原有模型与业务工具。
+观测后台选择“运行事件”，按版本 ID、角色或会话 ID 筛选。沙箱通过 /runtime/{role} 上报会话开始、结束、异常退出和文件访问拒绝。启用原生观测时，Claude Code 通过 /v1/logs 提交日志，链路和指标发送至内部 Collector。
+
+主服务通过 /send 和 /stop 控制团队，启动器通过 /members 检查沙箱就绪状态。/hook/{role}/{pid} 只接受本机请求。消息、任务和工具活动由 History 写入共享目录的 history.json，主服务收到 /changed 后读取并通过 SSE 更新页面。
 
 进程被强制结束时可能缺少 SessionEnd。查同一版本和角色的 ActorStop，核对 CCCC 返回的 reason、exit_code 与容器累计 oom_kill_total。累计值只说明该容器的历史，不能单独证明某个进程的退出原因。整个容器突然消失时仍需查宿主机日志。
 

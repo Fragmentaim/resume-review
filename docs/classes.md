@@ -99,7 +99,7 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | [TeamData.Requirement](../src/main/java/cn/byfragments/resume/team/TeamData.java) | 单项岗位要求、判断依据与匹配结果。 | `requirement:String`<br>`reason:String`<br>`matched:boolean` | — |
 | [SandboxClient](../src/main/java/cn/byfragments/resume/team/SandboxClient.java) | 唤起沙箱、注册回调凭据和发送指令。 | `client:RestClient`<br>`sessions:ConcurrentMap<String, TeamSession>`<br>`deadlines:ScheduledExecutorService` | — |
 | [SandboxHttpConfig](../src/main/java/cn/byfragments/resume/team/SandboxHttpConfig.java) | 配置内部端口和独立的 Spring Security 认证规则。 | `connector:Connector` | — |
-| [TeamCallbackController](../src/main/java/cn/byfragments/resume/team/TeamCallbackController.java) | 处理状态更新、运行事件、MCP 和模型调用。 | `protocol:TeamProtocol`<br>`telemetry:Telemetry` | — |
+| [TeamCallbackController](../src/main/java/cn/byfragments/resume/team/TeamCallbackController.java) | 处理状态更新、运行事件、MCP 和模型调用。 | `protocol:TeamProtocol`<br>`telemetry:Telemetry`<br>`proxy:ModelProxy` | — |
 | [TeamMapper](../src/main/java/cn/byfragments/resume/team/TeamMapper.java) | 执行团队业务数据的 SQL。 | — | — |
 | [TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) | 七个注解工具从请求上下文取当前会话，变更后通知前端。 | — | — |
 | [TeamProtocol](../src/main/java/cn/byfragments/resume/team/TeamProtocol.java) | 按角色注册无状态 MCP 处理器，检查工具参数并记录调用。 | `handlers:Map<String, McpStatelessServerHandler>`<br>`validator:DefaultJsonSchemaValidator`<br>`telemetry:Telemetry` | `ROLES:Set<String>` |
@@ -127,7 +127,7 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | [JsonLines](../sandbox/src/main/java/cn/byfragments/resume/sandbox/JsonLines.java) | 按文件保存读取偏移量，增量读取角色记录。 | `file:Path`<br>`offset:long` | — |
 | [JsonLines.Row](../sandbox/src/main/java/cn/byfragments/resume/sandbox/JsonLines.java) | 接收一条已读取的记录。 | — | — |
 | [SandboxApplication](../sandbox/src/main/java/cn/byfragments/resume/sandbox/SandboxApplication.java) | 启动沙箱，监听结束后关闭 Spring 容器。 | — | — |
-| [SandboxController](../sandbox/src/main/java/cn/byfragments/resume/sandbox/SandboxController.java) | 接收控制指令和本机 Hook。 | `cccc:Cccc`<br>`transcript:Transcript`<br>`hooks:Hooks`<br>`settings:TeamSettings` | `HOOK:String` |
+| [SandboxController](../sandbox/src/main/java/cn/byfragments/resume/sandbox/SandboxController.java) | 接收控制指令和本机 Hook。 | `cccc:Cccc`<br>`hooks:Hooks`<br>`settings:TeamSettings` | `HOOK:String`<br>`log:Logger` |
 | [TeamSettings](../sandbox/src/main/java/cn/byfragments/resume/sandbox/TeamSettings.java) | 绑定沙箱运行配置。 | `token:UUID`<br>`gateway:String`<br>`idleTimeout:Duration`<br>`model:String`<br>`smallModel:String`<br>`effort:String`<br>`maxOutputTokens:int`<br>`compactWindow:int` | — |
 | [Transcript](../sandbox/src/main/java/cn/byfragments/resume/sandbox/Transcript.java) | 管理各文件读取器和已整理的对话片段。 | `readers:Map<Path, JsonLines>`<br>`parts:List<ObjectNode>` | `PUBLIC_INPUT:Set<String>` |
 

@@ -46,16 +46,20 @@ for path, status, token in [("/members",401,"wrong"),("/hook/editor/1",403,os.en
 ' "$name"
 control members | jq -e '[.[]|select(.enabled and (.running|not))]|length==4'
 control send -d '{"id":"fixture-1","role":"advisor","text":"请查看原文"}'
+history="$root/bridge/history.json"
 check_calls() {
-  jq -e 'any(.tasks[]; .title=="检查版式" and .assignee=="designer" and .id and .status)' "$root/bridge/history.json"
-  control activity | jq -e '[.[] | select(.tool=="view_resume" and .status=="done") | .actor] | unique == ["advisor","designer"]'
+  jq -e '
+    any(.tasks[]; .title=="检查版式" and .assignee=="designer" and .id and .status)
+    and any(.messages[]; .by=="advisor" and .data.to==["designer"])
+    and ([.activity[] | select(.tool=="view_resume" and .status=="done") | .actor] | unique == ["advisor","designer"])
+    and ([.activity[] | select(.actor=="advisor" and .status=="done") | .tool] | contains(["cccc_bootstrap","cccc_help"]))
+  ' "$history"
 }
 for i in {1..75}; do
-  if grep -q DENIED "$root/provider.log" && grep -q NATIVE_TRACE "$root/provider.log" && grep -q "OTEL advisor $TEAM_VERSION " "$root/provider.log"; then break; fi
+  if check_calls >/dev/null 2>&1 && grep -q DENIED "$root/provider.log" && grep -q NATIVE_TRACE "$root/provider.log" && grep -q "OTEL advisor $TEAM_VERSION " "$root/provider.log"; then break; fi
   sleep 1
 done
 check_calls
-control activity | jq -e '[.[] | select(.actor=="advisor" and .status=="done") | .tool] | contains(["cccc_bootstrap","cccc_help"])'
 grep -q DENIED "$root/provider.log"
 grep -q "OTEL advisor $TEAM_VERSION " "$root/provider.log"
 grep -q 'NATIVE_TRACE' "$root/provider.log"
@@ -65,17 +69,17 @@ grep -Fxq 'p{color:navy}' "$root/bridge/draft/resume.css"
 grep -q "TOOLS deepseek-flash .*high.*64000" "$root/provider.log"
 test ! -e "$root/bridge/draft/resume.html.revision"
 test ! -e "$root/bridge/draft/resume.css.revision"
-control messages | jq -e 'any(.[];.by=="advisor" and .data.to==["designer"])'
 grep -q 'MCP /mcp/advisor tools/call' "$root/provider.log"
 grep -q 'MCP /mcp/designer tools/call' "$root/provider.log"
 if grep -Eq 'UNEXPECTED TOOL|MISSING TOOL|MCP /mcp/(editor|reviewer)' "$root/provider.log"; then exit 1; fi
 control members | jq -e 'all(.[];.enabled and (.id=="advisor" or .id=="designer" or (.running|not)))'
 docker stats --no-stream "$name"
-jq -e 'any(.messages[];.by=="advisor" and .data.to==["designer"])' "$root/bridge/history.json"
 control stop -X POST
-docker restart --timeout 25 "$name"
+docker stop --timeout 25 "$name"
+rm "$history"
+docker start "$name"
 ready
+for i in {1..75}; do test -s "$history" && break; sleep 1; done
 docker exec "$name" grep -Fxq '<p>ready</p>' /work/draft/resume.html
 check_calls
-control messages | jq -e 'any(.[];.by=="advisor" and .data.to==["designer"])'
 control members | jq -e 'length==4 and all(.[];.enabled and (.running|not))'
