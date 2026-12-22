@@ -22,7 +22,7 @@ bash sandbox/build.sh "$src/target/debug/cccc"
 bash sandbox/test/check.sh
 ```
 
-测试使用合成模型响应和测试 MCP，实际运行 CCCC、Claude Code 及两个独立的成员会话。它检查四人待命、顾问向设计师派发、工具可见范围、停止与重启恢复。业务 MCP 的权限、版本归属及确认保存由 Java 集成测试覆盖。设置 TEST_DATABASE_URL 和 CHROME_PATH 后运行 `mvn test`。
+测试使用合成模型响应和测试 MCP，实际运行 CCCC、Claude Code 及两个独立的成员会话。它检查四人待命、顾问向设计师派发、工具可见范围、停止与重启恢复。业务 MCP 的权限、版本归属及确认保存由 Java 集成测试覆盖。设置 TEST_DATABASE_URL（JDBC 地址）、TEST_DATABASE_USERNAME、TEST_DATABASE_PASSWORD 和 CHROME_PATH 后运行 `mvn test`。
 
 ## 角色配置
 

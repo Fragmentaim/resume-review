@@ -29,6 +29,6 @@ COPY --link --from=server /src/target/dependency/ /app/dependency/
 COPY --link --from=server /src/target/resume-1.0.jar /app/resume.jar
 COPY --link --from=web /src/web/dist/ /app/web/dist/
 USER 997:997
-ENV LANG=C.UTF-8 HTTP_ADDR=0.0.0.0:8080 CHROME_PATH=/usr/bin/chromium CHROME_NO_SANDBOX=true
+ENV LANG=C.UTF-8 SERVER_ADDRESS=0.0.0.0 CHROME_PATH=/usr/bin/chromium CHROME_NO_SANDBOX=true
 EXPOSE 8080
 ENTRYPOINT ["/opt/java/openjdk/bin/java", "-XX:ActiveProcessorCount=2", "-Dfile.encoding=UTF-8", "-cp", "/app/resume.jar:/app/dependency/*", "cn.byfragments.resume.Application"]

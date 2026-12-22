@@ -1,66 +1,61 @@
 @startuml
+!pragma layout smetana
 hide empty members
-class Application
-class Accounts
-class Sessions
-class LoginMail
-class Documents
-class ResumeStore {
-  create()
-  append()
-  select()
+skinparam classAttributeIconSize 0
+package workspace {
+  class DocumentController
+  class DocumentWorkflow {
+    upload()
+    delete()
+  }
+  DocumentController --> DocumentWorkflow
 }
-class Version <<record>> {
-  id
-  documentId
-  storageKey
-  versionNo
+package document {
+  class DocumentService {
+    create()
+    append()
+    select()
+    delete()
+  }
+  interface DocumentMapper
+  class DocumentSummary {
+    id
+    currentVersionId
+  }
+  class Version {
+    id
+    documentId
+    parentVersionId
+    storageKey
+    shouldSelectChild()
+  }
+  class PageInfo
+  DocumentService --> DocumentMapper
+  DocumentMapper ..> DocumentSummary
+  DocumentSummary "1" -- "*" Version
+  Version "1" -- "*" PageInfo
 }
-class Renderer {
-  upload()
-  draft()
+package parsing {
+  class PageQueue
+  interface OcrProvider
+  class PaddleOcrProvider
+  PageQueue --> OcrProvider
+  OcrProvider <|.. PaddleOcrProvider
 }
-class PageQueue
-class Paddle
-class Teams
-class TeamSession {
-  send()
-  stop()
-  snapshot()
+package team {
+  class TeamService
+  class TeamSession
+  class TeamMcp
+  TeamService "1" o-- "*" TeamSession
+  TeamSession --> TeamMcp
 }
-class TeamGateway
-class TeamMcp {
-  respond()
-}
-class TeamData
-class Drafts {
-  render()
-  submit()
-  decide()
-  commit()
-}
-class Telemetry
-class ModelProxy
-class Archive
-Application ..> Accounts
-Application ..> Documents
-Application ..> Teams
-Accounts *-- Sessions
-Accounts *-- LoginMail
-Documents --> Renderer
-Documents --> ResumeStore
-Documents --> PageQueue
-PageQueue --> Paddle
-ResumeStore ..> Version
-Teams "1" o-- "*" TeamSession : 按版本维护
-TeamSession --> TeamGateway
-TeamSession *-- TeamMcp
-TeamSession *-- Drafts
-Drafts --> Version
-Drafts --> Renderer
+class Drafts
+class Renderer
+DocumentWorkflow --> DocumentService
+DocumentWorkflow --> PageQueue
+DocumentWorkflow --> Renderer
+DocumentWorkflow --> TeamService
 TeamMcp --> Drafts
-TeamMcp --> TeamData
-TeamGateway --> Telemetry
-Telemetry --> ModelProxy
-Telemetry --> Archive
+Drafts --> DocumentService
+Drafts --> Renderer
 @enduml

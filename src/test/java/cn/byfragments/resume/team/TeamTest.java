@@ -1,0 +1,210 @@
+package cn.byfragments.resume.team;
+
+import static cn.byfragments.resume.common.Api.JSON;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+import cn.byfragments.resume.SpringIT;
+import cn.byfragments.resume.account.User;
+import cn.byfragments.resume.common.ApiError;
+import cn.byfragments.resume.document.Version;
+import cn.byfragments.resume.observability.Telemetry;
+import cn.byfragments.resume.render.Asset;
+import cn.byfragments.resume.render.Page;
+import cn.byfragments.resume.render.Renderer;
+import cn.byfragments.resume.revision.Drafts;
+
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import java.net.UnixDomainSocketAddress;
+import java.nio.channels.*;
+import java.nio.file.*;
+import java.util.*;
+
+class TeamTest extends SpringIT {
+    @Autowired TeamMapper mapper;
+    @Autowired TeamGateway gateway;
+    @Autowired Telemetry telemetry;
+    @TempDir Path tmp;
+    private final String owner = UUID.randomUUID().toString();
+
+    private Version version() throws Exception {
+        jdbc.update(
+                "INSERT INTO users VALUES (?::uuid,?,'user',true,now())",
+                owner,
+                owner + "@example.test");
+        var asset =
+                new Asset(UUID.randomUUID().toString(), "test.pdf", List.of(new Page(1, 600, 900)));
+        var doc = store.create(owner, "测试", asset);
+        var version = store.version(owner, doc.currentVersionId());
+        jdbc.update(
+                """
+UPDATE resume_pages SET ocr_status='succeeded',
+    ocr_blocks='[{"id":"P1-B01","text":"Go","label":"text","quad":[[0,0],[1,0],[1,1],[0,1]]}]'
+WHERE version_id=?::uuid
+""",
+                version.id());
+        Path dir = Files.createDirectories(tmp.resolve(asset.id()));
+        Files.writeString(dir.resolve("resume.pdf"), "pdf");
+        Files.writeString(dir.resolve("page-1.png"), "png");
+        Files.writeString(dir.resolve("private"), "private");
+        return version;
+    }
+
+    private String call(Path bridge, String role, String name, String args) throws Exception {
+        try (var channel =
+                SocketChannel.open(UnixDomainSocketAddress.of(bridge.resolve("team.sock")))) {
+            byte[] body =
+                    """
+                    {"id":1,"method":"tools/call","params":{"name":"%s","arguments":%s}}
+                    """
+                            .formatted(name, args)
+                            .getBytes(UTF_8);
+            var output = Channels.newOutputStream(channel);
+            output.write(
+                    ("POST /mcp/"
+                                    + role
+                                    + " HTTP/1.1\r\n"
+                                    + "Host: workspace\r\n"
+                                    + "Connection: close\r\n"
+                                    + "Content-Length: "
+                                    + body.length
+                                    + "\r\n\r\n")
+                            .getBytes(UTF_8));
+            output.write(body);
+            String response = new String(Channels.newInputStream(channel).readAllBytes(), UTF_8);
+            assertTrue(response.startsWith("HTTP/1.1 200"), response);
+            return response;
+        }
+    }
+
+    @Test
+    void ssePublishesCurrentAndUpdatedState() throws Exception {
+        var v = version();
+        var request = get("/api/versions/{id}/team/events", v.id()).cookie(cookie(owner));
+        var other = mvc.perform(request).andReturn();
+        var result = mvc.perform(request)
+                .andExpect(status().isOk()).andExpect(request().asyncStarted()).andReturn();
+        var team = teams.owned(new User(owner, owner+"@example.test", "user", true, null), v.id());
+        team.data.annotate("editor", JSON.readTree("[\"P1-B01\"]"), "请说明项目背景");
+        team.changed();
+        var states = result.getResponse().getContentAsString(UTF_8).lines()
+                .filter(line -> line.startsWith("data:")).map(line -> line.substring(5)).toList();
+        assertEquals(2, states.size());
+        assertTrue(JSON.readTree(states.get(0)).path("annotations").isEmpty());
+        assertEquals("请说明项目背景", JSON.readTree(states.get(1)).at("/annotations/0/problem").asText());
+        assertTrue(other.getResponse().getContentAsString(UTF_8).contains("请说明项目背景"));
+        result.getRequest().getAsyncContext().complete();
+        other.getRequest().getAsyncContext().complete();
+        var reopened = mvc.perform(request).andReturn();
+        assertTrue(reopened.getResponse().getContentAsString(UTF_8).contains("请说明项目背景"));
+        reopened.getRequest().getAsyncContext().complete();
+    }
+
+    @Test
+    void unixGatewayEnforcesRoleAndVersion() throws Exception {
+        Version v = version();
+        var session =
+                new TeamSession(
+                        v,
+                        tmp,
+                        new TeamData(mapper, v.id()),
+                        store,
+                        gateway,
+                        new Renderer(tmp, ""),
+                        telemetry);
+        for (var invalid :
+                List.of(
+                        "{\"role\":\"advisor\",\"option\":\"A\"}",
+                        "{\"role\":\"editor\",\"reply\":\"q1\",\"text\":\" \"}",
+                        "{\"role\":\"advisor\",\"reply\":\"q1\",\"option\":\"B\",\"text\":\"回答\"}")) {
+            assertThrows(ApiError.class, () -> session.send(JSON.readTree(invalid)));
+        }
+        session.drafts.prepare();
+        assertFalse(Files.exists(tmp.resolve("original/private")));
+        assertTrue(Files.exists(tmp.resolve("original/page-1.png")));
+        try (var listener = gateway.listen(session)) {
+            String mark =
+                    """
+                    {"block_ids":["P1-B01"],"problem":"请补充项目背景"}
+                    """;
+            assertTrue(call(tmp, "advisor", "add_annotation", mark).contains("-32602"));
+            assertTrue(call(tmp, "designer", "submit_draft", "{}").contains("-32602"));
+            assertTrue(
+                    call(tmp, "editor", "get_ocr_blocks", "{\"version_id\":\"foreign\"}")
+                            .contains("请按工具定义"));
+            assertTrue(call(tmp, "editor", "get_ocr_blocks", "{\"page_no\":2}").contains("页码超出范围"));
+            assertTrue(
+                    call(tmp, "editor", "add_annotation", mark.replace("B01", "B02"))
+                            .contains("段落编号无效"));
+            assertTrue(call(tmp, "editor", "add_annotation", mark).contains("annotation_id"));
+            assertTrue(
+                    call(
+                                    tmp,
+                                    "editor",
+                                    "show_job_match",
+                                    """
+{"job_title":"后端","requirements":[{"requirement":"Go","reason":"有相关经历","matched":true}]}
+""")
+                            .contains("job_match_id"));
+            var state = session.snapshot();
+            assertEquals(1, state.path("annotations").size());
+            assertEquals(v.id(), state.at("/annotations/0/versionId").asText());
+            assertEquals(1, state.at("/locations/P1-B01/pageNo").asInt());
+            assertEquals("后端", state.at("/jobs/0/jobTitle").asText());
+            session.data.ignore(state.at("/annotations/0/id").asText(), true);
+            assertTrue(session.snapshot().at("/annotations/0/ignored").asBoolean());
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CHROME_PATH", matches = ".+")
+    void onlyReviewedAndAcceptedSnapshotIsPublishedOnce() throws Exception {
+        var v = version();
+        var drafts =
+                new Drafts(
+                        v,
+                        new Renderer(tmp, System.getenv("CHROME_PATH")),
+                        store,
+                        tmp);
+        drafts.prepare();
+        Path html = tmp.resolve("draft/resume.html");
+        Files.writeString(html, "<p>Go</p>");
+        drafts.prepare();
+        assertEquals("<p>Go</p>", Files.readString(html));
+        drafts.render("designer");
+        assertThrows(ApiError.class, drafts::submit);
+        drafts.render("reviewer");
+        Files.writeString(html, "<p>Go 实习</p>");
+        assertThrows(ApiError.class, drafts::submit);
+        drafts.render("reviewer");
+        var revision = drafts.submit().path("revision").asText();
+        assertThrows(ApiError.class, () -> drafts.commit(revision));
+        Files.writeString(html, "<p>unreviewed</p>");
+        drafts.decide(revision, true);
+        assertEquals("<p>Go 实习</p>", Files.readString(html));
+        var current = tmp.resolve(v.storageKey()).resolve("draft/current");
+        byte[] snapshot = Files.readAllBytes(current);
+        var result = drafts.commit(revision);
+        assertEquals(v.id(), result.version().parentVersionId());
+        assertEquals("", Files.readString(html));
+        Files.write(current, snapshot);
+        assertThrows(ApiError.class, () -> drafts.commit(revision));
+        var state = JSON.createObjectNode();
+        drafts.snapshot(state);
+        assertEquals(v.id(), state.path("revision").asText());
+        Files.writeString(html, "<p>不采纳</p>");
+        drafts.render("reviewer");
+        drafts.decide(drafts.submit().path("revision").asText(), false);
+        assertEquals("", Files.readString(html));
+        assertTrue(Files.exists(tmp.resolve(revision).resolve("resume.pdf")));
+    }
+}

@@ -1,0 +1,148 @@
+# Java 类型与字段索引
+
+主源码共 57 个顶层类型、18 个嵌套类型。按声明形式统计为 38 个 class、28 个 record、9 个 interface。不计测试、匿名类、继承字段和框架生成的代理。
+
+[调用链](architecture.md) ｜ [类图](uml/classes.puml) ｜ [时序图](uml/review-sequence.puml)
+
+## 对象如何创建
+
+Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。每次请求产生自己的数据对象。TeamService 按版本缓存 TeamSession，一个版本的多个浏览器连接共享会话，各自持有 SseEmitter。沙箱拥有独立 JVM，静态字段只在各自进程中共享。
+
+文档 ID 标识整份简历。版本 ID 关联页面和团队。Asset.id 对应文件目录，保存后写入 Version.storageKey。Draft.revision 用来确认用户操作的草稿。版本号只用于同一份简历内的排序与展示。
+
+下表列出源码显式声明的字段，格式为字段名与 Java 类型。实例字段随对象存在，静态字段由类共享。
+
+## 入口
+
+| 类型 | 职责 | 实例字段 | 静态字段 |
+|---|---|---|---|
+| [Application](../src/main/java/cn/byfragments/resume/Application.java) | 初始化观测并启动 Spring Boot。 | — | — |
+
+## workspace
+
+| 类型 | 职责 | 实例字段 | 静态字段 |
+|---|---|---|---|
+| [DocumentController](../src/main/java/cn/byfragments/resume/workspace/DocumentController.java) | 解析上传和文档请求，返回资源或业务结果。 | `store:DocumentService`<br>`workflow:DocumentWorkflow`<br>`renderer:Renderer` | — |
+| [DocumentWorkflow](../src/main/java/cn/byfragments/resume/workspace/DocumentWorkflow.java) | 协调上传和删除。uploads 控制并行渲染数量，删除后通知团队释放资源。 | `store:DocumentService`<br>`renderer:Renderer`<br>`queue:PageQueue`<br>`teams:TeamService`<br>`uploads:Semaphore` | — |
+
+## document
+
+| 类型 | 职责 | 实例字段 | 静态字段 |
+|---|---|---|---|
+| [DocumentDetail](../src/main/java/cn/byfragments/resume/document/DocumentDetail.java) | 打开简历时返回的摘要和所有版本，含各版页信息。 | `document:DocumentSummary`<br>`versions:List<SavedVersion>` | — |
+| [DocumentMapper](../src/main/java/cn/byfragments/resume/document/DocumentMapper.java) | 执行文档归属查询、版本树更新、页面写入和删除。 | — | `DOCUMENT:String`<br>`VERSION:String`<br>`TARGET:String`<br>`RELATED:String` |
+| [DocumentService](../src/main/java/cn/byfragments/resume/document/DocumentService.java) | 以一次业务操作为事务边界，决定怎样追加、选中、删除版本。 | `mapper:DocumentMapper` | — |
+| [DocumentSummary](../src/main/java/cn/byfragments/resume/document/DocumentSummary.java) | 列表或新建结果。id 指文档，currentVersionId 指当前版本。 | `id:String`<br>`title:String`<br>`currentVersionId:String`<br>`createdAt:Instant`<br>`updatedAt:Instant`<br>`versionCount:Integer` | — |
+| [PageInfo](../src/main/java/cn/byfragments/resume/document/PageInfo.java) | 一页的尺寸和识别进度，随版本返回，前端据此预留空间。 | `versionId:String`<br>`pageNo:int`<br>`width:int`<br>`height:int`<br>`ocrStatus:String` | — |
+| [SavedVersion](../src/main/java/cn/byfragments/resume/document/SavedVersion.java) | 一个版本及其各页。Jackson 在返回时把版本字段展开到顶层。 | `version:Version`<br>`pages:List<PageInfo>` | — |
+| [UploadResult](../src/main/java/cn/byfragments/resume/document/UploadResult.java) | 限定上传的两种返回类型，统一取得本次新版本 ID 用于投递 OCR。 | — | — |
+| [Version](../src/main/java/cn/byfragments/resume/document/Version.java) | 一份正式版本。parentVersionId 记录来源，storageKey 指向文件目录，不返回给浏览器。 | `id:String`<br>`documentId:String`<br>`storageKey:String`<br>`originalName:String`<br>`source:String`<br>`versionNo:int`<br>`parentVersionId:String`<br>`name:String`<br>`createdAt:Instant` | — |
+
+## render
+
+| 类型 | 职责 | 实例字段 | 静态字段 |
+|---|---|---|---|
+| [Asset](../src/main/java/cn/byfragments/resume/render/Asset.java) | 一次渲染产生的目录标识、原文件名与页面清单。 | `id:String`<br>`originalName:String`<br>`pages:List<Page>` | — |
+| [Page](../src/main/java/cn/byfragments/resume/render/Page.java) | 渲染完成的一页，只包含页码和尺寸。 | `no:int`<br>`width:int`<br>`height:int` | — |
+| [Renderer](../src/main/java/cn/byfragments/resume/render/Renderer.java) | 在文件根目录内转换上传文件、渲染 HTML、管理页图。 | `root:Path`<br>`chrome:String` | `PDF_ERROR:String`<br>`FORMAT_ERROR:String`<br>`OFFICE_ERROR:String`<br>`OFFICE_ENTRIES:Map<String, String>`<br>`OLE:byte[]` |
+
+## parsing
+
+| 类型 | 职责 | 实例字段 | 静态字段 |
+|---|---|---|---|
+| [OcrController](../src/main/java/cn/byfragments/resume/parsing/OcrController.java) | 检查版本归属，按版本管理订阅，收到变更后读取最新页状态。 | `documents:DocumentService`<br>`queue:PageQueue`<br>`pages:OcrMapper`<br>`streams:ConcurrentHashMap<String, SseFeed>` | — |
+| [OcrMapper](../src/main/java/cn/byfragments/resume/parsing/OcrMapper.java) | 读写页级任务、识别结果及失败状态。 | — | — |
+| [OcrMapper.State](../src/main/java/cn/byfragments/resume/parsing/OcrMapper.java) | 供进度订阅使用的单页快照，版本由订阅确定。 | `pageNo:int`<br>`width:int`<br>`height:int`<br>`ocrStatus:String` | — |
+| [OcrMapper.Task](../src/main/java/cn/byfragments/resume/parsing/OcrMapper.java) | 消费一页时读取的文件信息、远端任务号及页面尺寸。 | `storageKey:String`<br>`originalName:String`<br>`ocrJobId:String`<br>`width:int`<br>`height:int` | — |
+| [OcrProvider](../src/main/java/cn/byfragments/resume/parsing/OcrProvider.java) | 定义提交与查询识别任务的接口。 | — | — |
+| [OcrProvider.Block](../src/main/java/cn/byfragments/resume/parsing/OcrProvider.java) | 一段识别结果，包含定位编号、类别、文字、顺序和四边形顶点。 | `id:String`<br>`label:String`<br>`text:String`<br>`order:Integer`<br>`quad:double[][]` | — |
+| [OcrProvider.Result](../src/main/java/cn/byfragments/resume/parsing/OcrProvider.java) | 一页的方向角及识别块。 | `angle:int`<br>`blocks:List<Block>` | — |
+| [OcrProvider.Temporary](../src/main/java/cn/byfragments/resume/parsing/OcrProvider.java) | 标识可进入延迟重试的暂时性异常。 | — | — |
+| [PaddleOcrProvider](../src/main/java/cn/byfragments/resume/parsing/PaddleOcrProvider.java) | 通过 HTTP 访问飞桨任务接口并解析结果。 | `jobs:String`<br>`client:HttpClient`<br>`token:String` | — |
+| [PageQueue](../src/main/java/cn/byfragments/resume/parsing/PageQueue.java) | 发送和消费页任务，调用识别服务、更新页面并发布本地变更事件。 | `pages:OcrMapper`<br>`renderer:Renderer`<br>`provider:OcrProvider`<br>`rabbit:RabbitTemplate`<br>`events:ApplicationEventPublisher`<br>`duration:DoubleHistogram` | `PAGES:String`<br>`ROUTES:String[]`<br>`HEADERS:TextMapGetter<Map<String, Object>>` |
+| [PageQueue.Job](../src/main/java/cn/byfragments/resume/parsing/PageQueue.java) | RabbitMQ 单页消息，携带版本、页码和尝试次数。 | `versionId:String`<br>`pageNo:int`<br>`attempt:int` | — |
+| [PageQueue.Changed](../src/main/java/cn/byfragments/resume/parsing/PageQueue.java) | 通知当前进程刷新指定版本的 OCR 进度。 | `versionId:String` | — |
+
+## team
+
+| 类型 | 职责 | 实例字段 | 静态字段 |
+|---|---|---|---|
+| [TeamController](../src/main/java/cn/byfragments/resume/team/TeamController.java) | 处理团队操作和预览请求。保存成功后投递新版本页任务。 | `teams:TeamService`<br>`queue:PageQueue` | — |
+| [TeamData](../src/main/java/cn/byfragments/resume/team/TeamData.java) | 绑定一个版本，使用 mapper 读写批注、识别块与岗位匹配。 | `mapper:TeamMapper`<br>`version:String` | — |
+| [TeamGateway](../src/main/java/cn/byfragments/resume/team/TeamGateway.java) | 主服务中的私有 Unix 套接字网关，转发沙箱请求并管理超时。 | `server:Server`<br>`telemetry:Telemetry`<br>`deadlines:ScheduledExecutorService` | — |
+| [TeamGateway.Listener](../src/main/java/cn/byfragments/resume/team/TeamGateway.java) | 将当前连接的回调限定到绑定的团队会话。 | `session:TeamSession` | — |
+| [TeamMapper](../src/main/java/cn/byfragments/resume/team/TeamMapper.java) | 执行团队业务数据的 SQL。 | — | — |
+| [TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) | 为当前版本提供工具，检查角色权限并在变更后通知会话。 | `data:TeamData`<br>`drafts:Drafts`<br>`original:Path`<br>`telemetry:Telemetry`<br>`notify:Runnable` | `ROLES:Set<String>`<br>`WRITERS:Set<String>`<br>`RENDERERS:Set<String>`<br>`TEXT:JsonNode`<br>`PAGE:JsonNode`<br>`ITEM:JsonNode`<br>`EMPTY:JsonNode`<br>`TOOLS:Map<Tool, Set<String>>` |
+| [TeamMcp.Tool](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) | 一项工具的名称、用途与输入结构。 | `name:String`<br>`description:String`<br>`inputSchema:JsonNode` | — |
+| [TeamService](../src/main/java/cn/byfragments/resume/team/TeamService.java) | 校验版本归属，按版本 ID 复用和释放会话。 | `store:DocumentService`<br>`mapper:TeamMapper`<br>`renderer:Renderer`<br>`telemetry:Telemetry`<br>`gateway:TeamGateway`<br>`root:Path`<br>`sessions:Map<String, TeamSession>` | — |
+| [TeamSession](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 单个版本的工作目录、数据、草稿、工具、网关监听与 SSE 订阅。 | `dir:Path`<br>`data:TeamData`<br>`drafts:Drafts`<br>`mcp:TeamMcp`<br>`gateway:TeamGateway`<br>`deleted:boolean`<br>`listener:AutoCloseable`<br>`events:SseFeed` | — |
+
+## revision
+
+| 类型 | 职责 | 实例字段 | 静态字段 |
+|---|---|---|---|
+| [Draft](../src/main/java/cn/byfragments/resume/revision/Draft.java) | 一次草稿快照。revision 标识内容版本，preview 指向渲染产物，submitted 表示已提交候选稿。 | `html:String`<br>`css:String`<br>`revision:String`<br>`preview:Asset`<br>`submitted:boolean` | — |
+| [Draft.Source](../src/main/java/cn/byfragments/resume/revision/Draft.java) | 一对待渲染的 HTML 与 CSS 源文件。 | `html:String`<br>`css:String` | — |
+| [Drafts](../src/main/java/cn/byfragments/resume/revision/Drafts.java) | 每个团队会话持有一份，管理草稿文件、共享目录、已审修订号和正式保存。 | `version:Version`<br>`renderer:Renderer`<br>`store:DocumentService`<br>`privateDir:Path`<br>`bridge:Path`<br>`reviewed:String` | `log:Logger` |
+
+## sandbox
+
+| 类型 | 职责 | 实例字段 | 静态字段 |
+|---|---|---|---|
+| [Bridge](../src/main/java/cn/byfragments/resume/sandbox/Bridge.java) | 沙箱内的 Unix 套接字服务，用线程池处理连接。 | `io:ExecutorService`<br>`server:ServerSocketChannel` | — |
+| [Cccc](../src/main/java/cn/byfragments/resume/sandbox/Cccc.java) | 管理沙箱内 CCCC 的工作目录、群组、通信地址和超时调度。 | `deadlines:ScheduledExecutorService`<br>`address:UnixDomainSocketAddress`<br>`home:Path`<br>`group:String` | `JSON:ObjectMapper`<br>`ROLES:List<String>`<br>`TITLES:List<String>` |
+| [History](../src/main/java/cn/byfragments/resume/sandbox/History.java) | 汇总 CCCC 消息和成员执行记录，生成会话历史。 | `c:Cccc`<br>`transcript:Transcript` | `LOG:System.Logger`<br>`IDLE:long` |
+| [Hooks](../src/main/java/cn/byfragments/resume/sandbox/Hooks.java) | 检查角色工具权限、跟踪会话并上报运行事件。 | — | `sessions:Set<Long>`<br>`files:Set<String>` |
+| [JsonLines](../src/main/java/cn/byfragments/resume/sandbox/JsonLines.java) | 按文件保存读取偏移量，增量读取角色记录。 | `file:Path`<br>`offset:long` | — |
+| [JsonLines.Row](../src/main/java/cn/byfragments/resume/sandbox/JsonLines.java) | 接收一条已读取的记录。 | — | — |
+| [Sandbox](../src/main/java/cn/byfragments/resume/sandbox/Sandbox.java) | 独立 Java 进程的入口，连接团队控制与执行记录。 | `cccc:Cccc`<br>`transcript:Transcript` | — |
+| [Transcript](../src/main/java/cn/byfragments/resume/sandbox/Transcript.java) | 管理各文件读取器和已整理的对话片段。 | `readers:Map<Path, JsonLines>`<br>`parts:List<ObjectNode>` | `PUBLIC_INPUT:Set<String>` |
+
+## account
+
+| 类型 | 职责 | 实例字段 | 静态字段 |
+|---|---|---|---|
+| [AccountController](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 处理验证码、登录、当前账号与用户管理，成功登录时创建新会话。 | `accounts:AccountService` | — |
+| [AccountController.CodeRequest](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 申请验证码时的邮箱。 | `email:String` | — |
+| [AccountController.LoginRequest](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 登录时的邮箱和验证码。 | `email:String`<br>`code:String` | — |
+| [AccountController.StatusRequest](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 管理员提交的账号状态。保留原始 JSON 值类型，仅接受布尔值。 | `enabled:Object` | — |
+| [AccountService](../src/main/java/cn/byfragments/resume/account/AccountService.java) | 处理验证码、登录和账号状态。数据库操作交给 users，投递交给 mail。 | `users:UserMapper`<br>`codes:CodeDigest`<br>`mail:MailSender` | `RANDOM:SecureRandom` |
+| [CodeDigest](../src/main/java/cn/byfragments/resume/account/CodeDigest.java) | 用服务端密钥计算验证码摘要。 | `key:SecretKeySpec` | — |
+| [MailDeliveryException](../src/main/java/cn/byfragments/resume/account/MailDeliveryException.java) | 标识验证码邮件投递失败，由 ApiErrors 返回 502 和重试间隔。 | — | — |
+| [MailSender](../src/main/java/cn/byfragments/resume/account/MailSender.java) | 定义验证码邮件投递接口。 | — | — |
+| [SecurityConfig](../src/main/java/cn/byfragments/resume/account/SecurityConfig.java) | 配置 Spring Security 的公开接口、角色、CSRF、注销与错误响应。 | — | — |
+| [SecurityConfig.SessionUserFilter](../src/main/java/cn/byfragments/resume/account/SecurityConfig.java) | 从 JDBC 会话读取用户 ID，执行绝对过期检查，加载实时账号状态和权限。 | `accounts:AccountService` | — |
+| [SmtpMailSender](../src/main/java/cn/byfragments/resume/account/SmtpMailSender.java) | 复用邮件会话，使用发件人凭据发送验证码卡片。 | `session:Session`<br>`sender:String`<br>`password:String` | `CARD:String` |
+| [User](../src/main/java/cn/byfragments/resume/account/User.java) | 一个账号的身份、角色、启用状态和注册时间。 | `id:String`<br>`email:String`<br>`role:String`<br>`enabled:boolean`<br>`createdAt:Instant` | — |
+| [UserMapper](../src/main/java/cn/byfragments/resume/account/UserMapper.java) | 账号查询和验证码原子操作，由 MyBatis-Plus 生成实现。 | — | — |
+
+## observability
+
+| 类型 | 职责 | 实例字段 | 静态字段 |
+|---|---|---|---|
+| [ApplicationErrors](../src/main/java/cn/byfragments/resume/observability/ApplicationErrors.java) | 将应用 ERROR 事件中的类型与调用位置发给观测模块，排除归档器本身。 | `logger:Logger`<br>`telemetry:Telemetry` | — |
+| [DeepSeekProvider](../src/main/java/cn/byfragments/resume/observability/DeepSeekProvider.java) | 使用模型端点和密钥发起请求，返回上游响应流。 | `http:HttpClient`<br>`base:String`<br>`key:String` | — |
+| [ModelProvider](../src/main/java/cn/byfragments/resume/observability/ModelProvider.java) | 定义上游模型调用边界，测试可用本地响应替换。 | — | — |
+| [ModelProvider.Response](../src/main/java/cn/byfragments/resume/observability/ModelProvider.java) | 单次请求的状态、媒体类型和响应流。 | `status:int`<br>`contentType:String`<br>`body:InputStream` | — |
+| [ModelProxy](../src/main/java/cn/byfragments/resume/observability/ModelProxy.java) | 在沙箱与模型之间转发请求和响应，记录用量。 | `provider:ModelProvider` | — |
+| [ModelProxy.Usage](../src/main/java/cn/byfragments/resume/observability/ModelProxy.java) | 每次推理独立累计文本、首包时间和输入、输出、缓存用量。 | `text:StringBuilder`<br>`span:Span`<br>`meter:Meter`<br>`role:String`<br>`start:long`<br>`first:boolean`<br>`input:int`<br>`output:int`<br>`cached:int` | — |
+| [ObservationController](../src/main/java/cn/byfragments/resume/observability/ObservationController.java) | 处理观测查询，按是否配置归档决定可用能力。 | `archive:Optional<SlsArchive>` | — |
+| [SlsArchive](../src/main/java/cn/byfragments/resume/observability/SlsArchive.java) | 持有日志库配置、阿里云客户端及后台写线程池。 | `project:String`<br>`store:String`<br>`traces:String`<br>`client:Client`<br>`writer:ThreadPoolExecutor` | — |
+| [Telemetry](../src/main/java/cn/byfragments/resume/observability/Telemetry.java) | 统一记录请求、工具和模型操作，关联指标、链路与可选日志归档。 | `model:ModelProxy`<br>`archive:SlsArchive`<br>`tracer:Tracer`<br>`meter:Meter` | — |
+| [Telemetry.Call](../src/main/java/cn/byfragments/resume/observability/Telemetry.java) | 一次观测操作的标识、跨度、起始时间和失败标记。 | `id:String`<br>`span:Span`<br>`start:long`<br>`failed:boolean` | — |
+
+## common
+
+| 类型 | 职责 | 实例字段 | 静态字段 |
+|---|---|---|---|
+| [Api](../src/main/java/cn/byfragments/resume/common/Api.java) | 共享 Jackson 配置与请求参数处理。 | — | `JSON:ObjectMapper` |
+| [ApiError](../src/main/java/cn/byfragments/resume/common/ApiError.java) | 一次业务失败的 HTTP 状态和错误码，消息由父类保存。 | `status:int`<br>`code:String` | — |
+| [ApiErrors](../src/main/java/cn/byfragments/resume/common/ApiErrors.java) | 把业务异常和常见请求错误转成前端错误响应。 | — | — |
+| [SseFeed](../src/main/java/cn/byfragments/resume/common/SseFeed.java) | 一组订阅同一快照的浏览器连接，断开时移除对应连接。 | `clients:CopyOnWriteArraySet<SseEmitter>` | — |
+
+## config
+
+| 类型 | 职责 | 实例字段 | 静态字段 |
+|---|---|---|---|
+| [RuntimeConfig](../src/main/java/cn/byfragments/resume/config/RuntimeConfig.java) | 注册 Jackson、数据目录、渲染器和飞桨 OCR 客户端。 | — | — |
+| [WebConfig](../src/main/java/cn/byfragments/resume/config/WebConfig.java) | 配置 SPA 路由、SSE 响应头及 JSON 请求大小检查。 | — | — |

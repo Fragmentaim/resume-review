@@ -62,7 +62,9 @@ jobs:
           CHROME_PATH: /usr/bin/google-chrome
           CHROME_NO_SANDBOX: 'true'
           TEST_AMQP_URL: amqp://resume:ci-test-password@127.0.0.1:5672/
-          TEST_DATABASE_URL: postgres://resume:ci-test-password@127.0.0.1:5432/resume?sslmode=disable
+          TEST_DATABASE_URL: jdbc:postgresql://127.0.0.1:5432/resume?sslmode=disable
+          TEST_DATABASE_USERNAME: resume
+          TEST_DATABASE_PASSWORD: ci-test-password
         run: mvn -B -ntp clean package
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'pull_request'
@@ -96,7 +98,7 @@ jobs:
           retention-days: 1
 
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_HOST != ''
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_HOST != '' && !contains(github.event.head_commit.message, '[skip deploy]')
     needs: [test, web, team]
     runs-on: ubuntu-latest
     permissions:

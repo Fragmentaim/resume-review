@@ -4,15 +4,15 @@
 
 ## 代码入口
 
-项目使用 Java 17 和 Maven。主服务通过 Javalin 注册 HTTP 接口，用 JDBC 管理七张 PostgreSQL 表。沙箱运行独立的 Java 进程，负责 CCCC 与 Claude Code 的通信和文件权限。参考[调用链与数据设计](docs/architecture.md)、[主服务入口](src/main/java/cn/byfragments/resume/Application.java)和[沙箱入口](src/main/java/cn/byfragments/resume/sandbox/Sandbox.java)。
+项目使用 Java 17 和 Maven。主服务采用 Spring Boot 3.5 和内嵌 Tomcat，使用 MyBatis-Plus 与 HikariCP 访问 PostgreSQL，通过 Spring AMQP 处理 OCR。沙箱运行独立的 Java 进程，负责 CCCC 与 Claude Code 的通信和文件权限。参考[调用链与数据设计](docs/architecture.md)、[类与字段](docs/classes.md)、[主服务入口](src/main/java/cn/byfragments/resume/Application.java)和[沙箱入口](src/main/java/cn/byfragments/resume/sandbox/Sandbox.java)。
 
 ## 部署
 
-单机部署使用 Linux amd64、systemd、Docker Compose 和 cgroup v2。准备好 [团队镜像和启动器](docs/team.md)，从 `.env.example` 复制一份 `.env` 并设置以下值。首次启动自动创建业务表。
+单机部署使用 Linux amd64、systemd、Docker Compose 和 cgroup v2。准备好 [团队镜像和启动器](docs/team.md)，从 `.env.example` 复制一份 `.env` 并设置以下值。首次启动自动创建业务表和 Spring Session JDBC 的两张会话表。原有签名 Cookie 在切换后失效，用户需要重新登录一次。
 
 | 配置 | 用途 |
 | --- | --- |
-| SESSION_SECRET | 至少 32 个字符的随机密钥，用于签名会话和计算验证码摘要 |
+| SESSION_SECRET | 至少 32 个字符的随机密钥，用于计算验证码摘要 |
 | RABBITMQ_PASSWORD、POSTGRES_PASSWORD | 首次建卷前设置，使用独立的随机十六进制密码 |
 | SMTP_ADDR、SMTP_EMAIL、SMTP_PASSWORD | 隐式 TLS 邮件服务器、发件邮箱和 SMTP 授权码 |
 | MODEL_API_KEY、TEAM_MODEL_URL | 服务端模型凭据与 Anthropic 兼容 HTTPS 地址，默认请求 DeepSeek |
@@ -44,6 +44,6 @@ npm --prefix web ci
 npm --prefix web run build
 ```
 
-设置 TEST_DATABASE_URL 和 TEST_AMQP_URL 启用对应集成测试。请使用独立测试库和专用队列。浏览器和 HTTP 验收见[测试说明](testdata/README.md)。
+设置 TEST_DATABASE_URL（JDBC 地址）、TEST_DATABASE_USERNAME、TEST_DATABASE_PASSWORD 和 TEST_AMQP_URL 启用对应集成测试。请使用独立测试库和专用队列。浏览器和 HTTP 验收见[测试说明](testdata/README.md)。
 
 [架构与部署](docs/architecture.md) · [角色与沙箱](docs/team.md) · [角色提示](sandbox/roles/) · [UML](docs/uml/)
