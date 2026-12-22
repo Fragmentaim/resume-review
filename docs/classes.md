@@ -1,6 +1,6 @@
 # Java 类型与字段索引
 
-主源码共 59 个顶层类型、18 个嵌套类型。按声明形式统计为 37 个 class、30 个 record、10 个 interface。不计测试、匿名类、继承字段和框架生成的代理。
+主源码共 59 个顶层类型、17 个嵌套类型。按声明形式统计为 35 个 class、31 个 record、10 个 interface。不计测试、匿名类、继承字段和框架生成的代理。
 
 [调用链](architecture.md) ｜ [类图](uml/classes.puml) ｜ [时序图](uml/review-sequence.puml)
 
@@ -109,10 +109,9 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | [AccountService](../src/main/java/cn/byfragments/resume/account/AccountService.java) | 处理验证码、登录和账号状态。用户与验证码分开访问，投递交给 mail。 | `users:UserMapper`<br>`loginCodes:EmailLoginCodeMapper`<br>`codeDigest:CodeDigest`<br>`mail:MailSender` | `RANDOM:SecureRandom` |
 | [CodeDigest](../src/main/java/cn/byfragments/resume/account/CodeDigest.java) | 用服务端密钥计算验证码摘要。 | `key:byte[]` | — |
 | [EmailLoginCodeMapper](../src/main/java/cn/byfragments/resume/account/EmailLoginCodeMapper.java) | 原子写入和消费验证码，限制重发频率和尝试次数。 | — | — |
-| [LoginSession](../src/main/java/cn/byfragments/resume/account/LoginSession.java) | 验证成功后替换旧会话，保存用户 ID。失败时在验证码事务结束后返回 401。 | `accounts:AccountService` | — |
+| [LoginSession](../src/main/java/cn/byfragments/resume/account/LoginSession.java) | 验证成功后替换旧会话并保存 SecurityContext。失败时在验证码事务结束后返回 401。 | `accounts:AccountService`<br>`contexts:SecurityContextRepository` | — |
 | [MailSender](../src/main/java/cn/byfragments/resume/account/MailSender.java) | 定义验证码邮件投递接口。 | — | — |
 | [SecurityConfig](../src/main/java/cn/byfragments/resume/account/SecurityConfig.java) | 配置 Spring Security 的公开接口、角色、CSRF、注销与错误响应。 | — | — |
-| [SecurityConfig.SessionUserFilter](../src/main/java/cn/byfragments/resume/account/SecurityConfig.java) | 从 JDBC 会话读取用户 ID，执行绝对过期检查，加载实时账号状态和权限。 | `accounts:AccountService` | — |
 | [SmtpMailSender](../src/main/java/cn/byfragments/resume/account/SmtpMailSender.java) | 读取验证码模板并通过 Spring Mail 发送邮件。 | `mail:JavaMailSender`<br>`from:String`<br>`template:String` | — |
 | [User](../src/main/java/cn/byfragments/resume/account/User.java) | 一个账号的身份、角色、启用状态和注册时间。 | `id:UUID`<br>`email:String`<br>`role:String`<br>`enabled:boolean`<br>`createdAt:Instant` | — |
 | [UserMapper](../src/main/java/cn/byfragments/resume/account/UserMapper.java) | 注册、查询和更新用户状态。 | — | — |
@@ -147,4 +146,4 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | 类型 | 职责 | 实例字段 | 静态字段 |
 |---|---|---|---|
 | [RuntimeConfig](../src/main/java/cn/byfragments/resume/config/RuntimeConfig.java) | 注册 PostgreSQL 分页插件、Jackson、数据目录、渲染器和飞桨 OCR 客户端。 | — | — |
-| [WebConfig](../src/main/java/cn/byfragments/resume/config/WebConfig.java) | 配置 SPA 路由和 SSE 响应头。 | — | — |
+| [WebConfig](../src/main/java/cn/byfragments/resume/config/WebConfig.java) | 配置 SPA 路由、SSE 响应头及已认证请求的 Cookie 续期。 | `cookies:CookieSerializer` | — |

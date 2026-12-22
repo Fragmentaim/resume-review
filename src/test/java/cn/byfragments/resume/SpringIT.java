@@ -1,5 +1,6 @@
 package cn.byfragments.resume;
 
+import cn.byfragments.resume.account.User;
 import cn.byfragments.resume.document.DocumentService;
 import cn.byfragments.resume.parsing.PageQueue;
 import cn.byfragments.resume.render.Renderer;
@@ -13,6 +14,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextImpl;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.session.Session;
 import org.springframework.session.SessionRepository;
 import org.springframework.test.annotation.DirtiesContext;
@@ -25,6 +29,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
 
 @SpringBootTest(properties = {
@@ -53,7 +58,9 @@ public abstract class SpringIT {
 
     private static <S extends Session> Cookie cookie(SessionRepository<S> sessions, String id) {
         S session = sessions.createSession();
-        session.setAttribute("userId", id);
+        var user = new User(UUID.fromString(id), id + "@example.test", "user", true, null);
+        var auth = UsernamePasswordAuthenticationToken.authenticated(user, null, List.of());
+        session.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, new SecurityContextImpl(auth));
         sessions.save(session);
         return new Cookie("resume_session", Base64.getEncoder().encodeToString(session.getId().getBytes()));
     }

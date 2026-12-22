@@ -39,10 +39,6 @@ class AccountService {
         return users.selectOne(new QueryWrapper<User>().eq("email", email).eq("enabled", true));
     }
 
-    User activeUser(UUID id) {
-        return users.selectOne(new QueryWrapper<User>().eq("id", id).eq("enabled", true));
-    }
-
     UserPage search(String email, String status, int page, int size) {
         var query = new QueryWrapper<User>().apply(!email.isBlank(), "email ILIKE {0}", "%" + email + "%");
         switch (status) {

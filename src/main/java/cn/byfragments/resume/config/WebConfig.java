@@ -1,16 +1,18 @@
 package cn.byfragments.resume.config;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.context.annotation.Configuration;
+import org.springframework.session.web.http.CookieSerializer;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.config.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @Configuration(proxyBeanMethods = false)
-class WebConfig implements WebMvcConfigurer, HandlerInterceptor {
+record WebConfig(CookieSerializer cookies) implements WebMvcConfigurer, HandlerInterceptor {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(this).addPathPatterns("/api/**");
@@ -18,6 +20,10 @@ class WebConfig implements WebMvcConfigurer, HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest req, HttpServletResponse res, Object handler) {
+        if (req.getDispatcherType() == DispatcherType.REQUEST && req.getUserPrincipal() != null
+                && !req.getRequestURI().equals("/api/auth/login")) {
+            cookies.writeCookieValue(new CookieSerializer.CookieValue(req, res, req.getSession(false).getId()));
+        }
         if (handler instanceof HandlerMethod method && method.getMethod().getReturnType() == SseEmitter.class) {
             res.setHeader("Cache-Control", "no-cache, no-transform");
             res.setHeader("X-Accel-Buffering", "no");

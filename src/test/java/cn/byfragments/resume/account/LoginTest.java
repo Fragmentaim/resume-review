@@ -104,11 +104,15 @@ class LoginTest extends SpringIT {
         assertEquals(604800, cookie.getMaxAge());
         mvc.perform(get("/api/auth/me").cookie(cookie)).andExpect(status().isOk());
         mvc.perform(get("/api/admin/users").cookie(cookie)).andExpect(status().isForbidden());
+        var actor = Api.JSON.readValue(response.getContentAsByteArray(), User.class);
+        assertEquals(actor.id().toString(), jdbc.queryForObject(
+                "SELECT principal_name FROM spring_session WHERE principal_name=?", String.class, actor.id().toString()));
         jdbc.update("UPDATE users SET role='admin' WHERE email=?", email);
+        mvc.perform(get("/api/auth/me").cookie(cookie)).andExpect(status().isUnauthorized());
+        cookie = signIn(email);
         mvc.perform(get("/api/admin/users").param("q",email).cookie(cookie))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.items[0].email").value(email));
-        var actor = Api.JSON.readValue(response.getContentAsByteArray(), User.class);
         mvc.perform(patch("/api/admin/users/{id}/status", actor.id()).cookie(cookie)
                 .with(csrf().asHeader()).contentType("application/json").content("{\"enabled\":false}"))
                 .andExpect(status().isConflict());
@@ -120,11 +124,54 @@ class LoginTest extends SpringIT {
         mvc.perform(update.content("{\"enabled\":false}")).andExpect(status().isNotFound());
         mvc.perform(get("/api/admin/users").param("pageSize", "101").cookie(cookie)).andExpect(status().isBadRequest());
         mvc.perform(get("/api/admin/users").param("page", "0").cookie(cookie)).andExpect(status().isBadRequest());
-        jdbc.update("UPDATE users SET enabled=false WHERE email=?", email);
-        mvc.perform(get("/api/auth/me").cookie(cookie)).andExpect(status().isUnauthorized());
-        jdbc.update("UPDATE users SET enabled=true WHERE email=?", email);
-        jdbc.update("UPDATE spring_session SET creation_time=creation_time-604801000");
-        mvc.perform(get("/api/auth/me").cookie(cookie)).andExpect(status().isUnauthorized());
-        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM spring_session", Integer.class));
+    }
+
+    private jakarta.servlet.http.Cookie signIn(String email) throws Exception {
+        jdbc.update("DELETE FROM email_login_codes WHERE email=?", email);
+        mvc.perform(post("/api/auth/code").with(csrf().asHeader()).contentType("application/json")
+                .content(Api.JSON.writeValueAsBytes(Map.of("email", email)))).andExpect(status().isNoContent());
+        return mvc.perform(post("/api/auth/login").with(csrf().asHeader()).contentType("application/json")
+                .content(Api.JSON.writeValueAsBytes(Map.of("email", email, "code", recorder.sent.get(email)))))
+                .andExpect(status().isOk()).andReturn().getResponse().getCookie("resume_session");
+    }
+
+    @Test
+    void disableRevokesEveryDeviceAndReactivationDoesNotRestoreThem() throws Exception {
+        var adminId = UUID.randomUUID();
+        jdbc.update("INSERT INTO users VALUES(?, 'admin@example.test', 'admin', true, now())", adminId);
+        var admin = signIn("admin@example.test");
+        var first = signIn("devices@example.test");
+        var second = signIn("devices@example.test");
+        var id = jdbc.queryForObject("SELECT id FROM users WHERE email='devices@example.test'", UUID.class);
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM spring_session WHERE principal_name=?", Integer.class, id.toString()));
+        for (boolean enabled : new boolean[]{false, true}) {
+            mvc.perform(patch("/api/admin/users/{id}/status", id).cookie(admin)
+                    .with(csrf().asHeader()).contentType("application/json")
+                    .content(Api.JSON.writeValueAsBytes(Map.of("enabled", enabled)))).andExpect(status().isNoContent());
+            mvc.perform(get("/api/auth/me").cookie(first)).andExpect(status().isUnauthorized());
+            mvc.perform(get("/api/auth/me").cookie(second)).andExpect(status().isUnauthorized());
+        }
+        mvc.perform(get("/api/auth/me").cookie(signIn("devices@example.test"))).andExpect(status().isOk());
+    }
+
+    @Test
+    void renewsSessionAndCookieOnlyWhileActive() throws Exception {
+        var cookie = signIn("sliding@example.test");
+        var id = jdbc.queryForObject("SELECT id::text FROM users WHERE email='sliding@example.test'", String.class);
+        jdbc.update("""
+                UPDATE spring_session SET creation_time=creation_time-864000000,
+                    last_access_time=last_access_time-518400000, expiry_time=expiry_time-518400000
+                WHERE principal_name=?
+                """, id);
+        var refreshed = mvc.perform(get("/api/auth/me").cookie(cookie)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").doesNotExist()).andReturn().getResponse().getCookie("resume_session");
+        assertEquals(cookie.getValue(), refreshed.getValue());
+        assertEquals(604800, refreshed.getMaxAge());
+        assertTrue(refreshed.isHttpOnly());
+        long remaining = jdbc.queryForObject("SELECT expiry_time FROM spring_session WHERE principal_name=?", Long.class, id)
+                - System.currentTimeMillis();
+        assertTrue(remaining > 604740000 && remaining <= 604800000);
+        jdbc.update("UPDATE spring_session SET last_access_time=last_access_time-691200000, expiry_time=expiry_time-691200000 WHERE principal_name=?", id);
+        mvc.perform(get("/api/auth/me").cookie(refreshed)).andExpect(status().isUnauthorized());
     }
 }

@@ -1,6 +1,7 @@
 package cn.byfragments.resume.account;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 
@@ -46,8 +47,8 @@ record AccountController(AccountService accounts, LoginSession sessions) {
     }
 
     @PostMapping("/auth/login")
-    User login(@Valid @RequestBody LoginRequest input, HttpServletRequest request) {
-        return sessions.login(input.email(), input.code(), request);
+    User login(@Valid @RequestBody LoginRequest input, HttpServletRequest request, HttpServletResponse response) {
+        return sessions.login(input.email(), input.code(), request, response);
     }
 
     @GetMapping("/auth/me")

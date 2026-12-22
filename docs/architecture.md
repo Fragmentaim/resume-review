@@ -20,7 +20,7 @@
 
 ## 从用户动作看调用链
 
-1. 浏览器请求进入 Tomcat。Spring Security 通过 SessionUserFilter 读取 JDBC 会话并检查账号状态和角色，文档查询使用登录用户 ID 限定归属。
+1. 浏览器请求进入 Tomcat。Spring Security 通过 HttpSessionSecurityContextRepository 恢复登录身份和权限，文档查询使用登录用户 ID 限定归属。
 2. 上传先渲染文件，再调用 DocumentService.create 或 append。Spring 在方法返回调用方前提交事务。写库失败时清理新文件。提交后 PageQueue 才按页投递 RabbitMQ，队列与数据库不共享事务。
 3. Spring AMQP 监听器消费页任务，通过飞桨接口取得识别块。PageQueue.Changed 是进程内的刷新通知，OcrController 查询最新页状态并用 SseEmitter 推送。重连时重新读取快照。
 4. 打开团队面板只读取快照。首次发消息才经 Unix 套接字唤起独立的 [Sandbox](../src/main/java/cn/byfragments/resume/sandbox/Sandbox.java) 进程。Jetty 仅用于私有套接字通信。CCCC 协调[四个角色](../sandbox/roles/)，[TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) 根据角色和绑定版本处理工具调用。History 合并团队消息与执行记录，TeamSession 合并批注、岗位匹配和草稿后推给浏览器。
@@ -28,7 +28,9 @@
 
 ## 七张业务表
 
-另有两张由 Spring Session JDBC 管理的基础设施表 `spring_session` 和 `spring_session_attributes`。应用只在会话中存用户 ID。登录时更换会话，退出时使服务端会话失效。登录有效期七天，即使一直访问也会按创建时间到期。普通用户无法访问管理员接口。
+另有两张由 Spring Session JDBC 管理的基础设施表 `spring_session` 和 `spring_session_attributes`。登录时替换旧会话，保存 SecurityContext，其中包含用户和权限。User.getName() 返回用户 UUID，作为 spring_session.principal_name 的索引值。后续鉴权无需查询 users 表。Spring Session 按最近访问时间计算七天超时，WebConfig 为已认证的 API 请求刷新 Cookie。退出登录使当前会话失效。
+
+PostgreSQL 触发器 revoke_user_sessions 在账号停用或角色实际变化时，按该用户 UUID 删除所有会话，直接执行 SQL 改角色同样生效。重新启用账号不会恢复已删除的会话。已建立的 SSE 连接不会被数据库删除动作直接断开，重连时重新鉴权。
 
 | 表 | 主键 | 用途 |
 | --- | --- | --- |
