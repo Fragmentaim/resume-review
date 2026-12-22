@@ -11,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -31,6 +32,16 @@ class RendererTest {
         for (String ext : List.of("pdf","docx","doc","png","jpg","exe")) {
             assertThrows(ApiError.class, () -> renderer.upload("fake." + ext, new ByteArrayInputStream(new byte[]{1,2})));
         }
+        try (var files = Files.list(root)) {
+            assertEquals(0, files.count());
+        }
+    }
+
+    @Test void rejectsUploadedHtmlAndCleansFailedDraft() throws Exception {
+        var renderer = new Renderer(root, root.resolve("missing-chrome").toString());
+        var html = new ByteArrayInputStream("<p>test</p>".getBytes(StandardCharsets.UTF_8));
+        assertThrows(ApiError.class, () -> renderer.upload("resume.html", html));
+        assertThrows(IOException.class, () -> renderer.draft("<p>test</p>", ""));
         try (var files = Files.list(root)) {
             assertEquals(0, files.count());
         }
@@ -111,9 +122,15 @@ class RendererTest {
         var renderer = new Renderer(root, System.getenv("CHROME_PATH"));
         var draft = renderer.draft("<p>简历</p>", "p{font-size:20px}");
         assertEquals(List.of(new Page(1,1061,1500)), draft.pages());
+        assertEquals("", draft.originalName());
+        var folder = renderer.path(draft.id());
+        assertFalse(Files.exists(folder.resolve("profile")));
+        assertTrue(Files.readString(folder.resolve("resume.html")).contains("简历"));
         var pdf = renderer.path(draft.id()).resolve("resume.pdf");
         try (var input = Files.newInputStream(pdf)) {
-            assertEquals(draft.pages(), renderer.upload("resume.pdf",input).pages());
+            var copy = renderer.upload("resume.pdf", input);
+            assertEquals(draft.pages(), copy.pages());
+            assertEquals(-1, Files.mismatch(folder.resolve("page-1.png"), renderer.path(copy.id()).resolve("page-1.png")));
         }
     }
 }

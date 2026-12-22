@@ -1,5 +1,8 @@
 package cn.byfragments.resume.render;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.springframework.util.FileSystemUtils.deleteRecursively;
+
 import cn.byfragments.resume.common.ApiError;
 
 import net.coobird.thumbnailator.Thumbnails;
@@ -8,6 +11,7 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.DataNode;
 import org.jsoup.nodes.Element;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -15,7 +19,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -26,7 +29,6 @@ import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 
 import javax.imageio.ImageIO;
-import javax.imageio.ImageReader;
 import javax.imageio.stream.FileImageInputStream;
 
 public final class Renderer {
@@ -53,14 +55,7 @@ public final class Renderer {
 
     public void remove(String key) throws IOException {
         UUID.fromString(key);
-        deleteDirectory(path(key));
-    }
-
-    private static void deleteDirectory(Path dir) throws IOException {
-        if (Files.notExists(dir)) return;
-        try (var files = Files.walk(dir)) {
-            for (Path file : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(file);
-        }
+        deleteRecursively(path(key));
     }
 
     public static String extension(String name) {
@@ -79,52 +74,64 @@ public final class Renderer {
     public Asset upload(String name, InputStream in) throws IOException, InterruptedException {
         String base = Path.of(name.replace('\\','/')).getFileName().toString();
         String ext = extension(base);
-        boolean isPhoto = PHOTOS.contains(ext);
-        if (!(isPhoto || OFFICE_ENTRIES.containsKey(ext) || Set.of(".pdf",".doc",".ppt",".xls").contains(ext))) {
-            throw invalid(FORMAT_ERROR);
-        }
-        Path dir = Files.createDirectory(path(UUID.randomUUID().toString()));
+        if (!PHOTOS.contains(ext) && !OFFICE_ENTRIES.containsKey(ext)
+                && !Set.of(".pdf", ".doc", ".ppt", ".xls").contains(ext)) throw invalid(FORMAT_ERROR);
+        return render(base, ext, in);
+    }
+
+    public Asset draft(String html, String css) throws IOException, InterruptedException {
+        byte[] markup = staticHtml(html, css).getBytes(UTF_8);
+        return render("", ".html", new ByteArrayInputStream(markup));
+    }
+
+    private Asset render(String name, String ext, InputStream source) throws IOException, InterruptedException {
+        String key = UUID.randomUUID().toString();
+        Path dir = Files.createDirectory(path(key));
         try {
-            Path original = dir.resolve("resume" + ext);
-            Files.copy(in, original);
-            if (isPhoto) {
-                return new Asset(dir.getFileName().toString(), base, List.of(photo(original, ext)));
+            Path file = dir.resolve("resume" + ext);
+            Files.copy(source, file);
+            if (PHOTOS.contains(ext)) return new Asset(key, name, List.of(photo(file, ext)));
+            if (ext.equals(".pdf")) checkHeader(file, "%PDF-".getBytes(UTF_8), PDF_ERROR);
+            else {
+                Path profile = dir.resolve("profile");
+                if (ext.equals(".html")) printHtml(file, profile);
+                else convertOffice(file, ext, profile);
+                deleteRecursively(profile);
             }
-            if (!ext.equals(".pdf")) convertOffice(original, ext);
-            else try (var file = Files.newInputStream(original)) {
-                if (!Arrays.equals(file.readNBytes(5), "%PDF-".getBytes(java.nio.charset.StandardCharsets.US_ASCII))) {
-                    throw invalid(PDF_ERROR);
-                }
-            }
-            return rasterize(dir, base);
+            return new Asset(key, name, rasterize(dir));
         } catch (Exception e) {
-            deleteDirectory(dir);
+            deleteRecursively(dir);
             throw e;
         }
     }
 
+    private static void checkHeader(Path file, byte[] expected, String error) throws IOException {
+        try (var input = Files.newInputStream(file)) {
+            if (!Arrays.equals(input.readNBytes(expected.length), expected)) throw invalid(error);
+        }
+    }
+
     private static Page photo(Path original, String ext) throws IOException {
-        Path target = original.resolveSibling("page-1.png");
-        int longest;
+        int side;
         try (var input = new FileImageInputStream(original.toFile())) {
             var readers = ImageIO.getImageReaders(input);
             if (!readers.hasNext()) throw invalid(FORMAT_ERROR);
-            ImageReader reader = readers.next();
+            var reader = readers.next();
             try {
                 reader.setInput(input);
-                longest = Math.max(reader.getWidth(0), reader.getHeight(0));
+                int width = reader.getWidth(0), height = reader.getHeight(0);
+                side = Math.min(3000, Math.max(width, height));
                 String expected = ext.equals(".png") ? "png" : "jpeg";
                 if (!expected.equalsIgnoreCase(reader.getFormatName())
-                        || (long)reader.getWidth(0) * reader.getHeight(0) > 50_000_000) throw invalid(FORMAT_ERROR);
+                        || (long) width * height > 50_000_000) throw invalid(FORMAT_ERROR);
             } finally {
                 reader.dispose();
             }
         }
         try {
-            int side = Math.min(longest, 3000);
             var image = Thumbnails.of(original.toFile()).size(side, side)
                     .useExifOrientation(true).asBufferedImage();
-            ImageIO.write(image, "png", target.toFile());
+            ImageIO.write(image, "png", original.resolveSibling("page-1.png").toFile());
             return new Page(1, image.getWidth(), image.getHeight());
         } catch (javax.imageio.IIOException e) {
             throw invalid(FORMAT_ERROR);
@@ -138,20 +145,17 @@ public final class Renderer {
         Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE);
     }
 
-    private static void convertOffice(Path original, String ext) throws IOException, InterruptedException {
+    private static void convertOffice(Path original, String ext, Path profile) throws IOException, InterruptedException {
         if (OFFICE_ENTRIES.containsKey(ext)) {
             try (var zip = new ZipFile(original.toFile())) {
                 if (zip.getEntry(OFFICE_ENTRIES.get(ext)) == null) throw invalid(FORMAT_ERROR);
             } catch (ZipException e) {
                 throw invalid(FORMAT_ERROR);
             }
-        } else try (var file = Files.newInputStream(original)) {
-            if (!Arrays.equals(file.readNBytes(OLE.length), OLE)) throw invalid(FORMAT_ERROR);
-        }
-        Path dir = original.getParent(), profile = dir.resolve("profile");
+        } else checkHeader(original, OLE, FORMAT_ERROR);
+        Path dir = original.getParent();
         run(new ProcessBuilder("soffice", "-env:UserInstallation=" + profile.toUri(), "--headless",
                 "--convert-to", "pdf", "--outdir", dir.toString(), original.toString()), OFFICE_ERROR);
-        deleteDirectory(profile);
         if (!Files.isRegularFile(dir.resolve("resume.pdf"))) throw invalid(OFFICE_ERROR);
     }
 
@@ -169,7 +173,7 @@ public final class Renderer {
         }
     }
 
-    private static Asset rasterize(Path dir, String original) throws IOException, InterruptedException {
+    private static List<Page> rasterize(Path dir) throws IOException, InterruptedException {
         String pdf = dir.resolve("resume.pdf").toString();
         Path info = dir.resolve("info");
         run(new ProcessBuilder("pdfinfo", "-enc", "UTF-8", pdf).redirectOutput(info.toFile()), PDF_ERROR);
@@ -191,7 +195,7 @@ public final class Renderer {
                 pages.add(new Page(i, input.readInt(), input.readInt()));
             }
         }
-        return new Asset(dir.getFileName().toString(), original, pages);
+        return pages;
     }
 
     static String staticHtml(String markup, String css) {
@@ -220,27 +224,17 @@ public final class Renderer {
         return doc.outerHtml();
     }
 
-    public Asset draft(String html, String css) throws IOException, InterruptedException {
-        String markup = staticHtml(html, css);
-        Path dir = Files.createDirectory(path(UUID.randomUUID().toString()));
-        try {
-            Path file = Files.writeString(dir.resolve("resume.html"), markup);
-            Path profile = dir.resolve("profile");
-            var defaults = Files.createDirectories(profile.resolve("Default"));
-            Files.writeString(defaults.resolve("Preferences"), """
-                    {"profile":{"default_content_setting_values":{"javascript":2}}}
-                    """);
-            var command = new ProcessBuilder(chrome, "--headless", "--disable-dev-shm-usage",
-                    "--disable-background-networking", "--disable-extensions",
-                    "--user-data-dir=" + profile, "--no-pdf-header-footer", "--print-to-pdf=" + dir.resolve("resume.pdf"));
-            if (Boolean.parseBoolean(System.getenv("CHROME_NO_SANDBOX"))) command.command().add("--no-sandbox");
-            command.command().add(file.toUri().toString());
-            run(command, "Chromium 渲染失败");
-            deleteDirectory(profile);
-            return rasterize(dir, "");
-        } catch (Exception e) {
-            deleteDirectory(dir);
-            throw e;
-        }
+    private void printHtml(Path file, Path profile) throws IOException, InterruptedException {
+        Path dir = file.getParent();
+        var defaults = Files.createDirectories(profile.resolve("Default"));
+        Files.writeString(defaults.resolve("Preferences"), """
+                {"profile":{"default_content_setting_values":{"javascript":2}}}
+                """);
+        var command = new ProcessBuilder(chrome, "--headless", "--disable-dev-shm-usage",
+                "--disable-background-networking", "--disable-extensions",
+                "--user-data-dir=" + profile, "--no-pdf-header-footer", "--print-to-pdf=" + dir.resolve("resume.pdf"));
+        if (Boolean.parseBoolean(System.getenv("CHROME_NO_SANDBOX"))) command.command().add("--no-sandbox");
+        command.command().add(file.toUri().toString());
+        run(command, "Chromium 渲染失败");
     }
 }
