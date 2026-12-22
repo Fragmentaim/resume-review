@@ -30,9 +30,12 @@ services:
       - rabbit-data:/var/lib/rabbitmq
   collector:
     image: otel/opentelemetry-collector-contrib:0.130.0
-    command: --config=/etc/otelcol/config.yaml ${SLS_ENDPOINT:+--config=/etc/otelcol/sls.yaml}
+    command: --config=/etc/otelcol/config.yaml ${PG_MONITOR_PASSWORD:+--config=/etc/otelcol/infra.yaml} ${SLS_ENDPOINT:+--config=/etc/otelcol/sls.yaml}
     profiles: [observability]
     container_name: jianping-collector
+    ports: ["127.0.0.1:14318:4318"]
+    labels:
+      jianping.metrics: "${PG_MONITOR_PASSWORD:+enabled}"
     restart: unless-stopped
     networks:
       default:
@@ -40,8 +43,15 @@ services:
       teams: {}
     volumes:
       - ${COLLECTOR_CONFIG:-./otel.yaml}:/etc/otelcol/config.yaml:ro
+      - ${COLLECTOR_INFRA_CONFIG:-./otel-infra.yaml}:/etc/otelcol/infra.yaml:ro
+      - /proc/stat:/host/proc/stat:ro
+      - /proc/loadavg:/host/proc/loadavg:ro
+      - /proc/meminfo:/host/proc/meminfo:ro
+      - /proc/diskstats:/host/proc/diskstats:ro
+      - /proc/net/dev:/host/proc/net/dev:ro
       - ${COLLECTOR_SLS_CONFIG:-./otel-sls.yaml}:/etc/otelcol/sls.yaml:ro
     environment:
+      PG_MONITOR_PASSWORD: ${PG_MONITOR_PASSWORD:-}
       LOGS_BIND: jianping-logs
       SLS_ENDPOINT: ${SLS_ENDPOINT:-}
       SLS_PROJECT: ${SLS_PROJECT:-}
