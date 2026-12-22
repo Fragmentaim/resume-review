@@ -63,7 +63,7 @@ const tools: Record<string, string> = {
 }
 const fields: Record<string, string> = {
   skill:'技能', file_path:'文件', content:'文件内容', old_string:'原文', new_string:'改为',
-  to:'收件人', text:'内容', page_no:'页码', block_ids:'段落', problem:'问题', job_title:'岗位', requirements:'岗位要求',
+  to:'收件人', text:'内容', page_no:'页码', annotations:'批注', block_ids:'段落', problem:'问题', job_title:'岗位', requirements:'岗位要求',
   title:'标题', action:'操作', checklist:'检查项', notes:'说明', detail:'范围', insight:'判断依据', summary:'摘要',
   prompt:'问题', options:'选项', label:'选项', consequence:'影响', question:'提问', mode:'方式', limit:'数量',
   html:'正文源码', css:'排版样式', blocks:'段落', status:'状态', reason:'依据', matched:'是否满足', requirement:'要求',
@@ -155,6 +155,7 @@ function Tool({part, version}: {part: Part; version: string}) {
       return '已读取团队进度' + (ctx?.tasks_version != null ? ' · 任务版本 ' + ctx.tasks_version : '')
     }
     if (part.images) return '共返回 ' + part.images + ' 张页图'
+    if (name === 'add_annotation' && values[0]?.annotation_ids) return '已添加 ' + values[0].annotation_ids.length + ' 条批注'
     if (name === 'list_annotations' && values[0]?.length === 0) return '暂无批注'
     if (name === 'cccc_inbox_read') {
       const letters = values[0]?.messages ?? []

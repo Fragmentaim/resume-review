@@ -68,7 +68,9 @@ final class TeamProtocol {
         var tool = spec.tool();
         ObjectNode input = JSON.valueToTree(tool.inputSchema());
         input.put("additionalProperties", false);
-        if (input.at("/properties/requirements/items") instanceof ObjectNode item) item.put("additionalProperties", false);
+        for (var property : input.path("properties"))
+            if (property.get("items") instanceof ObjectNode item && item.has("properties"))
+                item.put("additionalProperties", false);
         var schema = JSON.convertValue(input, new TypeReference<Map<String, Object>>() {});
         var definition = Tool.builder().name(tool.name()).description(tool.description())
                 .inputSchema(JSON.convertValue(input, JsonSchema.class)).build();

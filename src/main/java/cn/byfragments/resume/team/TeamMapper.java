@@ -52,9 +52,10 @@ interface TeamMapper {
 
     @Insert("""
         INSERT INTO annotations(version_id,id,agent_id,block_ids,problem,ignored,created_at)
-        VALUES(#{version}::uuid,#{id}::uuid,#{role},#{blocks}::jsonb,#{issue},false,now())
+        SELECT #{version}::uuid, id, #{role}, block_ids, problem, false, now()
+        FROM jsonb_to_recordset(#{rows}::jsonb) AS batch(id uuid, block_ids jsonb, problem text)
         """)
-    void annotate(String version, String id, String role, String blocks, String issue);
+    void annotate(String version, String role, String rows);
 
     @Insert("""
         INSERT INTO job_matches(version_id,id,job_title,requirements,created_at)

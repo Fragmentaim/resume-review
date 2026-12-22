@@ -1,5 +1,6 @@
 package cn.byfragments.resume.team;
 
+import static cn.byfragments.resume.common.Api.JSON;
 import static cn.byfragments.resume.common.ApiError.conflict;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -48,10 +49,16 @@ final class TeamMcp {
         return team(context).data.annotations();
     }
 
-    @McpTool(name = "add_annotation", description = "用原文段落编号标注一个具体问题。")
-    public JsonNode annotate(McpTransportContext context, List<String> block_ids, String problem) {
+    @McpTool(name = "add_annotation", description = "多个问题用 annotations 数组一次提交，每项包含 block_ids 和 problem。单条也可直接传这两个字段。两种形式任选一种。")
+    public JsonNode annotate(McpTransportContext context,
+            @McpToolParam(required = false) List<TeamData.Annotation> annotations,
+            @McpToolParam(required = false) List<String> block_ids,
+            @McpToolParam(required = false) String problem) {
         var team = team(context);
-        var result = team.data.annotate((String) context.get("role"), block_ids, problem);
+        String role = (String) context.get("role");
+        if (annotations != null && (block_ids != null || problem != null)) throw conflict("请选择一种批注格式");
+        ObjectNode result = annotations == null ? team.data.annotate(role, block_ids, problem)
+                : JSON.createObjectNode().set("annotation_ids", team.data.annotate(role, annotations));
         team.changed(TeamSession.Part.ANNOTATIONS);
         return result;
     }

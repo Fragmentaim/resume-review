@@ -11,10 +11,10 @@ dependencies:
   - .claude/skills/content-review
   - .claude/skills/content-review/SKILL.md
   deployed_file_hashes:
-    .claude/skills/content-review/SKILL.md: sha256:0a250242890cafe8c5126ef4cf6a8a3c22d8b1d2191b5ab73409ad6482957c85
+    .claude/skills/content-review/SKILL.md: sha256:04c6cd65af026eb5c3b5cb0ae63c48b2e6c8cd5a2ea6bf08ef4255a7feb17eb9
   source: local
   local_path: ../../skills/content-review
-  content_hash: sha256:f45f4b73328ac3b2edf7a3cf89262ab1ab9eff6413c32a817ae47d7b4ea51d5a
+  content_hash: sha256:68343e5dc768837707cdb5ef8be2fed37e452a7b1e42d66dd98f1842b5dfa9e3
 - repo_url: _local/content-rewrite
   name: content-rewrite
   version: unknown
@@ -69,7 +69,7 @@ deployments:
   owners:
   - ../../skills/content-review
   active_owner: ../../skills/content-review
-  content_hash: sha256:0a250242890cafe8c5126ef4cf6a8a3c22d8b1d2191b5ab73409ad6482957c85
+  content_hash: sha256:04c6cd65af026eb5c3b5cb0ae63c48b2e6c8cd5a2ea6bf08ef4255a7feb17eb9
 - kind: project-relative
   target: claude
   value: .claude/skills/content-rewrite

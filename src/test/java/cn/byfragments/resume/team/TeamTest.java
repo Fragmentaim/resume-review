@@ -25,6 +25,7 @@ import cn.byfragments.resume.render.Page;
 import cn.byfragments.resume.render.Renderer;
 import cn.byfragments.resume.revision.Drafts;
 
+import io.modelcontextprotocol.spec.McpSchema.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
@@ -467,5 +468,32 @@ WHERE version_id=?::uuid
         drafts.decide(drafts.submit().path("revision").asText(), false);
         assertEquals("", Files.readString(html));
         assertTrue(Files.exists(tmp.resolve(revision).resolve("resume.pdf")));
+    }
+
+    @Test
+    void batchAnnotationsAreAtomicAndNotifyOnce(@Autowired TeamProtocol protocol) throws Exception {
+        var version = version();
+        var team = teams.owned(new User(owner, "test@example.test", "user", true, null), version.id());
+        var items = List.of(Map.of("block_ids", List.of("P1-B01"), "problem", "描述太短"),
+                Map.of("block_ids", List.of("P1-B01"), "problem", "缺少成果"));
+        var request = new JSONRPCRequest("2.0", "tools/call", 1, new CallToolRequest("add_annotation",
+                Map.of("annotations", items)));
+        var invalid = new JSONRPCRequest("2.0", "tools/call", 2, new CallToolRequest("add_annotation",
+                Map.of("annotations", List.of(items.get(0), Map.of("block_ids", List.of("unknown"), "problem", "无效")))));
+        assertEquals(-32602, protocol.respond(team, "advisor", request).error().code());
+        assertTrue(((CallToolResult) protocol.respond(team, "editor", invalid).result()).isError());
+        assertTrue(team.data.annotations().isEmpty());
+        StepVerifier.create(team.watch())
+                .expectNextMatches(event -> event.data().path("annotations").isEmpty())
+                .then(() -> {
+                    var result = (CallToolResult) protocol.respond(team, "designer", request).result();
+                    var text = ((TextContent) result.content().get(0)).text();
+                    var ids = assertDoesNotThrow(() -> JSON.readTree(text)).path("annotation_ids");
+                    assertEquals(2, ids.size(), text);
+                    assertNotEquals(ids.get(0), ids.get(1));
+                })
+                .expectNextMatches(event -> event.data().size() == 1 && event.data().path("annotations").size() == 2)
+                .then(() -> assertDoesNotThrow(team::close))
+                .expectComplete().verify(Duration.ofSeconds(5));
     }
 }

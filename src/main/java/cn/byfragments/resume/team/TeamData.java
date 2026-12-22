@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 
@@ -36,16 +37,31 @@ record TeamData(TeamMapper mapper, String version) {
         if (mapper.ignore(version, id, ignored) == 0) throw ApiError.notFound();
     }
 
+    record Annotation(List<String> block_ids, String problem) {}
+
     ObjectNode annotate(String role, List<String> ids, String issue) {
-        if (ids.isEmpty() || issue.isBlank()) throw conflict("问题和引用的段落不能为空");
+        if (ids == null || issue == null) throw conflict("请提供段落编号和问题");
+        var created = annotate(role, List.of(new Annotation(ids, issue)));
+        return JSON.createObjectNode().set("annotation_id", created.get(0));
+    }
+
+    ArrayNode annotate(String role, List<Annotation> annotations) {
+        if (annotations.isEmpty()) throw conflict("请至少提供一条批注");
         var valid = mapper.blockIds(version);
-        for (var id : ids) {
-            if (!valid.remove(id))
+        var rows = JSON.createArrayNode();
+        var ids = JSON.createArrayNode();
+        for (var annotation : annotations) {
+            var blocks = annotation.block_ids();
+            if (blocks.isEmpty() || annotation.problem().isBlank()) throw conflict("问题和引用的段落不能为空");
+            if (!valid.containsAll(blocks) || new HashSet<>(blocks).size() != blocks.size())
                 throw conflict("段落编号无效或重复，请重新读取原文");
+            String id = UUID.randomUUID().toString();
+            ids.add(id);
+            rows.addObject().put("id", id).put("problem", annotation.problem().strip())
+                    .set("block_ids", JSON.valueToTree(blocks));
         }
-        String id = UUID.randomUUID().toString();
-        mapper.annotate(version, id, role, JSON.valueToTree(ids).toString(), issue.strip());
-        return JSON.createObjectNode().put("annotation_id", id);
+        mapper.annotate(version, role, rows.toString());
+        return ids;
     }
 
     record Requirement(String requirement, String reason, boolean matched) {}
