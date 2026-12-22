@@ -98,7 +98,7 @@ jobs:
           retention-days: 1
 
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_HOST != ''
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_HOST != '' && !contains(github.event.head_commit.message, '[skip deploy]')
     needs: [test, web, team]
     runs-on: ubuntu-latest
     permissions:

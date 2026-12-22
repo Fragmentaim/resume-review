@@ -33,6 +33,7 @@ import java.util.stream.IntStream;
 
 @Service
 @DependsOnDatabaseInitialization
+@lombok.extern.slf4j.Slf4j
 public final class PageQueue {
     private static final String PAGES = "resume.pages";
     private static final String[] ROUTES = {PAGES, "resume.retry.5s", "resume.retry.30s"};
@@ -96,7 +97,7 @@ public final class PageQueue {
         }
         if (failed != null) {
             events.publishEvent(new Changed(id));
-            System.getLogger(PageQueue.class.getName()).log(System.Logger.Level.ERROR, "OCR 投递失败 " + id, failed);
+            log.error("OCR 投递失败 {}", id, failed);
             throw new ApiError(503, "ocr_queue", "版本已保存，解析投递失败，请刷新后重试解析。");
         }
     }

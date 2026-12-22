@@ -8,11 +8,11 @@
 
 ## 部署
 
-单机部署使用 Linux amd64、systemd、Docker Compose 和 cgroup v2。准备好 [团队镜像和启动器](docs/team.md)，从 `.env.example` 复制一份 `.env` 并设置以下值。首次启动自动创建业务表。
+单机部署使用 Linux amd64、systemd、Docker Compose 和 cgroup v2。准备好 [团队镜像和启动器](docs/team.md)，从 `.env.example` 复制一份 `.env` 并设置以下值。首次启动自动创建业务表和 Spring Session JDBC 的两张会话表。原有签名 Cookie 在切换后失效，用户需要重新登录一次。
 
 | 配置 | 用途 |
 | --- | --- |
-| SESSION_SECRET | 至少 32 个字符的随机密钥，用于签名会话和计算验证码摘要 |
+| SESSION_SECRET | 至少 32 个字符的随机密钥，用于计算验证码摘要 |
 | RABBITMQ_PASSWORD、POSTGRES_PASSWORD | 首次建卷前设置，使用独立的随机十六进制密码 |
 | SMTP_ADDR、SMTP_EMAIL、SMTP_PASSWORD | 隐式 TLS 邮件服务器、发件邮箱和 SMTP 授权码 |
 | MODEL_API_KEY、TEAM_MODEL_URL | 服务端模型凭据与 Anthropic 兼容 HTTPS 地址，默认请求 DeepSeek |

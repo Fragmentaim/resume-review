@@ -2,8 +2,8 @@ package cn.byfragments.resume.workspace;
 
 import cn.byfragments.resume.common.ApiError;
 import cn.byfragments.resume.document.DocumentService;
-import cn.byfragments.resume.document.Version;
 import cn.byfragments.resume.document.UploadResult;
+import cn.byfragments.resume.document.Version;
 import cn.byfragments.resume.parsing.PageQueue;
 import cn.byfragments.resume.render.Asset;
 import cn.byfragments.resume.render.Renderer;
@@ -19,13 +19,13 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.concurrent.Semaphore;
 
 @Service
+@lombok.extern.slf4j.Slf4j
 final class DocumentWorkflow {
     private final DocumentService store;
     private final Renderer renderer;
     private final PageQueue queue;
     private final TeamService teams;
     private final Semaphore uploads = new Semaphore(3);
-    private static final System.Logger LOG = System.getLogger(DocumentWorkflow.class.getName());
 
     DocumentWorkflow(DocumentService store, Renderer renderer, PageQueue queue, TeamService teams) {
         this.store = store;
@@ -89,7 +89,7 @@ final class DocumentWorkflow {
             try {
                 teams.release(v);
             } catch (Exception e) {
-                LOG.log(System.Logger.Level.ERROR, "清理已删除版本 " + v.id(), e);
+                log.error("清理已删除版本失败 {}", v.id(), e);
                 failed = true;
             }
         }

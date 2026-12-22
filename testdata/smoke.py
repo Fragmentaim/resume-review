@@ -17,6 +17,8 @@ def expect(response, status=200):
 
 def login(base, email):
     session = requests.Session()
+    expect(session.get(base + "/api/auth/csrf"), 204)
+    session.headers["X-XSRF-TOKEN"] = session.cookies["XSRF-TOKEN"]
     expect(session.post(base + "/api/auth/code", json={"email": email}), 204)
     expect(session.post(base + "/api/auth/login", json={"email": email, "code": read_code(email)}))
     assert expect(session.get(base + "/api/auth/me")).json()["email"] == email

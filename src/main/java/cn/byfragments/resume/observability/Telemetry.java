@@ -104,6 +104,13 @@ public final class Telemetry {
         }
     }
 
+    void applicationError(String logger, String message, Object details) {
+        try (var call = new Call("", "server", "application." + message)) {
+            call.span.setAttribute("error.type", logger);
+            call.record(Map.of("来源", logger, "事件", message), details, 0);
+        }
+    }
+
     public void runtime(String version, String role, JsonNode event) {
         String kind = event.path("hook_event_name").asText();
         String reason = event.path("reason").asText();

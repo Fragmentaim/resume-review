@@ -52,7 +52,7 @@ const sum = (calls: Entry[], key: 'input' | 'output' | 'cached') =>
   calls.reduce((s, c) => s + (c[key] ?? 0), 0)
 const usage = (calls: Entry[]) => sum(calls, 'input') + sum(calls, 'output')
 const roles = Object.keys(roleLabel) as Role[]
-const kind = (run: Run) => run.kind === 'runtime' ? '运行事件' : run.kind === 'model' ? '模型请求' : '业务工具'
+const kind = (run: Run) => run.kind === 'application' ? '服务异常' : run.kind === 'runtime' ? '运行事件' : run.kind === 'model' ? '模型请求' : '业务工具'
 const status = (run: Run) => run.failed ? '失败' : run.kind === 'runtime' ? '已记录' : '成功'
 const tools: Record<string, string> = {
   SessionStart: '会话开始', SessionEnd: '会话结束', ActorStop: '成员停止', ProcessExit: '进程退出',
@@ -206,7 +206,7 @@ function JsonBlock({ data }: { data: unknown }) {
 function Inspector({ run, entry, close }: { run: Run; entry: Entry; close: () => void }) {
   const [payload, setPayload] = useState<Payload>()
   const [fault, setFault] = useState('')
-  const [tab, setTab] = useState<'input' | 'output'>(run.kind === 'runtime' ? 'output' : 'input')
+  const [tab, setTab] = useState<'input' | 'output'>(['runtime', 'application'].includes(run.kind) ? 'output' : 'input')
   useEffect(() => {
     const ctrl = new AbortController()
     api<Payload>('/admin/observations/' + run.id + '/' + entry.id, { signal: ctrl.signal })
@@ -250,7 +250,7 @@ function Inspector({ run, entry, close }: { run: Run; entry: Entry; close: () =>
       <nav className="obs-nav">
         {(['input', 'output'] as const).map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
-            {t === 'input' ? '输入' : '输出'}
+            {run.kind === 'application' ? (t === 'input' ? '来源' : '异常详情') : t === 'input' ? '输入' : '输出'}
           </button>
         ))}
       </nav>
@@ -270,6 +270,13 @@ function Inspector({ run, entry, close }: { run: Run; entry: Entry; close: () =>
 function Trace({ run, back }: { run: Run; back: () => void }) {
   const entries = run.entries ?? []
   const [entry, select] = useState<Entry | undefined>(entries[0])
+  if (run.kind === 'application' && entry) return (
+    <section>
+      <button className="btn btn-quiet" onClick={back}><ArrowLeft size={15} />运行概览</button>
+      <h2>服务异常 <small>{time(run.start)}</small></h2>
+      <Inspector run={run} entry={entry} close={back} />
+    </section>
+  )
   const width = Math.max(1, run.duration, ...entries.map((e) => e.start - run.start + e.duration))
   return (
     <>
@@ -373,7 +380,7 @@ export function Observations() {
       })
     return () => ctrl.abort()
   }, [refresh])
-  const calls = runs?.filter(r => r.kind !== 'runtime')
+  const calls = runs?.filter(r => r.kind === 'model' || r.kind === 'tool')
   const visible = runs?.filter(
     (r) =>
       (!role || r.entries?.some(e => e.role === role)) &&
@@ -396,7 +403,7 @@ export function Observations() {
               刷新
             </button>
           </div>
-          <p className="muted">近 7 天最新 1,000 条记录，概览不含运行事件</p>
+          <p className="muted">近 7 天最新 1,000 条记录，概览仅统计模型和工具</p>
           {fault && <ErrorNote message={fault} />}
           {!runs && !fault && <Busy />}
           {calls && calls.length > 0 && <Stats runs={calls} />}
@@ -420,6 +427,7 @@ export function Observations() {
                 <option value="model">模型请求</option>
                 <option value="tool">业务工具</option>
                 <option value="runtime">运行事件</option>
+                <option value="application">服务异常</option>
               </select>
               <select aria-label="调用状态" value={state} onChange={(e) => setState(e.target.value)}>
                 <option value="">全部状态</option>
@@ -440,7 +448,7 @@ export function Observations() {
                   {visible?.map((r) => (
                     <tr key={r.id} onClick={() => select(r)}>
                       <td>
-                        {r.entries?.[0] && <span className="obs-person"><Avatar who={r.entries[0].role}/>{roleLabel[r.entries[0].role]}</span>}
+                        {r.kind === 'application' ? '服务端' : r.entries?.[0] && <span className="obs-person"><Avatar who={r.entries[0].role}/>{roleLabel[r.entries[0].role]}</span>}
                       </td>
                       <td><b>{r.entries?.[0] ? label(r.entries[0]) : kind(r)}</b>
                         {r.tool && <small>{r.tool}</small>}
@@ -453,7 +461,7 @@ export function Observations() {
                         </span>
                       </td>
                       <td>{r.kind === 'model' ? fmt(usage(r.entries ?? [])) : '—'}</td>
-                      <td>{r.kind === 'runtime' ? '—' : ms(r.duration)}</td>
+                      <td>{['runtime','application'].includes(r.kind) ? '—' : ms(r.duration)}</td>
                       <td>
                         <button>
                           查看详情 <ChevronRight size={14} />

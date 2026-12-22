@@ -99,7 +99,7 @@ final class SlsArchive implements AutoCloseable {
         for (var row:rows(traces,"logstore-tracing","serviceName:\"resume-review\"",1000)) {
             String name=row.path("spanName").asText();
             String kind=name.equals("llm.chat") ? "model" : name.split("\\.",2)[0];
-            if (!Set.of("model","runtime","tool").contains(kind)) continue;
+            if (!Set.of("model","runtime","tool","application").contains(kind)) continue;
             var attrs=JSON.readTree(row.path("attributes").asText());
             if (!attrs.hasNonNull("run.id")) continue;
             double start=row.path("startTime").asDouble()/1e6;

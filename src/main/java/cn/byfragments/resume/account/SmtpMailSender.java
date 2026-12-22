@@ -43,7 +43,7 @@ final class SmtpMailSender implements MailSender {
     }
 
     @Override
-    public void send(String recipient, String code) throws IOException {
+    public void send(String recipient, String code) {
         try {
             var message = new MimeMessage(session);
             message.setFrom(new InternetAddress(sender, "简评", "UTF-8"));
@@ -52,8 +52,8 @@ final class SmtpMailSender implements MailSender {
             message.setText(CARD.formatted(code), "UTF-8", "html");
             message.setHeader("Content-Transfer-Encoding", "base64");
             Transport.send(message, sender, password);
-        } catch (MessagingException e) {
-            throw new IOException("验证码邮件发送失败", e);
+        } catch (MessagingException | IOException e) {
+            throw new MailDeliveryException(e);
         }
     }
 

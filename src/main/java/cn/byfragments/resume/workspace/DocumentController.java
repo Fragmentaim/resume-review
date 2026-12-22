@@ -10,8 +10,8 @@ import cn.byfragments.resume.common.ApiError;
 import cn.byfragments.resume.document.DocumentDetail;
 import cn.byfragments.resume.document.DocumentService;
 import cn.byfragments.resume.document.DocumentSummary;
-import cn.byfragments.resume.document.Version;
 import cn.byfragments.resume.document.UploadResult;
+import cn.byfragments.resume.document.Version;
 import cn.byfragments.resume.render.Renderer;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -21,6 +21,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -33,48 +34,48 @@ import java.util.List;
 @RequestMapping("/api")
 record DocumentController(DocumentService store, DocumentWorkflow workflow, Renderer renderer) {
     @GetMapping("/documents")
-    List<DocumentSummary> summaries(@RequestAttribute("user") User user) {
+    List<DocumentSummary> summaries(@AuthenticationPrincipal User user) {
         return store.summaries(user.id());
     }
 
     @GetMapping("/documents/{id}")
-    DocumentDetail detail(@RequestAttribute("user") User user, @PathVariable String id) {
+    DocumentDetail detail(@AuthenticationPrincipal User user, @PathVariable String id) {
         return store.detail(user.id(),Api.id(id));
     }
 
     @PatchMapping("/documents/{id}")
     @ResponseStatus(NO_CONTENT)
-    void renameDocument(@RequestAttribute("user") User user, @PathVariable String id, @RequestBody JsonNode body) {
+    void renameDocument(@AuthenticationPrincipal User user, @PathVariable String id, @RequestBody JsonNode body) {
         store.renameDocument(user.id(),Api.id(id),body.path("title").asText("").strip());
     }
 
     @DeleteMapping("/documents/{id}")
     @ResponseStatus(NO_CONTENT)
-    void deleteDocument(@RequestAttribute("user") User user, @PathVariable String id) {
+    void deleteDocument(@AuthenticationPrincipal User user, @PathVariable String id) {
         workflow.delete(user.id(),Api.id(id),null);
     }
 
     @DeleteMapping("/versions/{id}")
     @ResponseStatus(NO_CONTENT)
-    void deleteVersion(@RequestAttribute("user") User user, @PathVariable String id) {
+    void deleteVersion(@AuthenticationPrincipal User user, @PathVariable String id) {
         workflow.delete(user.id(),null,Api.id(id));
     }
 
     @PutMapping("/versions/{id}/selection")
     @ResponseStatus(NO_CONTENT)
-    void select(@RequestAttribute("user") User user, @PathVariable String id) {
+    void select(@AuthenticationPrincipal User user, @PathVariable String id) {
         store.select(store.version(user.id(),id));
     }
 
     @PatchMapping("/versions/{id}")
     @ResponseStatus(NO_CONTENT)
-    void renameVersion(@RequestAttribute("user") User user, @PathVariable String id, @RequestBody JsonNode body) {
+    void renameVersion(@AuthenticationPrincipal User user, @PathVariable String id, @RequestBody JsonNode body) {
         store.renameVersion(store.version(user.id(),id),body.path("name").asText("").strip());
     }
 
     @PostMapping({"/documents","/documents/{id}/versions"})
     @ResponseStatus(CREATED)
-    UploadResult upload(@RequestAttribute("user") User user, @PathVariable(required=false) String id,
+    UploadResult upload(@AuthenticationPrincipal User user, @PathVariable(required=false) String id,
                   @RequestParam(required=false) MultipartFile file, @RequestParam(required=false) String title,
                   @RequestParam(required=false) String parentVersionId) throws Exception {
         if (file == null) throw new ApiError(400, "upload", "请上传简历文件");
@@ -85,7 +86,7 @@ record DocumentController(DocumentService store, DocumentWorkflow workflow, Rend
     }
 
     @GetMapping("/versions/{id}/file")
-    ResponseEntity<FileSystemResource> file(@RequestAttribute("user") User user, @PathVariable String id,
+    ResponseEntity<FileSystemResource> file(@AuthenticationPrincipal User user, @PathVariable String id,
                                             HttpServletRequest request) throws IOException {
         Version v = store.version(user.id(),id);
         HttpHeaders headers = new HttpHeaders();

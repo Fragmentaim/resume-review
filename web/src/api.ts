@@ -13,6 +13,13 @@ async function check(response: Response) {
 }
 
 export async function api<T>(route: string, init?: RequestInit): Promise<T> {
+  if (init?.method && init.method !== 'GET') {
+    const token = () => document.cookie.match(/(?:^|; *)XSRF-TOKEN=([^;]+)/)?.[1]
+    if (!token()) await check(await fetch('/api/auth/csrf'))
+    const headers = new Headers(init.headers)
+    headers.set('X-XSRF-TOKEN', token() ?? '')
+    init = { ...init, headers }
+  }
   const response = await check(await fetch('/api' + route, init))
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>

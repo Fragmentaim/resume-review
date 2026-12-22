@@ -20,13 +20,15 @@
 
 ## 从用户动作看调用链
 
-1. 浏览器请求进入 Tomcat。AuthInterceptor 验证会话和账号状态，文档查询使用登录用户 ID 限定归属。
+1. 浏览器请求进入 Tomcat。Spring Security 通过 SessionUserFilter 读取 JDBC 会话并检查账号状态和角色，文档查询使用登录用户 ID 限定归属。
 2. 上传先渲染文件，再调用 DocumentService.create 或 append。Spring 在方法返回调用方前提交事务。写库失败时清理新文件。提交后 PageQueue 才按页投递 RabbitMQ，队列与数据库不共享事务。
 3. Spring AMQP 监听器消费页任务，通过飞桨接口取得识别块。PageQueue.Changed 是进程内的刷新通知，OcrController 查询最新页状态并用 SseEmitter 推送。重连时重新读取快照。
 4. 打开团队面板只读取快照。首次发消息才经 Unix 套接字唤起独立的 [Sandbox](../src/main/java/cn/byfragments/resume/sandbox/Sandbox.java) 进程。Jetty 仅用于私有套接字通信。CCCC 协调[四个角色](../sandbox/roles/)，[TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) 根据角色和绑定版本处理工具调用。History 合并团队消息与执行记录，TeamSession 合并批注、岗位匹配和草稿后推给浏览器。
 5. 用户采纳候选稿后可以另存为新版本。保存会追加子版本。若用户已切到其他版本，后台完成的 AI 稿不会切走当前版本。
 
 ## 七张业务表
+
+另有两张由 Spring Session JDBC 管理的基础设施表 `spring_session` 和 `spring_session_attributes`。应用只在会话中存用户 ID。登录时更换会话，退出时使服务端会话失效。登录有效期七天，即使一直访问也会按创建时间到期。普通用户无法访问管理员接口。
 
 | 表 | 主键 | 用途 |
 | --- | --- | --- |
@@ -44,6 +46,8 @@
 
 | 方法与路径 | 行为 |
 | --- | --- |
+| GET /api/auth/csrf | 首次写操作前获取 XSRF-TOKEN Cookie，写请求通过 X-XSRF-TOKEN 头回传 |
+| GET /api/auth/me | 当前登录用户 |
 | POST /api/auth/code、/api/auth/login、/api/auth/logout | 邮箱验证与会话 |
 | GET、POST /api/documents | 列出、创建简历 |
 | GET /api/documents/{id}、POST /api/documents/{id}/versions | 查看简历、上传新版本 |
@@ -61,11 +65,13 @@
 
 ## 升级与运行
 
-生产环境使用 [release.yml](../.github/workflows/release.yml)。Java、前端和 CCCC 沙箱分别构建验证。GitHub Actions 将经过测试的 JAR、运行时和静态文件经 SSH 送到 ECS。ECS 复用 ACR 中按摘要固定的文档处理基础层，经内网推送新镜像，再按摘要部署。沙箱按对应源文件的 Git 索引摘要复用。部署脚本安装 systemd 启动器，更新应用并检查首页。升级时运行中的团队会停止，会话目录保留。
+合并提交消息含 `[skip deploy]` 时只验证，不发布。生产环境使用 [release.yml](../.github/workflows/release.yml)。Java、前端和 CCCC 沙箱分别构建验证。GitHub Actions 将经过测试的 JAR、运行时和静态文件经 SSH 送到 ECS。ECS 复用 ACR 中按摘要固定的文档处理基础层，经内网推送新镜像，再按摘要部署。沙箱按对应源文件的 Git 索引摘要复用。部署脚本安装 systemd 启动器，更新应用并检查首页。升级时运行中的团队会停止，会话目录保留。
 
 从旧任务表迁移前备份数据库、文件卷和配置，等待未完成任务结束。部署脚本停止旧服务并执行 teams.sql。验证批注、岗位卡片和新入口后，管理员在 PostgreSQL 执行 retire-runs.sql，并仅在旧队列空闲且无消息时删除 resume.runs。旧运行日志、评分与回放仅保留于备份。删除旧表后如需恢复旧系统，应使用匹配的备份。
 
 ## 可观测性
+
+主服务的 Logback 在应用包上监听 ERROR，记录日志模板、异常类型和应用调用位置。服务异常可在观测页按类型筛选，不计入模型与工具统计。SLS 归档器本身的错误仅保留本地日志，避免递归上报。
 
 通过 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT、OTEL_EXPORTER_OTLP_METRICS_ENDPOINT 和 OTEL_EXPORTER_OTLP_HEADERS 设置服务端上报。每次模型请求或业务工具调用单独记录耗时、版本和成员。模型请求额外记录返回的用量和首个增量耗时。
 

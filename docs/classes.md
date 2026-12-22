@@ -1,6 +1,6 @@
 # Java 类型与字段索引
 
-主源码共 55 个顶层类型、14 个嵌套类型。按声明形式统计为 33 个 class、27 个 record、9 个 interface。不计测试、匿名类、继承字段和框架生成的代理。
+主源码共 57 个顶层类型、18 个嵌套类型。按声明形式统计为 38 个 class、28 个 record、9 个 interface。不计测试、匿名类、继承字段和框架生成的代理。
 
 [调用链](architecture.md) ｜ [类图](uml/classes.puml) ｜ [时序图](uml/review-sequence.puml)
 
@@ -23,7 +23,7 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | 类型 | 职责 | 实例字段 | 静态字段 |
 |---|---|---|---|
 | [DocumentController](../src/main/java/cn/byfragments/resume/workspace/DocumentController.java) | 解析上传和文档请求，返回资源或业务结果。 | `store:DocumentService`<br>`workflow:DocumentWorkflow`<br>`renderer:Renderer` | — |
-| [DocumentWorkflow](../src/main/java/cn/byfragments/resume/workspace/DocumentWorkflow.java) | 协调上传和删除。uploads 控制并行渲染数量，删除后通知团队释放资源。 | `store:DocumentService`<br>`renderer:Renderer`<br>`queue:PageQueue`<br>`teams:TeamService`<br>`uploads:Semaphore` | `LOG:System.Logger` |
+| [DocumentWorkflow](../src/main/java/cn/byfragments/resume/workspace/DocumentWorkflow.java) | 协调上传和删除。uploads 控制并行渲染数量，删除后通知团队释放资源。 | `store:DocumentService`<br>`renderer:Renderer`<br>`queue:PageQueue`<br>`teams:TeamService`<br>`uploads:Semaphore` | — |
 
 ## document
 
@@ -102,11 +102,16 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 
 | 类型 | 职责 | 实例字段 | 静态字段 |
 |---|---|---|---|
-| [AccountController](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 接收登录请求，设置或清除会话 Cookie。secure 控制 HTTPS 限制。 | `accounts:AccountService`<br>`sessions:Sessions`<br>`secure:boolean` | — |
-| [AccountService](../src/main/java/cn/byfragments/resume/account/AccountService.java) | 处理验证码、登录和账号状态。数据库操作交给 users，投递交给 mail。 | `users:UserMapper`<br>`sessions:Sessions`<br>`mail:MailSender` | `RANDOM:SecureRandom` |
-| [AuthInterceptor](../src/main/java/cn/byfragments/resume/account/AuthInterceptor.java) | 校验请求身份，把当前用户写入请求属性。 | `accounts:AccountService` | `COOKIE:String` |
+| [AccountController](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 处理验证码、登录、当前账号与用户管理，成功登录时创建新会话。 | `accounts:AccountService` | — |
+| [AccountController.CodeRequest](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 申请验证码时的邮箱。 | `email:String` | — |
+| [AccountController.LoginRequest](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 登录时的邮箱和验证码。 | `email:String`<br>`code:String` | — |
+| [AccountController.StatusRequest](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 管理员提交的账号状态。保留原始 JSON 值类型，仅接受布尔值。 | `enabled:Object` | — |
+| [AccountService](../src/main/java/cn/byfragments/resume/account/AccountService.java) | 处理验证码、登录和账号状态。数据库操作交给 users，投递交给 mail。 | `users:UserMapper`<br>`codes:CodeDigest`<br>`mail:MailSender` | `RANDOM:SecureRandom` |
+| [CodeDigest](../src/main/java/cn/byfragments/resume/account/CodeDigest.java) | 用服务端密钥计算验证码摘要。 | `key:SecretKeySpec` | — |
+| [MailDeliveryException](../src/main/java/cn/byfragments/resume/account/MailDeliveryException.java) | 标识验证码邮件投递失败，由 ApiErrors 返回 502 和重试间隔。 | — | — |
 | [MailSender](../src/main/java/cn/byfragments/resume/account/MailSender.java) | 定义验证码邮件投递接口。 | — | — |
-| [Sessions](../src/main/java/cn/byfragments/resume/account/Sessions.java) | 用服务端密钥签发和验证登录凭据。 | `key:SecretKeySpec` | `AGE:int`<br>`TOKEN:Pattern` |
+| [SecurityConfig](../src/main/java/cn/byfragments/resume/account/SecurityConfig.java) | 配置 Spring Security 的公开接口、角色、CSRF、注销与错误响应。 | — | — |
+| [SecurityConfig.SessionUserFilter](../src/main/java/cn/byfragments/resume/account/SecurityConfig.java) | 从 JDBC 会话读取用户 ID，执行绝对过期检查，加载实时账号状态和权限。 | `accounts:AccountService` | — |
 | [SmtpMailSender](../src/main/java/cn/byfragments/resume/account/SmtpMailSender.java) | 复用邮件会话，使用发件人凭据发送验证码卡片。 | `session:Session`<br>`sender:String`<br>`password:String` | `CARD:String` |
 | [User](../src/main/java/cn/byfragments/resume/account/User.java) | 一个账号的身份、角色、启用状态和注册时间。 | `id:String`<br>`email:String`<br>`role:String`<br>`enabled:boolean`<br>`createdAt:Instant` | — |
 | [UserMapper](../src/main/java/cn/byfragments/resume/account/UserMapper.java) | 账号查询和验证码原子操作，由 MyBatis-Plus 生成实现。 | — | — |
@@ -115,6 +120,7 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 
 | 类型 | 职责 | 实例字段 | 静态字段 |
 |---|---|---|---|
+| [ApplicationErrors](../src/main/java/cn/byfragments/resume/observability/ApplicationErrors.java) | 将应用 ERROR 事件中的类型与调用位置发给观测模块，排除归档器本身。 | `logger:Logger`<br>`telemetry:Telemetry` | — |
 | [DeepSeekProvider](../src/main/java/cn/byfragments/resume/observability/DeepSeekProvider.java) | 使用模型端点和密钥发起请求，返回上游响应流。 | `http:HttpClient`<br>`base:String`<br>`key:String` | — |
 | [ModelProvider](../src/main/java/cn/byfragments/resume/observability/ModelProvider.java) | 定义上游模型调用边界，测试可用本地响应替换。 | — | — |
 | [ModelProvider.Response](../src/main/java/cn/byfragments/resume/observability/ModelProvider.java) | 单次请求的状态、媒体类型和响应流。 | `status:int`<br>`contentType:String`<br>`body:InputStream` | — |
@@ -139,4 +145,4 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | 类型 | 职责 | 实例字段 | 静态字段 |
 |---|---|---|---|
 | [RuntimeConfig](../src/main/java/cn/byfragments/resume/config/RuntimeConfig.java) | 注册 Jackson、数据目录、渲染器和飞桨 OCR 客户端。 | — | — |
-| [WebConfig](../src/main/java/cn/byfragments/resume/config/WebConfig.java) | 注册身份拦截器与 Web 请求规则。 | `auth:AuthInterceptor` | — |
+| [WebConfig](../src/main/java/cn/byfragments/resume/config/WebConfig.java) | 配置 SPA 路由、SSE 响应头及 JSON 请求大小检查。 | — | — |

@@ -8,6 +8,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -29,12 +30,12 @@ final class OcrController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void retry(@RequestAttribute("user") User user, @PathVariable String id) throws Exception {
+    void retry(@AuthenticationPrincipal User user, @PathVariable String id) throws Exception {
         queue.retryFailed(documents.version(user.id(), id).id());
     }
 
     @GetMapping(produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    SseEmitter watch(@RequestAttribute("user") User user, @PathVariable String id) {
+    SseEmitter watch(@AuthenticationPrincipal User user, @PathVariable String id) {
         String version = documents.version(user.id(), id).id();
         var emitter = new SseEmitter(0L);
         streams.compute(version, (key, existing) -> {
