@@ -54,7 +54,9 @@ public abstract class SpringIT {
     static void isolate(DynamicPropertyRegistry props) throws IOException {
         var schema = "test_" + UUID.randomUUID().toString().replace("-", "");
         Path directory = Files.createTempDirectory(Path.of("/tmp"),"jp-");
-        props.add("DATABASE_URL", () -> System.getenv("TEST_DATABASE_URL"));
+        props.add("spring.datasource.url", () -> System.getenv("TEST_DATABASE_URL"));
+        props.add("spring.datasource.username", () -> System.getenv("TEST_DATABASE_USERNAME"));
+        props.add("spring.datasource.password", () -> System.getenv("TEST_DATABASE_PASSWORD"));
         props.add("AMQP_URL", () -> System.getenv().getOrDefault("TEST_AMQP_URL","amqp://localhost/"));
         props.add("spring.datasource.hikari.connection-init-sql",
                 () -> "CREATE SCHEMA IF NOT EXISTS " + schema + "; SET search_path TO " + schema);

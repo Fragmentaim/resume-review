@@ -44,6 +44,6 @@ npm --prefix web ci
 npm --prefix web run build
 ```
 
-设置 TEST_DATABASE_URL 和 TEST_AMQP_URL 启用对应集成测试。请使用独立测试库和专用队列。浏览器和 HTTP 验收见[测试说明](testdata/README.md)。
+设置 TEST_DATABASE_URL（JDBC 地址）、TEST_DATABASE_USERNAME、TEST_DATABASE_PASSWORD 和 TEST_AMQP_URL 启用对应集成测试。请使用独立测试库和专用队列。浏览器和 HTTP 验收见[测试说明](testdata/README.md)。
 
 [架构与部署](docs/architecture.md) · [角色与沙箱](docs/team.md) · [角色提示](sandbox/roles/) · [UML](docs/uml/)

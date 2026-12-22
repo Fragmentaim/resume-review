@@ -20,10 +20,13 @@ mail_pid=$!
 
 ## 2　启动测试服务
 
-设置 MODEL_API_KEY 和 PADDLEOCR_ACCESS_TOKEN。上传会向飞桨发送合成页图，脚本不会向真实模型发消息。准备隔离的 RabbitMQ 测试实例，并设置 `DATABASE_URL` 指向空的测试库。请使用独立的文件目录，避免把演示段落写进正式版本。下方用 keytool 为测试进程创建独立的邮件证书信任库。
+设置 MODEL_API_KEY 和 PADDLEOCR_ACCESS_TOKEN。上传会向飞桨发送合成页图，脚本不会向真实模型发消息。准备隔离的 RabbitMQ 测试实例，并将下方 PostgreSQL 连接参数替换为空测试库的配置。请使用独立的文件目录，避免把演示段落写进正式版本。下方用 keytool 为测试进程创建独立的邮件证书信任库。
 
 ```sh
-export SESSION_SECRET="$(openssl rand -hex 32)" HTTP_ADDR=127.0.0.1:8081
+export SESSION_SECRET="$(openssl rand -hex 32)" SERVER_PORT=8081
+export PGHOST=127.0.0.1 PGPORT=5432 PGDATABASE=resume_test PGUSER=resume PGPASSWORD=local-test
+export SPRING_DATASOURCE_URL="jdbc:postgresql://$PGHOST:$PGPORT/$PGDATABASE?sslmode=disable"
+export SPRING_DATASOURCE_USERNAME="$PGUSER" SPRING_DATASOURCE_PASSWORD="$PGPASSWORD"
 export SMTP_ADDR=127.0.0.1:14650 SMTP_EMAIL=mail@example.test SMTP_PASSWORD=local-test
 export AMQP_URL=amqp://resume:local-test@127.0.0.1:5672/ DATA_DIR="$MAIL_ROOT/data"
 export COOKIE_SECURE=false
@@ -41,7 +44,7 @@ server_pid=$!
 在同一终端运行。两个脚本都会请求管理员验证码，按单邮箱限制至少间隔 60 秒。浏览器截图参数可省略。
 
 ```sh
-psql "$DATABASE_URL" -c "INSERT INTO users (id,email,role,enabled,created_at) VALUES (gen_random_uuid(),'admin@example.test','admin',true,now())"
+psql -c "INSERT INTO users (id,email,role,enabled,created_at) VALUES (gen_random_uuid(),'admin@example.test','admin',true,now())"
 python testdata/smoke.py
 sleep 60
 python testdata/browser_smoke.py --screenshots "$MAIL_ROOT/shots"
