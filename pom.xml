@@ -11,6 +11,7 @@
   <version>1.0</version>
   <properties>
     <java.version>17</java.version>
+    <mybatis-plus.version>3.5.12</mybatis-plus.version>
     <opentelemetry.version>1.49.0</opentelemetry.version>
   </properties>
   <dependencyManagement>
@@ -62,7 +63,12 @@
     <dependency>
       <groupId>com.baomidou</groupId>
       <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
-      <version>3.5.12</version>
+      <version>${mybatis-plus.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.baomidou</groupId>
+      <artifactId>mybatis-plus-jsqlparser</artifactId>
+      <version>${mybatis-plus.version}</version>
     </dependency>
     <dependency>
       <groupId>org.postgresql</groupId>

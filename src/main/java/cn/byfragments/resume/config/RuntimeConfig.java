@@ -5,6 +5,9 @@ import cn.byfragments.resume.parsing.OcrProvider;
 import cn.byfragments.resume.parsing.PaddleOcrProvider;
 import cn.byfragments.resume.render.Renderer;
 
+import com.baomidou.mybatisplus.annotation.DbType;
+import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -16,6 +19,13 @@ import java.nio.file.Path;
 
 @Configuration(proxyBeanMethods = false)
 class RuntimeConfig {
+    @Bean
+    MybatisPlusInterceptor mybatisPlusInterceptor() {
+        var interceptor = new MybatisPlusInterceptor();
+        interceptor.addInnerInterceptor(new PaginationInnerInterceptor(DbType.POSTGRE_SQL));
+        return interceptor;
+    }
+
     @Bean ObjectMapper objectMapper() { return Api.JSON; }
     @Bean Path dataDirectory(@Value("${DATA_DIR:data}") Path root) { return root; }
     @Bean Renderer renderer(Path root, @Value("${CHROME_PATH:}") String chrome) throws IOException {

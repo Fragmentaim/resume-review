@@ -35,6 +35,24 @@ class LoginTest extends SpringIT {
     @Autowired RecordingMailSender recorder;
 
     @Test
+    void pagesFilteredUsersInStableOrder(@Autowired AccountService accounts) {
+        jdbc.update("""
+                INSERT INTO users (id, email, role, enabled, created_at)
+                SELECT gen_random_uuid(), 'paging' || n || '@example.test', 'user', n <> 2,
+                       timestamp '2025-01-01' + n * interval '1 day'
+                FROM generate_series(1, 4) AS n
+                """);
+        var second = accounts.search("PAGING", "enabled", 2, 2);
+        assertEquals(3, second.total());
+        assertEquals(1, second.items().size());
+        assertEquals("paging1@example.test", second.items().get(0).email());
+        var beyond = accounts.search("paging", "", 3, 2);
+        assertTrue(beyond.items().isEmpty());
+        assertEquals(4, beyond.total());
+        assertEquals(1, accounts.search("", "disabled", 1, 10).total());
+    }
+
+    @Test
     void rejectsMissingCsrfAndMapsMailFailure() throws Exception {
         var req = post("/api/auth/code").contentType("application/json")
                 .content("{\"email\":\"fail@example.test\"}");
