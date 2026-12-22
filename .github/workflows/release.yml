@@ -148,7 +148,7 @@ jobs:
           target="$DEPLOY_USER@$DEPLOY_HOST"
           release="resume-review/releases/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           ssh "${ssh_options[@]}" "$target" "mkdir -p '$release'"
-          scp "${ssh_options[@]}" compose.yaml compose.deploy.yaml otel.yaml scripts/deploy.sh scripts/install-team.sh scripts/launch-team.sh scripts/teams.sql "$target:$release/"
+          scp "${ssh_options[@]}" compose.yaml compose.deploy.yaml otel.yaml otel-sls.yaml scripts/deploy.sh scripts/install-team.sh scripts/launch-team.sh scripts/teams.sql "$target:$release/"
 
           team_hash=$(git ls-files -s -- sandbox | sha256sum | cut -d ' ' -f 1)
           team_image="resume-team:$team_hash"

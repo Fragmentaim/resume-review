@@ -29,14 +29,25 @@ services:
     volumes:
       - rabbit-data:/var/lib/rabbitmq
   collector:
-    image: otel/opentelemetry-collector:0.130.0
+    image: otel/opentelemetry-collector-contrib:0.130.0
+    command: --config=/etc/otelcol/config.yaml ${SLS_ENDPOINT:+--config=/etc/otelcol/sls.yaml}
     profiles: [observability]
     container_name: jianping-collector
     restart: unless-stopped
-    networks: [default, teams]
+    networks:
+      default:
+        aliases: [jianping-logs]
+      teams: {}
     volumes:
       - ${COLLECTOR_CONFIG:-./otel.yaml}:/etc/otelcol/config.yaml:ro
+      - ${COLLECTOR_SLS_CONFIG:-./otel-sls.yaml}:/etc/otelcol/sls.yaml:ro
     environment:
+      LOGS_BIND: jianping-logs
+      SLS_ENDPOINT: ${SLS_ENDPOINT:-}
+      SLS_PROJECT: ${SLS_PROJECT:-}
+      SLS_LOGSTORE: ${SLS_LOGSTORE:-}
+      SLS_ACCESS_KEY_ID: ${SLS_ACCESS_KEY_ID:-}
+      SLS_ACCESS_KEY_SECRET: ${SLS_ACCESS_KEY_SECRET:-}
       TRACES_URL: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-${OTEL_EXPORTER_OTLP_ENDPOINT:-}/v1/traces}
       METRICS_URL: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:-${OTEL_EXPORTER_OTLP_ENDPOINT:-}/v1/metrics}
       CLOUD_HEADERS: ${COLLECTOR_HEADERS:-}
@@ -52,6 +63,7 @@ services:
     stop_grace_period: 35s
     env_file: .env
     environment:
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: ${SLS_ENDPOINT:+http://jianping-logs:4319/v1/logs}
       SERVER_ADDRESS: jianping-web
       TEAM_HTTP_HOST: jianping-gateway
       TEAM_HTTP_PORT: "9741"

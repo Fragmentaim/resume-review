@@ -154,14 +154,13 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 
 | 类型 | 职责 | 实例字段 | 静态字段 |
 |---|---|---|---|
-| [ApplicationErrors](../src/main/java/cn/byfragments/resume/observability/ApplicationErrors.java) | 将应用 ERROR 事件中的类型与调用位置发给观测模块，排除归档器本身。 | `logger:Logger`<br>`telemetry:Telemetry` | — |
 | [DeepSeekProvider](../src/main/java/cn/byfragments/resume/observability/DeepSeekProvider.java) | 使用模型端点和密钥发起请求，返回上游响应流。 | `http:HttpClient`<br>`base:String`<br>`key:String` | — |
 | [ModelProvider](../src/main/java/cn/byfragments/resume/observability/ModelProvider.java) | 定义上游模型调用边界，测试可用本地响应替换。 | — | — |
 | [ModelProvider.Response](../src/main/java/cn/byfragments/resume/observability/ModelProvider.java) | 单次请求的状态、媒体类型和响应流。 | `status:int`<br>`contentType:String`<br>`body:InputStream` | — |
 | [ModelProxy](../src/main/java/cn/byfragments/resume/observability/ModelProxy.java) | 在沙箱与模型之间转发请求和响应，记录用量。 | `provider:ModelProvider` | — |
 | [ModelProxy.Usage](../src/main/java/cn/byfragments/resume/observability/ModelProxy.java) | 每次推理独立累计文本、首包时间和输入、输出、缓存用量。 | `text:StringBuilder`<br>`span:Span`<br>`meter:Meter`<br>`role:String`<br>`start:long`<br>`first:boolean`<br>`input:int`<br>`output:int`<br>`cached:int` | — |
 | [ObservationController](../src/main/java/cn/byfragments/resume/observability/ObservationController.java) | 处理观测查询，按是否配置归档决定可用能力。 | `archive:Optional<SlsArchive>` | — |
-| [SlsArchive](../src/main/java/cn/byfragments/resume/observability/SlsArchive.java) | 持有日志库配置、阿里云客户端及后台写线程池。 | `project:String`<br>`store:String`<br>`traces:String`<br>`client:Client`<br>`writer:ThreadPoolExecutor` | — |
+| [SlsArchive](../src/main/java/cn/byfragments/resume/observability/SlsArchive.java) | 通过 OTel 归档正文，使用阿里云客户端查询。 | `project:String`<br>`store:String`<br>`traces:String`<br>`client:Client`<br>`details:Logger` | — |
 | [Telemetry](../src/main/java/cn/byfragments/resume/observability/Telemetry.java) | 统一记录请求、工具和模型操作，关联指标、链路与可选日志归档。 | `model:ModelProxy`<br>`archive:SlsArchive`<br>`tracer:Tracer`<br>`meter:Meter`<br>`duration:DoubleHistogram` | `HEADERS:TextMapGetter<Map<String, Object>>` |
 | [Telemetry.Call](../src/main/java/cn/byfragments/resume/observability/Telemetry.java) | 一次观测操作的标识、跨度、起始时间和失败标记。 | `id:String`<br>`span:Span`<br>`scope:Scope`<br>`tags:Attributes`<br>`start:long`<br>`failed:boolean` | — |
 

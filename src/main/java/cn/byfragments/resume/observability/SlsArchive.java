@@ -2,16 +2,12 @@ package cn.byfragments.resume.observability;
 
 import static cn.byfragments.resume.common.Api.*;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
-
 import com.aliyun.openservices.log.Client;
-import com.aliyun.openservices.log.common.LogItem;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import io.opentelemetry.api.trace.SpanContext;
-
-import lombok.extern.slf4j.Slf4j;
+import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.logs.Logger;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.core.env.Environment;
@@ -20,18 +16,16 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.*;
-import java.util.concurrent.*;
 
 @Component
 @ConditionalOnExpression("!'${SLS_ENDPOINT:}'.isEmpty()")
-@Slf4j
 final class SlsArchive implements AutoCloseable {
     private final String project, store, traces;
     private final Client client;
-    private final ThreadPoolExecutor writer = new ThreadPoolExecutor(1,2,30,TimeUnit.SECONDS,
-        new ArrayBlockingQueue<>(80), (job,executor)->log.error("SLS 写入队列已满"));
+    private final Logger details;
 
-    SlsArchive(Environment env) {
+    SlsArchive(Environment env, OpenTelemetry otel) {
+        details = otel.getLogsBridge().get("resume.detail");
         if (env.getProperty("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", env.getProperty("OTEL_EXPORTER_OTLP_ENDPOINT","")).isBlank())
             throw new IllegalArgumentException("SLS 需要配置 OTLP 链路地址");
         traces = env.getRequiredProperty("SLS_TRACE_PROJECT");
@@ -41,12 +35,13 @@ final class SlsArchive implements AutoCloseable {
                 env.getRequiredProperty("SLS_ACCESS_KEY_SECRET"));
     }
 
-    void record(String run, SpanContext span, Object payload) {
-        write(run, span.getTraceId(), span.getSpanId(), payload);
+    void record(String run, String part, Object payload) {
+        details.logRecordBuilder().setAttribute("lookup", lookup(run)).setAttribute("part", part)
+                .setBody(JSON.valueToTree(payload).toString()).emit();
     }
 
     void request(String id, byte[] body) throws IOException {
-        write(id, "", "input", prompt(JSON.readTree(body)));
+        record(id, "input", prompt(JSON.readTree(body)));
     }
 
     static List<String> prompt(JsonNode request) {
@@ -72,36 +67,8 @@ final class SlsArchive implements AutoCloseable {
                     for (var a : event.path("attributes"))
                         fields.put(a.path("key").asText(), a.at("/value/stringValue").asText());
                     if (fields.containsKey("request_id") && fields.containsKey("response"))
-                        write(id(fields.get("request_id")), event.path("traceId").asText(), "output", fields.get("response"));
+                        record(id(fields.get("request_id")), "output", fields.get("response"));
                 }
-    }
-
-    private void write(String run, String trace, String call, Object payload) {
-        writer.execute(()->{
-            try {
-                var items = new ArrayList<LogItem>();
-                var data = JSON.writeValueAsBytes(payload);
-                for (int start=0; start<data.length;) {
-                    int end = Math.min(start+(192<<10),data.length);
-                    while (end<data.length && (data[end]&0xc0)==0x80) end--;
-                    var item = new LogItem((int) Instant.now().getEpochSecond());
-                    item.PushBack("service","resume-review");
-                    item.PushBack("msg","rrdetail");
-                    item.PushBack("run_id",run);
-                    item.PushBack("trace_id",trace);
-                    item.PushBack("span_id",call);
-                    item.PushBack("call_id",call);
-                    item.PushBack("part",Integer.toString(items.size()));
-                    item.PushBack("payload",new String(data,start,end-start,UTF_8));
-                    items.add(item);
-                    start=end;
-                }
-                for (var item:items) item.PushBack("parts",Integer.toString(items.size()));
-                client.PutLogs(project,store,"",items,"");
-            } catch(Exception e) {
-                log.error("SLS 写入失败 {} {}", run,e.getClass().getSimpleName());
-            }
-        });
     }
 
     private List<ObjectNode> rows(String db, String table, String query, int count) throws Exception {
@@ -118,11 +85,30 @@ final class SlsArchive implements AutoCloseable {
     }
 
     JsonNode body(String run, String call) throws Exception {
-        var rows = rows(project, store, "msg:rrdetail and run_id:\"" + run + "\"", 100);
+        String key = lookup(run);
+        var rows = rows(project, store, "(service:resume-review AND " + key + ") OR (msg:rrdetail AND run_id:\"" + run + "\")", 100);
         return detail(run, call, rows);
     }
 
+    private static String lookup(String run) {
+        return "rr" + run.replace("-", "");
+    }
+
     static JsonNode detail(String run, String call, List<ObjectNode> rows) throws IOException {
+        var result = JSON.createObjectNode();
+        for (var row : rows) {
+            if (!row.has("attribute")) continue;
+            var attrs = JSON.readTree(row.get("attribute").asText());
+            if (!lookup(run).equals(attrs.path("lookup").asText())) continue;
+            String key = attrs.path("part").asText();
+            if (key.equals(call)) return JSON.readTree(row.get("content").asText());
+            if (key.equals("input") || key.equals("output")) result.set(key, JSON.readTree(row.get("content").asText()));
+        }
+        if (!result.isEmpty()) return result;
+        return legacyDetail(run, call, rows);
+    }
+
+    private static JsonNode legacyDetail(String run, String call, List<ObjectNode> rows) throws IOException {
         var parts = new HashMap<String,List<ObjectNode>>();
         for (var row : rows) {
             if (run.equals(row.path("run_id").asText()))
@@ -154,8 +140,27 @@ final class SlsArchive implements AutoCloseable {
             var run = observation(row);
             if (run != null) result.add(run);
         }
+        for (var row : rows(project, store, "service:resume-review AND rrapplication", 100)) {
+            var attrs = JSON.readTree(row.path("attribute").asText("{}"));
+            if ("rrapplication".equals(attrs.path("lookup").asText())) result.add(error(row, attrs));
+        }
         result.sort(Comparator.comparingDouble(r -> -r.path("start").asDouble()));
         return result;
+    }
+
+    static ObjectNode error(ObjectNode row, JsonNode attrs) {
+        String time = row.path("timeUnixNano").asText();
+        double start = Long.parseLong(time) / 1e6;
+        String source = row.path("otlp.name").asText();
+        var run = JSON.createObjectNode().put("kind","application").put("failed",true)
+                .put("id",time + "-" + source).put("trace",row.path("traceID").asText()).put("start",start).put("duration",0);
+        var entry = run.putArray("entries").addObject().put("name",row.path("content").asText())
+                .put("id",row.path("spanID").asText()).put("role","server").put("start",start).put("duration",0);
+        var payload = entry.putObject("payload");
+        payload.putObject("input").put("来源",source);
+        payload.putObject("output").put("异常类型",attrs.path("exception.type").asText())
+                .put("调用位置",source + "." + attrs.path("code.function").asText() + ":" + attrs.path("code.lineno").asText());
+        return run;
     }
 
     static ObjectNode observation(ObjectNode row) throws IOException {
@@ -193,9 +198,7 @@ final class SlsArchive implements AutoCloseable {
         return run;
     }
 
-    public void close() throws InterruptedException {
-        writer.shutdown();
-        if (!writer.awaitTermination(5,TimeUnit.SECONDS)) writer.shutdownNow();
+    public void close() {
         client.shutdown();
     }
 }

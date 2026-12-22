@@ -83,7 +83,9 @@ PostgreSQL 触发器 revoke_user_sessions 在账号停用或角色实际变化�
 
 ## 可观测性
 
-主服务的 Logback 在应用包上监听 ERROR，记录日志模板、异常类型和应用调用位置。服务异常可在观测页按类型筛选，不计入模型与工具统计。SLS 归档器本身的错误仅保留本地日志，避免递归上报。
+官方 OpenTelemetry Logback Appender 仅采集应用包 ERROR。Collector 在写入 SLS 前保留日志模板、异常类型和日志调用位置，移除参数与异常正文、堆栈。后台直接从日志库读取异常，详情内嵌在列表中，无需生成异常 Span。
+
+配置 SLS 后，Compose 将主服务的 OTLP Logs 发往默认网络上的 jianping-logs:4319，Collector Contrib 通过 alibabacloud_logservice 写入正文库。独立运行主服务时需设置 OTEL_EXPORTER_OTLP_LOGS_ENDPOINT，指向同等过滤配置的 Collector。日志库需启用全文及 service 字段索引。新数据以独立的 lookup 属性检索，按请求标识精确校验。历史分片只读。
 
 通过 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT、OTEL_EXPORTER_OTLP_METRICS_ENDPOINT 和 OTEL_EXPORTER_OTLP_HEADERS 设置服务端上报。部署脚本从同一组环境变量为内部 Collector 配置云端出口。Claude Code 将 Trace、Metrics 发送到内部 collector:4318，沙箱不持有云端密钥。Java 服务继续直接上报 OCR、业务工具、队列、异常和进程事件。Hook 只监听会话生命周期和文件权限，拒绝访问仍上报。
 

@@ -21,7 +21,7 @@ compose() {
 start_app() {
   local dir=$1 image_ref=$2 endpoint
   if [[ -f "$dir/otel.yaml" ]]; then
-    export COLLECTOR_CONFIG="$dir/otel.yaml"
+    export COLLECTOR_CONFIG="$dir/otel.yaml" COLLECTOR_SLS_CONFIG="$dir/otel-sls.yaml"
     local headers
     headers=$(compose "$dir" "$image_ref" config --format json | python3 -c '
 import json,sys,urllib.parse

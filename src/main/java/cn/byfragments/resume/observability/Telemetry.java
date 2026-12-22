@@ -47,8 +47,10 @@ public final class Telemetry {
     @Bean
     static AutoConfigurationCustomizerProvider exporters(
             @Value("${otel.exporter.otlp.traces.endpoint:${otel.exporter.otlp.endpoint:}}") String traces,
-            @Value("${otel.exporter.otlp.metrics.endpoint:${otel.exporter.otlp.endpoint:}}") String metrics) {
+            @Value("${otel.exporter.otlp.metrics.endpoint:${otel.exporter.otlp.endpoint:}}") String metrics,
+            @Value("${otel.exporter.otlp.logs.endpoint:}") String logs) {
         return sdk -> sdk.addPropertiesSupplier(() -> Map.of(
+                "otel.logs.exporter", logs.isBlank() ? "none" : "otlp",
                 "otel.traces.exporter", traces.isBlank() ? "none" : "otlp",
                 "otel.metrics.exporter", metrics.isBlank() ? "none" : "otlp"));
     }
@@ -116,7 +118,7 @@ public final class Telemetry {
         public void success() { failed = false; }
 
         private void record(Object input, Object output) {
-            if (archive != null) archive.record(id, span.getSpanContext(), Map.of("input", input, "output", output));
+            if (archive != null) archive.record(id, span.getSpanContext().getSpanId(), Map.of("input", input, "output", output));
         }
 
         public void close() {
@@ -144,13 +146,6 @@ public final class Telemetry {
                 call.record(args, texts);
             }
             return result;
-        }
-    }
-
-    void applicationError(String logger, String message, Object details) {
-        try (var call = agent("", "server", "application." + message, null)) {
-            call.span.setAttribute("error.type", logger);
-            call.record(Map.of("来源", logger, "事件", message), details);
         }
     }
 

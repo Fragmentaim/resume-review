@@ -1,0 +1,15 @@
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+    <root level="INFO"><appender-ref ref="CONSOLE"/></root>
+    <appender name="OTEL" class="io.opentelemetry.instrumentation.logback.appender.v1_0.OpenTelemetryAppender">
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>ERROR</level>
+        </filter>
+        <captureCodeAttributes>true</captureCodeAttributes>
+        <captureArguments>true</captureArguments>
+    </appender>
+    <logger name="cn.byfragments.resume">
+        <appender-ref ref="OTEL"/>
+    </logger>
+</configuration>

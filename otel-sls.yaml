@@ -1,0 +1,29 @@
+receivers:
+  otlp/java:
+    protocols:
+      http:
+        endpoint: ${env:LOGS_BIND}:4319
+processors:
+  transform/errors:
+    error_mode: propagate
+    log_statements:
+      - context: log
+        conditions:
+          - severity_number >= SEVERITY_NUMBER_ERROR
+        statements:
+          - set(body, attributes["log.body.template"]) where attributes["log.body.template"] != nil
+          - keep_keys(attributes, ["exception.type", "code.filepath", "code.namespace", "code.function", "code.lineno"])
+          - set(attributes["lookup"], "rrapplication")
+exporters:
+  alibabacloud_logservice:
+    endpoint: ${env:SLS_ENDPOINT}
+    project: ${env:SLS_PROJECT}
+    logstore: ${env:SLS_LOGSTORE}
+    access_key_id: ${env:SLS_ACCESS_KEY_ID}
+    access_key_secret: ${env:SLS_ACCESS_KEY_SECRET}
+service:
+  pipelines:
+    logs:
+      receivers: [otlp/java]
+      processors: [transform/errors]
+      exporters: [alibabacloud_logservice]
