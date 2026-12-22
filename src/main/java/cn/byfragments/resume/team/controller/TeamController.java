@@ -1,9 +1,13 @@
-package cn.byfragments.resume.team;
+package cn.byfragments.resume.team.controller;
 
 import static org.springframework.http.HttpStatus.*;
+import static org.springframework.web.context.request.RequestContextHolder.currentRequestAttributes;
 
 import cn.byfragments.resume.account.User;
 import cn.byfragments.resume.document.dto.SavedVersion;
+import cn.byfragments.resume.team.service.TeamService;
+import cn.byfragments.resume.team.service.TeamSession;
+
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -27,7 +31,7 @@ record TeamController(TeamService teams) {
 
     @ModelAttribute(binding = false)
     TeamSession team(@AuthenticationPrincipal User user, @PathVariable UUID id) {
-        return teams.owned(user, id);
+        return teams.owned(user, id, currentRequestAttributes());
     }
 
     @GetMapping(value = "/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -37,12 +41,12 @@ record TeamController(TeamService teams) {
 
     @GetMapping(value = "/preview", produces = MediaType.IMAGE_PNG_VALUE)
     InputStreamResource preview(TeamSession team, @RequestParam String revision, @RequestParam int page) throws IOException {
-        return new InputStreamResource(team.drafts.preview(revision, page));
+        return new InputStreamResource(team.drafts().preview(revision, page));
     }
 
     @PostMapping("/send")
     @ResponseStatus(NO_CONTENT)
-    void send(TeamSession team, @RequestBody TeamSession.Message message) throws Exception {
+    void send(TeamSession team, @RequestBody TeamSession.Message message) throws IOException {
         team.send(message);
     }
 

@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 read -r action id token
+if [[ $action == list ]]; then
+  names=$(docker ps --filter label=app=jianping-team --format '{{.Names}}' | paste -sd ' ' -)
+  echo "ready${names:+ $names}"
+  exit 0
+fi
 [[ $id =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || exit 2
 root=/var/lib/jianping
 bridge=$root/bridge/$id

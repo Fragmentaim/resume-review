@@ -19,7 +19,11 @@ description: 用户希望检查视觉层次、信息密度、对齐、断行或�
 
 ## 把观察说具体
 
-原稿中能对应到文字的问题，用 `add_annotation` 关联真实的 `block_ids`，在 `problem` 中写明位置和影响。比如「第二个项目的日期换到了下一行，紧贴第三个项目标题，容易让人把时间看错。」
+原稿中能对应到文字的问题，用 `add_annotation` 一次提交本轮批注。每个问题引用真实段落编号并说明影响。只有一条也放进 `annotations` 数组。
+
+```json
+{"annotations":[{"block_ids":["P1-B03"],"problem":"项目标题与上一段正文紧贴，难以区分项目"}]}
+```
 
 有多个问题时，把每个问题的 `block_ids` 和 `problem` 组成一项，放进 `annotations` 数组，一次提交。
 

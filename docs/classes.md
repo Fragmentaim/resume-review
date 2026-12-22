@@ -91,23 +91,23 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 
 | 类型 | 职责 | 实例字段 | 静态字段 |
 |---|---|---|---|
-| [TeamController](../src/main/java/cn/byfragments/resume/team/TeamController.java) | 按版本加载用户的团队会话，绑定请求并返回结果。 | `teams:TeamService` | — |
-| [TeamController.Ignore](../src/main/java/cn/byfragments/resume/team/TeamController.java) | 更改批注状态。 | `id:UUID`<br>`ignored:Boolean` | — |
-| [TeamController.Revision](../src/main/java/cn/byfragments/resume/team/TeamController.java) | 采纳、拒绝或保存的修订号。 | `revision:String` | — |
-| [TeamData](../src/main/java/cn/byfragments/resume/team/TeamData.java) | 绑定一个版本，使用 mapper 读写批注、识别块与岗位匹配。 | `mapper:TeamMapper`<br>`version:String` | — |
-| [TeamData.Annotation](../src/main/java/cn/byfragments/resume/team/TeamData.java) | 一条批注及其引用的 OCR 段落。 | `block_ids:List<String>`<br>`problem:String` | — |
-| [TeamData.Requirement](../src/main/java/cn/byfragments/resume/team/TeamData.java) | 单项岗位要求、判断依据与匹配结果。 | `requirement:String`<br>`reason:String`<br>`matched:boolean` | — |
-| [SandboxClient](../src/main/java/cn/byfragments/resume/team/SandboxClient.java) | 唤起沙箱、注册回调凭据和发送指令。 | `client:RestClient`<br>`sessions:ConcurrentMap<String, TeamSession>`<br>`deadlines:ScheduledExecutorService` | — |
-| [SandboxHttpConfig](../src/main/java/cn/byfragments/resume/team/SandboxHttpConfig.java) | 配置内部端口和独立的 Spring Security 认证规则。 | `connector:Connector` | — |
-| [TeamCallbackController](../src/main/java/cn/byfragments/resume/team/TeamCallbackController.java) | 处理状态更新、运行事件、MCP 和模型调用。 | `protocol:TeamProtocol`<br>`telemetry:Telemetry`<br>`proxy:ModelProxy` | — |
-| [TeamMapper](../src/main/java/cn/byfragments/resume/team/TeamMapper.java) | 执行团队业务数据的 SQL。 | — | — |
-| [TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) | 七个注解工具从请求上下文取当前会话，变更后通知前端。 | — | — |
-| [TeamProtocol](../src/main/java/cn/byfragments/resume/team/TeamProtocol.java) | 按角色注册无状态 MCP 处理器，检查工具参数并记录调用。 | `handlers:Map<String, McpStatelessServerHandler>`<br>`validator:DefaultJsonSchemaValidator`<br>`telemetry:Telemetry` | `ROLES:Set<String>` |
-| [TeamService](../src/main/java/cn/byfragments/resume/team/TeamService.java) | 校验版本归属，管理会话，保存版本后投递 OCR。 | `store:DocumentService`<br>`mapper:TeamMapper`<br>`renderer:Renderer`<br>`sandbox:SandboxClient`<br>`queue:PageQueue`<br>`root:Path`<br>`sessions:Map<String, TeamSession>` | — |
-| [TeamSession](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 单个版本的工作目录、数据、草稿、原稿路径、网关注册与 SSE 订阅。 | `token:String`<br>`dir:Path`<br>`data:TeamData`<br>`drafts:Drafts`<br>`original:Path`<br>`sandbox:SandboxClient`<br>`closed:boolean`<br>`registration:AutoCloseable`<br>`changes:Sinks.Many<Change>`<br>`sequence:long` | — |
-| [TeamSession.Message](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 用户消息、引用或选项答复。 | `role:String`<br>`text:String`<br>`reply:String`<br>`option:String` | — |
-| [TeamSession.Part](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 需要刷新的数据类别。 | — | `HISTORY`、`ANNOTATIONS`、`JOBS`、`LOCATIONS`、`DRAFT` |
-| [TeamSession.Change](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 记录会话内的变更顺序和类别。 | `number:long`<br>`part:Part` | — |
+| [TeamController](../src/main/java/cn/byfragments/resume/team/controller/TeamController.java) | 按版本加载用户的团队会话，绑定请求并返回结果。 | `teams:TeamService` | — |
+| [TeamController.Ignore](../src/main/java/cn/byfragments/resume/team/controller/TeamController.java) | 更改批注状态。 | `id:UUID`<br>`ignored:Boolean` | — |
+| [TeamController.Revision](../src/main/java/cn/byfragments/resume/team/controller/TeamController.java) | 采纳、拒绝或保存的修订号。 | `revision:String` | — |
+| [TeamData](../src/main/java/cn/byfragments/resume/team/data/TeamData.java) | 绑定一个版本，使用 mapper 读写批注、识别块与岗位匹配。 | `mapper:TeamMapper`<br>`version:String` | — |
+| [TeamData.Annotation](../src/main/java/cn/byfragments/resume/team/data/TeamData.java) | 一条批注及其引用的 OCR 段落。 | `block_ids:List<String>`<br>`problem:String` | — |
+| [TeamData.Requirement](../src/main/java/cn/byfragments/resume/team/data/TeamData.java) | 单项岗位要求、判断依据与匹配结果。 | `requirement:String`<br>`reason:String`<br>`matched:boolean` | — |
+| [SandboxClient](../src/main/java/cn/byfragments/resume/team/sandbox/SandboxClient.java) | 唤起沙箱、注册回调凭据和发送指令。 | `client:RestClient`<br>`sessions:ConcurrentMap<String, TeamSession>`<br>`deadlines:ScheduledExecutorService` | — |
+| [SandboxHttpConfig](../src/main/java/cn/byfragments/resume/team/sandbox/SandboxHttpConfig.java) | 配置内部端口和独立的 Spring Security 认证规则。 | `connector:Connector` | — |
+| [TeamCallbackController](../src/main/java/cn/byfragments/resume/team/controller/TeamCallbackController.java) | 处理状态更新、运行事件、MCP 和模型调用。 | `protocol:TeamProtocol`<br>`telemetry:Telemetry`<br>`proxy:ModelProxy` | — |
+| [TeamMapper](../src/main/java/cn/byfragments/resume/team/data/TeamMapper.java) | 执行团队业务数据的 SQL。 | — | — |
+| [TeamMcp](../src/main/java/cn/byfragments/resume/team/mcp/TeamMcp.java) | 七个注解工具从请求上下文取当前会话，变更后通知前端。 | — | — |
+| [TeamProtocol](../src/main/java/cn/byfragments/resume/team/mcp/TeamProtocol.java) | 按角色注册无状态 MCP 处理器，检查工具参数并记录调用。 | `handlers:Map<String, McpStatelessServerHandler>`<br>`validator:DefaultJsonSchemaValidator`<br>`telemetry:Telemetry` | `ROLES:Set<String>` |
+| [TeamService](../src/main/java/cn/byfragments/resume/team/service/TeamService.java) | 校验版本归属，管理会话，保存版本后投递 OCR。 | `store:DocumentService`<br>`mapper:TeamMapper`<br>`renderer:Renderer`<br>`sandbox:SandboxClient`<br>`queue:PageQueue`<br>`root:Path`<br>`sessions:Map<String, TeamSession>` | — |
+| [TeamSession](../src/main/java/cn/byfragments/resume/team/service/TeamSession.java) | 单个版本的工作目录、数据、草稿、原稿路径、网关注册与 SSE 订阅。 | `token:String`<br>`dir:Path`<br>`data:TeamData`<br>`drafts:Drafts`<br>`original:Path`<br>`sandbox:SandboxClient`<br>`closed:boolean`<br>`registration:Runnable`<br>`changes:Sinks.Many<Change>`<br>`sequence:long`<br>`requests:int`<br>`lastRequest:long` | — |
+| [TeamSession.Message](../src/main/java/cn/byfragments/resume/team/service/TeamSession.java) | 用户消息、引用或选项答复。 | `role:String`<br>`text:String`<br>`reply:String`<br>`option:String` | — |
+| [TeamSession.Part](../src/main/java/cn/byfragments/resume/team/service/TeamSession.java) | 需要刷新的数据类别。 | — | `HISTORY`、`ANNOTATIONS`、`JOBS`、`LOCATIONS`、`DRAFT` |
+| [TeamSession.Change](../src/main/java/cn/byfragments/resume/team/service/TeamSession.java) | 记录会话内的变更顺序和类别。 | `number:long`<br>`part:Part` | — |
 
 ## revision
 

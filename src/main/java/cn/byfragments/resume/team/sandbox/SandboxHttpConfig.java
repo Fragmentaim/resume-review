@@ -1,4 +1,4 @@
-package cn.byfragments.resume.team;
+package cn.byfragments.resume.team.sandbox;
 
 import org.apache.catalina.connector.Connector;
 import org.springframework.beans.factory.annotation.Value;
@@ -15,7 +15,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 
 @Configuration(proxyBeanMethods = false)
-class SandboxHttpConfig implements WebServerFactoryCustomizer<TomcatServletWebServerFactory> {
+public class SandboxHttpConfig implements WebServerFactoryCustomizer<TomcatServletWebServerFactory> {
     private final Connector connector = new Connector();
 
     SandboxHttpConfig(@Value("${TEAM_HTTP_HOST:127.0.0.1}") String host,
@@ -30,7 +30,7 @@ class SandboxHttpConfig implements WebServerFactoryCustomizer<TomcatServletWebSe
         factory.addAdditionalTomcatConnectors(connector);
     }
 
-    int port() {
+    public int port() {
         return connector.getLocalPort();
     }
 

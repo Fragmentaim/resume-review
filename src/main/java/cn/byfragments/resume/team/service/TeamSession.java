@@ -1,4 +1,4 @@
-package cn.byfragments.resume.team;
+package cn.byfragments.resume.team.service;
 
 import static cn.byfragments.resume.common.Api.JSON;
 import static org.springframework.util.StringUtils.hasLength;
@@ -7,13 +7,17 @@ import static org.springframework.util.StringUtils.hasText;
 import cn.byfragments.resume.common.ApiError;
 import cn.byfragments.resume.common.SseFeed;
 import cn.byfragments.resume.revision.Drafts;
+import cn.byfragments.resume.team.data.TeamData;
+import cn.byfragments.resume.team.mcp.TeamProtocol;
+import cn.byfragments.resume.team.sandbox.SandboxClient;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
+import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import lombok.experimental.Accessors;
 import org.springframework.http.codec.ServerSentEvent;
-
+import org.springframework.web.context.request.RequestAttributes;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
@@ -25,31 +29,56 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 
 @RequiredArgsConstructor
-final class TeamSession implements AutoCloseable {
-    final String token = UUID.randomUUID().toString();
+@Accessors(fluent = true)
+public final class TeamSession implements AutoCloseable {
+    @Getter final String token = UUID.randomUUID().toString();
     final Path dir;
-    final TeamData data;
-    final Drafts drafts;
-    final Path original;
+    @Getter final TeamData data;
+    @Getter final Drafts drafts;
+    @Getter final Path original;
     private final SandboxClient sandbox;
     private boolean closed;
-    private AutoCloseable registration;
-    enum Part { HISTORY, ANNOTATIONS, JOBS, LOCATIONS, DRAFT }
+    private Runnable registration;
+    public enum Part { HISTORY, ANNOTATIONS, JOBS, LOCATIONS, DRAFT }
     private record Change(long number, Part part) {}
     private final Sinks.Many<Change> changes = Sinks.many().replay().latestOrDefault(new Change(0, Part.HISTORY));
     private long sequence;
+    private int requests;
+    private long lastRequest;
 
-    String id() {
+    public TeamSession hold(RequestAttributes request) {
+        synchronized (changes) {
+            if (closed) throw ApiError.conflict("团队会话已关闭");
+            requests++;
+        }
+        request.registerDestructionCallback("team", () -> {
+            synchronized (changes) {
+                requests--;
+                lastRequest = System.nanoTime();
+            }
+        }, RequestAttributes.SCOPE_REQUEST);
+        return this;
+    }
+
+    synchronized boolean retire(long before) {
+        synchronized (changes) {
+            if (requests > 0 || lastRequest >= before || changes.currentSubscriberCount() > 0) return false;
+            close();
+            return true;
+        }
+    }
+
+    public String id() {
         return data.version();
     }
 
-    void changed(Part part) {
+    public void changed(Part part) {
         synchronized (changes) {
             if (!closed) changes.emitNext(new Change(++sequence, part), Sinks.EmitFailureHandler.FAIL_FAST);
         }
     }
 
-    record Message(String role, String text, String reply, String option) {
+    public record Message(String role, String text, String reply, String option) {
         void validate() {
             boolean valid = hasLength(option) ? hasText(reply) && !hasLength(text) : hasText(text);
             if (!valid || role == null || !TeamProtocol.ROLES.contains(role))
@@ -57,44 +86,44 @@ final class TeamSession implements AutoCloseable {
         }
     }
 
-    void send(Message message) throws Exception {
+    public void send(Message message) throws IOException {
         message.validate();
         wake();
         ObjectNode command = JSON.valueToTree(message);
         sandbox.command(this, "send", command.put("id", UUID.randomUUID().toString()));
     }
 
-    void ignore(UUID id, boolean ignored) {
+    public void ignore(UUID id, boolean ignored) {
         data.ignore(id, ignored);
         changed(Part.ANNOTATIONS);
     }
 
-    void decide(String revision, boolean accept) throws IOException {
+    public void decide(String revision, boolean accept) throws IOException {
         drafts.decide(revision, accept);
         changed(Part.DRAFT);
     }
 
-    private synchronized void wake() throws Exception {
+    private synchronized void wake() throws IOException {
         if (closed) throw ApiError.conflict("该版本已删除");
         if (registration == null) {
             drafts.prepare();
             registration = sandbox.register(this);
         }
-        sandbox.launch(dir, "start " + id() + " " + token);
+        sandbox.launch(dir.getParent(), "start " + id() + " " + token);
     }
 
-    synchronized void stop() throws IOException {
+    public synchronized void stop() throws IOException {
         if (registration != null)
             sandbox.command(this, "stop", Map.of());
     }
 
     @Override
-    public synchronized void close() throws Exception {
+    public synchronized void close() {
         synchronized (changes) {
             closed = true;
             changes.emitComplete(Sinks.EmitFailureHandler.FAIL_FAST);
         }
-        if (registration != null) registration.close();
+        if (registration != null) registration.run();
     }
 
     private void history(ObjectNode state) throws IOException {
@@ -133,7 +162,7 @@ final class TeamSession implements AutoCloseable {
         return patch;
     }
 
-    Flux<ServerSentEvent<ObjectNode>> watch() {
+    public Flux<ServerSentEvent<ObjectNode>> watch() {
         return Flux.defer(() -> {
             var last = new AtomicReference<Change>();
             var updates = changes.asFlux().onBackpressureLatest()

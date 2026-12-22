@@ -23,10 +23,10 @@ dependencies:
   - .claude/skills/layout-review
   - .claude/skills/layout-review/SKILL.md
   deployed_file_hashes:
-    .claude/skills/layout-review/SKILL.md: sha256:6829af07329ad2603fab163d8ce9eb0db6174c6f639f4c6e6545e637fe82b53b
+    .claude/skills/layout-review/SKILL.md: sha256:7e70384014c4a5eee677622a2efb209a75f187739a4f4fe8ff3a1151544e3d2f
   source: local
   local_path: ../../skills/layout-review
-  content_hash: sha256:5da0fda0f1cd7d7757635aaa2e7598bd832ae13aa9b35af8ad9c135a82c0b774
+  content_hash: sha256:ced463f0744123dd6fa3695763cc3a8638d85e2bd4c462a8201bb8d36a46216a
 - repo_url: _local/resume-workspace
   name: resume-workspace
   version: unknown
@@ -75,7 +75,7 @@ deployments:
   owners:
   - ../../skills/layout-review
   active_owner: ../../skills/layout-review
-  content_hash: sha256:6829af07329ad2603fab163d8ce9eb0db6174c6f639f4c6e6545e637fe82b53b
+  content_hash: sha256:7e70384014c4a5eee677622a2efb209a75f187739a4f4fe8ff3a1151544e3d2f
 - kind: project-relative
   target: claude
   value: .claude/skills/resume-workspace

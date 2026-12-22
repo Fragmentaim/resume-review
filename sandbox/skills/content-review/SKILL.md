@@ -22,7 +22,11 @@ description: 用户想知道简历缺什么、经历是否清楚、技术能力�
 
 ## 怎样写一条有用的批注
 
-先看已有批注。用 `add_annotation` 把同一个问题涉及的真实段落编号放进 `block_ids`，在 `problem` 里写清你看到了什么，以及为什么这会影响判断。
+先看已有批注。用 `add_annotation` 一次提交本轮批注。每个问题引用真实段落编号并说明影响。只有一条也放进 `annotations` 数组。
+
+```json
+{"annotations":[{"block_ids":["P1-B03"],"problem":"项目只写了团队成果，看不出个人贡献"}]}
+```
 
 有多个问题时，把每个问题的 `block_ids` 和 `problem` 组成一项，放进 `annotations` 数组，一次提交。
 

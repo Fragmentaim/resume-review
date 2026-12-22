@@ -1,13 +1,12 @@
-package cn.byfragments.resume.team;
+package cn.byfragments.resume.team.data;
 
 import org.apache.ibatis.annotations.*;
 
-import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
 @Mapper
-interface TeamMapper {
+public interface TeamMapper {
     @Select("SELECT count(*) FROM resume_pages WHERE version_id=#{version}::uuid")
     int pageCount(String version);
 
@@ -27,25 +26,27 @@ interface TeamMapper {
     Set<String> blockIds(String version);
 
     @Select("""
-        SELECT json_build_object('page_no',page_no,'status',ocr_status,'blocks',ocr_blocks)::text
+        SELECT coalesce(json_agg(json_build_object('page_no',page_no,'status',ocr_status,'blocks',ocr_blocks)
+            ORDER BY page_no), '[]')::text
         FROM resume_pages WHERE version_id=#{version}::uuid AND page_no=coalesce(#{page}::bigint,page_no)
-        ORDER BY page_no
         """)
-    List<String> pages(String version, Integer page);
+    String pages(String version, Integer page);
 
     @Select("""
-        SELECT json_build_object('id',id,'versionId',version_id,'agentId',agent_id,
-            'blockIds',block_ids,'problem',problem,'ignored',ignored,'createdAt',created_at)::text
-        FROM annotations WHERE version_id=#{version}::uuid ORDER BY created_at
+        SELECT coalesce(json_agg(json_build_object('id',id,'versionId',version_id,'agentId',agent_id,
+            'blockIds',block_ids,'problem',problem,'ignored',ignored,'createdAt',created_at)
+            ORDER BY created_at, id), '[]')::text
+        FROM annotations WHERE version_id=#{version}::uuid
         """)
-    List<String> annotations(String version);
+    String annotations(String version);
 
     @Select("""
-        SELECT json_build_object('id',id,'versionId',version_id,'jobTitle',job_title,
-            'requirements',requirements,'createdAt',created_at)::text
-        FROM job_matches WHERE version_id=#{version}::uuid ORDER BY created_at
+        SELECT coalesce(json_agg(json_build_object('id',id,'versionId',version_id,'jobTitle',job_title,
+            'requirements',requirements,'createdAt',created_at)
+            ORDER BY created_at, id), '[]')::text
+        FROM job_matches WHERE version_id=#{version}::uuid
         """)
-    List<String> jobs(String version);
+    String jobs(String version);
 
     @Update("UPDATE annotations SET ignored=#{ignored} WHERE version_id=#{version}::uuid AND id=#{id}")
     int ignore(String version, UUID id, boolean ignored);

@@ -15,7 +15,7 @@ import cn.byfragments.resume.parsing.PageQueue;
 import cn.byfragments.resume.render.Asset;
 import cn.byfragments.resume.render.Page;
 import cn.byfragments.resume.render.Renderer;
-import cn.byfragments.resume.team.TeamService;
+import cn.byfragments.resume.team.service.TeamService;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

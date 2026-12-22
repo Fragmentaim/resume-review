@@ -1,9 +1,11 @@
-package cn.byfragments.resume.team;
+package cn.byfragments.resume.team.mcp;
 
 import static cn.byfragments.resume.common.Api.JSON;
 
 import cn.byfragments.resume.common.ApiError;
 import cn.byfragments.resume.observability.Telemetry;
+import cn.byfragments.resume.team.service.TeamSession;
+
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.modelcontextprotocol.common.McpTransportContext;
@@ -23,15 +25,14 @@ import java.util.*;
 
 @Component
 @Slf4j
-final class TeamProtocol {
-    static final Set<String> ROLES = Set.of("advisor", "editor", "designer", "reviewer");
+public final class TeamProtocol {
+    public static final Set<String> ROLES = Set.of("advisor", "editor", "designer", "reviewer");
     private final Map<String, McpStatelessServerHandler> handlers = new HashMap<>();
     private final DefaultJsonSchemaValidator validator = new DefaultJsonSchemaValidator(JSON);
     private final Telemetry telemetry;
 
     TeamProtocol(Telemetry telemetry) {
         this.telemetry = telemetry;
-        // Keep internal exception details out of the SDK's default text responses.
         var tools = new SyncStatelessMcpToolProvider(List.of(new TeamMcp())) {
             @Override protected Class<? extends Throwable> doGetToolCallException() { return ApiError.class; }
         }.getToolSpecifications().stream().map(this::checked).toList();
@@ -55,7 +56,7 @@ final class TeamProtocol {
         };
     }
 
-    JSONRPCResponse respond(TeamSession team, String role, JSONRPCRequest request) {
+    public JSONRPCResponse respond(TeamSession team, String role, JSONRPCRequest request) {
         if (request.method() == null) throw ApiError.conflict("缺少 MCP 方法");
         var context = McpTransportContext.create(Map.of("team", team, "role", role));
         return handlers.get(role).handleRequest(context, request)
@@ -68,9 +69,7 @@ final class TeamProtocol {
         var tool = spec.tool();
         ObjectNode input = JSON.valueToTree(tool.inputSchema());
         input.put("additionalProperties", false);
-        for (var property : input.path("properties"))
-            if (property.get("items") instanceof ObjectNode item && item.has("properties"))
-                item.put("additionalProperties", false);
+        input.path("properties").findParents("properties").forEach(n -> ((ObjectNode) n).put("additionalProperties", false));
         var schema = JSON.convertValue(input, new TypeReference<Map<String, Object>>() {});
         var definition = Tool.builder().name(tool.name()).description(tool.description())
                 .inputSchema(JSON.convertValue(input, JsonSchema.class)).build();
