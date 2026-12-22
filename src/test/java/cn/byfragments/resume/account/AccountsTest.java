@@ -13,10 +13,10 @@ class AccountsTest {
 
     @Test
     void singleMailboxOnly() {
-        assertTrue(User.validEmail("demo+tag@example.test"));
-        assertFalse(User.validEmail("Demo <demo@example.test>"));
-        assertFalse(User.validEmail("demo@example.test,guest@example.test"));
-        assertFalse(User.validEmail("demo@example.test\r\nBcc: guest@example.test"));
-        assertFalse(User.validEmail("demo"));
+        assertTrue(SmtpMailSender.validEmail("demo+tag@example.test"));
+        assertFalse(SmtpMailSender.validEmail("Demo <demo@example.test>"));
+        assertFalse(SmtpMailSender.validEmail("demo@example.test,guest@example.test"));
+        assertFalse(SmtpMailSender.validEmail("demo@example.test\r\nBcc: guest@example.test"));
+        assertFalse(SmtpMailSender.validEmail("demo"));
     }
 }

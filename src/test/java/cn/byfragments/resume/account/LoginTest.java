@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import cn.byfragments.resume.SpringIT;
+import cn.byfragments.resume.common.Api;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -107,6 +108,10 @@ class LoginTest extends SpringIT {
         mvc.perform(get("/api/admin/users").param("q",email).cookie(cookie))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.items[0].email").value(email));
+        var actor = Api.JSON.readValue(response.getContentAsByteArray(), User.class);
+        mvc.perform(patch("/api/admin/users/{id}/status", actor.id()).cookie(cookie)
+                .with(csrf().asHeader()).contentType("application/json").content("{\"enabled\":false}"))
+                .andExpect(status().isConflict());
         var update = patch("/api/admin/users/{id}/status", UUID.randomUUID()).cookie(cookie)
                 .with(csrf().asHeader()).contentType("application/json");
         for (var value : java.util.List.of("\"true\"", "1", "0", "null", "[]", "{}")) {

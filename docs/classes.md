@@ -114,7 +114,7 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | [SecurityConfig](../src/main/java/cn/byfragments/resume/account/SecurityConfig.java) | 配置 Spring Security 的公开接口、角色、CSRF、注销与错误响应。 | — | — |
 | [SecurityConfig.SessionUserFilter](../src/main/java/cn/byfragments/resume/account/SecurityConfig.java) | 从 JDBC 会话读取用户 ID，执行绝对过期检查，加载实时账号状态和权限。 | `accounts:AccountService` | — |
 | [SmtpMailSender](../src/main/java/cn/byfragments/resume/account/SmtpMailSender.java) | 读取验证码模板并通过 Spring Mail 发送邮件。 | `mail:JavaMailSender`<br>`from:String`<br>`template:String` | — |
-| [User](../src/main/java/cn/byfragments/resume/account/User.java) | 一个账号的身份、角色、启用状态和注册时间。 | `id:String`<br>`email:String`<br>`role:String`<br>`enabled:boolean`<br>`createdAt:Instant` | — |
+| [User](../src/main/java/cn/byfragments/resume/account/User.java) | 一个账号的身份、角色、启用状态和注册时间。 | `id:UUID`<br>`email:String`<br>`role:String`<br>`enabled:boolean`<br>`createdAt:Instant` | — |
 | [UserMapper](../src/main/java/cn/byfragments/resume/account/UserMapper.java) | 注册、查询和更新用户状态。 | — | — |
 | [UserPage](../src/main/java/cn/byfragments/resume/account/UserPage.java) | 管理员分页查询的当前页用户列表和匹配总数。 | `items:List<User>`<br>`total:long` | — |
 

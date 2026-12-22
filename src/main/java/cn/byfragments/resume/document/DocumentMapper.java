@@ -6,6 +6,7 @@ import cn.byfragments.resume.render.Page;
 import org.apache.ibatis.annotations.*;
 
 import java.util.List;
+import java.util.UUID;
 
 @Mapper
 interface DocumentMapper {
@@ -18,15 +19,15 @@ interface DocumentMapper {
     @Select("SELECT " + DOCUMENT + """
         ,count(v.id) AS version_count FROM resume_documents d
         LEFT JOIN resume_versions v ON v.document_id=d.id
-        WHERE d.owner_id=#{owner}::uuid GROUP BY d.id ORDER BY d.updated_at DESC,d.id DESC
+        WHERE d.owner_id=#{owner} GROUP BY d.id ORDER BY d.updated_at DESC,d.id DESC
         """)
-    List<DocumentSummary> summaries(String owner);
+    List<DocumentSummary> summaries(@Param("owner") UUID owner);
 
     @Select("SELECT " + DOCUMENT + """
         ,null::int AS version_count FROM resume_documents d
-        WHERE d.owner_id=#{owner}::uuid AND d.id=#{id}::uuid
+        WHERE d.owner_id=#{owner} AND d.id=#{id}::uuid
         """)
-    DocumentSummary document(String owner, String id);
+    DocumentSummary document(UUID owner, String id);
 
     @Select("SELECT " + VERSION + " FROM resume_versions WHERE document_id=#{id}::uuid ORDER BY version_no DESC")
     List<Version> versions(String id);
@@ -39,23 +40,23 @@ interface DocumentMapper {
 
     @Select("SELECT " + VERSION + " " + """
          FROM resume_versions WHERE id=#{id}::uuid AND document_id IN
-         (SELECT id FROM resume_documents WHERE owner_id=#{owner}::uuid)
+         (SELECT id FROM resume_documents WHERE owner_id=#{owner})
         """)
-    Version owned(String owner, String id);
+    Version owned(UUID owner, String id);
 
     @Select("SELECT " + VERSION + " " + """
          FROM resume_versions WHERE document_id=#{doc}::uuid AND id=(
            SELECT coalesce(#{parent}::uuid,current_version_id) FROM resume_documents
-           WHERE id=#{doc}::uuid AND owner_id=#{owner}::uuid)
+           WHERE id=#{doc}::uuid AND owner_id=#{owner})
         """)
-    Version parent(String owner,String doc,String parent);
+    Version parent(UUID owner,String doc,String parent);
 
     @Select(value = """
         INSERT INTO resume_documents AS d(id,owner_id,title,current_version_id,created_at,updated_at)
-        VALUES (gen_random_uuid(),#{owner}::uuid,#{title},#{version}::uuid,now(),now())
+        VALUES (gen_random_uuid(),#{owner},#{title},#{version}::uuid,now(),now())
         RETURNING
         """ + DOCUMENT + ",1 AS version_count", affectData=true)
-    DocumentSummary create(String owner,String title,String version);
+    DocumentSummary create(UUID owner,String title,String version);
 
     @Select(value = """
         INSERT INTO resume_versions(id,document_id,version_no,parent_version_id,source,original_name,storage_key,created_at)
@@ -89,17 +90,17 @@ interface DocumentMapper {
         """)
     int selectVersion(String doc,String version);
 
-    @Update("UPDATE resume_documents SET title=#{title},updated_at=now() WHERE id=#{id}::uuid AND owner_id=#{owner}::uuid")
-    int renameDocument(String owner,String id,String title);
+    @Update("UPDATE resume_documents SET title=#{title},updated_at=now() WHERE id=#{id}::uuid AND owner_id=#{owner}")
+    int renameDocument(UUID owner,String id,String title);
 
     @Update("UPDATE resume_versions SET name=#{name} WHERE id=#{id}::uuid")
     int renameVersion(String id,String name);
 
     @Select("SELECT " + DOCUMENT + """
-        ,null::int AS version_count FROM resume_documents d WHERE owner_id=#{owner}::uuid
+        ,null::int AS version_count FROM resume_documents d WHERE owner_id=#{owner}
         AND id=coalesce(#{doc}::uuid,(SELECT document_id FROM resume_versions WHERE id=#{version}::uuid)) FOR UPDATE
         """)
-    DocumentSummary lockForDelete(String owner,String doc,String version);
+    DocumentSummary lockForDelete(UUID owner,String doc,String version);
 
     @Update("UPDATE resume_versions SET parent_version_id=#{parent}::uuid WHERE parent_version_id=#{id}::uuid")
     void reparent(String id,String parent);

@@ -2,6 +2,9 @@ package cn.byfragments.resume.account;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import jakarta.mail.internet.AddressException;
+import jakarta.mail.internet.InternetAddress;
+
 import org.springframework.boot.autoconfigure.mail.MailProperties;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -20,9 +23,19 @@ final class SmtpMailSender implements MailSender {
     SmtpMailSender(JavaMailSender mail, MailProperties config) throws IOException {
         this.mail = mail;
         from = config.getUsername().strip().toLowerCase(Locale.ROOT);
-        if (!User.validEmail(from) || config.getPassword().isBlank())
+        if (!validEmail(from) || config.getPassword().isBlank())
             throw new IllegalArgumentException("请配置 SMTP_EMAIL 和 SMTP_PASSWORD");
         template = new ClassPathResource("mail/login-code.html").getContentAsString(UTF_8);
+    }
+
+    static boolean validEmail(String email) {
+        if (email.getBytes(UTF_8).length > 254 || email.indexOf('@') < 1 || email.contains("\n") || email.contains("\r")) return false;
+        try {
+            var address = new InternetAddress(email, true);
+            return !address.isGroup() && address.getAddress().equals(email);
+        } catch (AddressException e) {
+            return false;
+        }
     }
 
     @Override

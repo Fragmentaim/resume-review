@@ -27,6 +27,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @Configuration(proxyBeanMethods = false)
 class SecurityConfig {
@@ -83,7 +84,7 @@ class SecurityConfig {
                 session.invalidate();
                 return;
             }
-            var user = accounts.activeUser((String) session.getAttribute("userId"));
+            var user = accounts.activeUser(UUID.fromString((String) session.getAttribute("userId")));
             if (user == null) return;
             var roles = List.of(new SimpleGrantedAuthority(user.role()));
             SecurityContextHolder.getContext().setAuthentication(

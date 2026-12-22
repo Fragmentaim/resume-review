@@ -39,8 +39,8 @@ class AccountService {
         return users.selectOne(new QueryWrapper<User>().eq("email", email).eq("enabled", true));
     }
 
-    User activeUser(String id) {
-        return users.selectOne(new QueryWrapper<User>().apply("id={0}::uuid", id).eq("enabled", true));
+    User activeUser(UUID id) {
+        return users.selectOne(new QueryWrapper<User>().eq("id", id).eq("enabled", true));
     }
 
     UserPage search(String email, String status, int page, int size) {
@@ -55,7 +55,7 @@ class AccountService {
     }
 
     void setEnabled(User actor, UUID id, boolean enabled) {
-        if (!enabled && id.toString().equals(actor.id())) throw new ApiError(409, "admin_status", "无法停用当前管理员");
+        if (!enabled && id.equals(actor.id())) throw new ApiError(409, "admin_status", "无法停用当前管理员");
         var update = new UpdateWrapper<User>().eq("id", id).set("enabled", enabled);
         if (users.update(update) == 0) throw ApiError.notFound();
     }

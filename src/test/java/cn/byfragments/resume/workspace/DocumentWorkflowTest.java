@@ -30,8 +30,8 @@ class DocumentWorkflowTest extends SpringIT {
 
     @Test
     void protectsOwnershipAndKeepsVersionTreeConsistent() {
-        String owner = UUID.randomUUID().toString();
-        String other = UUID.randomUUID().toString();
+        UUID owner = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
         jdbc.update("INSERT INTO users VALUES (?::uuid,'one@example.test','user',true,now())", owner);
         var originalAsset = asset();
         var doc = store.create(owner, "投递", originalAsset);

@@ -34,7 +34,7 @@ class TeamTest extends SpringIT {
     @Autowired TeamGateway gateway;
     @Autowired Telemetry telemetry;
     @TempDir Path tmp;
-    private final String owner = UUID.randomUUID().toString();
+    private final UUID owner = UUID.randomUUID();
 
     private Version version() throws Exception {
         jdbc.update(
@@ -107,7 +107,7 @@ WHERE version_id=?::uuid
     @Test
     void ssePublishesCurrentAndUpdatedState() throws Exception {
         var v = version();
-        var request = get("/api/versions/{id}/team/events", v.id()).cookie(cookie(owner));
+        var request = get("/api/versions/{id}/team/events", v.id()).cookie(cookie(owner.toString()));
         var other = mvc.perform(request).andReturn();
         var result = mvc.perform(request)
                 .andExpect(status().isOk()).andExpect(request().asyncStarted()).andReturn();

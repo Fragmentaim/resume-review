@@ -19,6 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.UUID;
 import java.util.concurrent.Semaphore;
 
 @Service
@@ -39,7 +40,7 @@ final class DocumentWorkflow {
         return value;
     }
 
-    UploadResult upload(String owner, Version parent, MultipartFile file, String requestedTitle) throws Exception {
+    UploadResult upload(UUID owner, Version parent, MultipartFile file, String requestedTitle) throws Exception {
         if (!uploads.tryAcquire()) throw new ApiError(503, "upload_busy", "有其它文件正在处理，请稍后再试");
         var trace = GlobalOpenTelemetry.getTracer("resume-review");
         var upload = trace.spanBuilder("document.upload").startSpan();
@@ -81,7 +82,7 @@ final class DocumentWorkflow {
         }
     }
 
-    void delete(String owner, String doc, String version) {
+    void delete(UUID owner, String doc, String version) {
         boolean failed = false;
         for (Version v : store.delete(owner, doc, version)) {
             try {

@@ -13,7 +13,7 @@ record LoginSession(AccountService accounts) {
         if (user == null) throw new ApiError(401, "invalid_code", "验证码错误或已失效，请重新获取");
         var previous = request.getSession(false);
         if (previous != null) previous.invalidate();
-        request.getSession().setAttribute("userId", user.id());
+        request.getSession().setAttribute("userId", user.id().toString());
         return user;
     }
 }
