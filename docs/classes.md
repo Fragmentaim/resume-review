@@ -107,7 +107,7 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | [AccountController.LoginRequest](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 登录时的邮箱和验证码。 | `email:String`<br>`code:String` | — |
 | [AccountController.StatusRequest](../src/main/java/cn/byfragments/resume/account/AccountController.java) | 管理员提交的账号状态，仅接受 JSON 布尔值。 | `enabled:Boolean` | — |
 | [AccountService](../src/main/java/cn/byfragments/resume/account/AccountService.java) | 处理验证码、登录和账号状态。用户与验证码分开访问，投递交给 mail。 | `users:UserMapper`<br>`loginCodes:EmailLoginCodeMapper`<br>`codeDigest:CodeDigest`<br>`mail:MailSender` | `RANDOM:SecureRandom` |
-| [CodeDigest](../src/main/java/cn/byfragments/resume/account/CodeDigest.java) | 用服务端密钥计算验证码摘要。 | `key:SecretKeySpec` | — |
+| [CodeDigest](../src/main/java/cn/byfragments/resume/account/CodeDigest.java) | 用服务端密钥计算验证码摘要。 | `key:byte[]` | — |
 | [EmailLoginCodeMapper](../src/main/java/cn/byfragments/resume/account/EmailLoginCodeMapper.java) | 原子写入和消费验证码，限制重发频率和尝试次数。 | — | — |
 | [LoginSession](../src/main/java/cn/byfragments/resume/account/LoginSession.java) | 验证成功后替换旧会话，保存用户 ID。失败时在验证码事务结束后返回 401。 | `accounts:AccountService` | — |
 | [MailDeliveryException](../src/main/java/cn/byfragments/resume/account/MailDeliveryException.java) | 标识验证码邮件投递失败，由 ApiErrors 返回 502 和重试间隔。 | — | — |
