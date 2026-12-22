@@ -1,14 +1,9 @@
 package cn.byfragments.resume.sandbox;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
-import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
-
-import java.net.InetSocketAddress;
-import java.time.Duration;
-import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 
 class HooksTest {
     private boolean can(String role,String tool,String path) {
@@ -16,29 +11,17 @@ class HooksTest {
     }
 
     @Test
-    void reportsToolEventsWithBearerAndContentLength() throws Exception {
-        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        var settings = new TeamSettings(UUID.randomUUID(), "http://127.0.0.1:" + server.getAddress().getPort(),
-                Duration.ofMinutes(15), "model", "small", "high", 64000, 786432);
-        var captured = new AtomicReference<byte[]>();
-        server.createContext("/runtime/editor", exchange -> {
-            try (exchange) {
-                var headers = exchange.getRequestHeaders();
-                if (("Bearer " + settings.token()).equals(headers.getFirst("Authorization"))) {
-                    int length = Integer.parseInt(headers.getFirst("Content-Length"));
-                    captured.set(exchange.getRequestBody().readNBytes(length));
-                }
-                exchange.sendResponseHeaders(204, -1);
-            }
-        });
-        server.start();
-        try {
-            var event = Cccc.JSON.createObjectNode().put("hook_event_name", "PreToolUse").put("tool_name", "Read");
-            new Hooks(settings).report("editor", event);
-            assertEquals(event, Cccc.JSON.readTree(captured.get()));
-        } finally {
-            server.stop(0);
-        }
+    void fileHooksOnlyReportDenialsWithoutRawArguments() {
+        var callbacks = mock(CallbackClient.class);
+        var hooks = new Hooks(callbacks);
+        var event = Cccc.JSON.createObjectNode().put("hook_event_name", "PreToolUse").put("tool_name", "Edit");
+        event.putObject("tool_input").put("file_path", "/work/draft/resume.css");
+        assertTrue(hooks.handle("designer", 11, event));
+        verifyNoInteractions(callbacks);
+        assertThrows(SecurityException.class, () -> hooks.handle("editor", 12, event));
+        verify(callbacks).report("editor", event);
+        assertEquals("file_access", event.path("reason").asText());
+        assertFalse(event.has("tool_input"));
     }
 
     @Test void roleAndSessionBoundaries() {

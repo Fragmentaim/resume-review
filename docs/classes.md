@@ -1,6 +1,6 @@
 # Java 类型与字段索引
 
-两个工程共 68 个顶层类型、26 个嵌套类型。按声明形式统计为 33 个 class、49 个 record、11 个 interface、1 个 enum。不计测试、匿名类、继承字段和框架生成的代理。
+两个工程共 69 个顶层类型、26 个嵌套类型。按声明形式统计为 34 个 class、49 个 record、11 个 interface、1 个 enum。不计测试、匿名类、继承字段和框架生成的代理。
 
 [调用链](architecture.md) ｜ [类图](uml/classes.puml) ｜ [时序图](uml/review-sequence.puml)
 
@@ -121,9 +121,10 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 
 | 类型 | 职责 | 实例字段 | 静态字段 |
 |---|---|---|---|
+| [CallbackClient](../sandbox/src/main/java/cn/byfragments/resume/sandbox/CallbackClient.java) | 向主服务通知历史变化与上报运行事件。 | `client:RestClient` | `log:Logger` |
 | [Cccc](../sandbox/src/main/java/cn/byfragments/resume/sandbox/Cccc.java) | 管理沙箱内 CCCC 的工作目录、群组、通信地址和超时调度。 | `deadlines:ScheduledExecutorService`<br>`address:UnixDomainSocketAddress`<br>`home:Path`<br>`group:String` | `JSON:ObjectMapper`<br>`ROLES:List<String>`<br>`TITLES:List<String>` |
-| [History](../sandbox/src/main/java/cn/byfragments/resume/sandbox/History.java) | 汇总 CCCC 消息和成员执行记录，生成会话历史。 | `c:Cccc`<br>`transcript:Transcript`<br>`hooks:Hooks`<br>`settings:TeamSettings` | `LOG:System.Logger` |
-| [Hooks](../sandbox/src/main/java/cn/byfragments/resume/sandbox/Hooks.java) | 检查角色工具权限、跟踪会话并上报运行事件。 | `client:RestClient`<br>`sessions:Set<Long>` | `files:Set<String>` |
+| [History](../sandbox/src/main/java/cn/byfragments/resume/sandbox/History.java) | 汇总 CCCC 消息和成员执行记录，生成会话历史。 | `c:Cccc`<br>`transcript:Transcript`<br>`callbacks:CallbackClient`<br>`settings:TeamSettings` | `LOG:System.Logger` |
+| [Hooks](../sandbox/src/main/java/cn/byfragments/resume/sandbox/Hooks.java) | 检查角色工具权限、跟踪会话并上报运行事件。 | `callbacks:CallbackClient`<br>`activePids:Set<Long>` | `FILES:Set<String>` |
 | [JsonLines](../sandbox/src/main/java/cn/byfragments/resume/sandbox/JsonLines.java) | 按文件保存读取偏移量，增量读取角色记录。 | `file:Path`<br>`offset:long` | — |
 | [JsonLines.Row](../sandbox/src/main/java/cn/byfragments/resume/sandbox/JsonLines.java) | 接收一条已读取的记录。 | — | — |
 | [SandboxApplication](../sandbox/src/main/java/cn/byfragments/resume/sandbox/SandboxApplication.java) | 启动沙箱，监听结束后关闭 Spring 容器。 | — | — |

@@ -6,7 +6,7 @@ export TEAM_VERSION=$(cat /proc/sys/kernel/random/uuid)
 export TEAM_TOKEN=$(cat /proc/sys/kernel/random/uuid)
 cleanup() {
   set +e
-  docker exec "$name" sh -c 'cat /sys/fs/cgroup/memory.events; tail -n 6 /state/*/daemon.log' || true
+  docker exec "$name" sh -c 'tail -n 6 /state/*/daemon.log' || true
   grep -hE '"kind":"(actor.stop|runtime.delivery)"' "$root"/state/cccc/groups/*/ledger.jsonl || true
   docker logs "$name" 2>&1 | tail -15
   docker rm -fv "$name"

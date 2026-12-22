@@ -1,104 +1,79 @@
 package cn.byfragments.resume.sandbox;
 
-import static cn.byfragments.resume.sandbox.Cccc.JSON;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
-import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 
 import java.io.IOException;
-import java.nio.file.*;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
+import static cn.byfragments.resume.sandbox.Cccc.JSON;
+
 @Component
 final class Hooks {
-    private final RestClient client;
+    private static final Set<String> FILES = Set.of("Read", "Write", "Edit", "Glob", "Grep");
+    private final Set<Long> activePids = ConcurrentHashMap.newKeySet();
+    private final CallbackClient callbacks;
 
-    Hooks(TeamSettings settings) {
-        var factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(1000);
-        factory.setReadTimeout(3000);
-        client = RestClient.builder().baseUrl(settings.gateway()).requestFactory(factory)
-                .defaultHeaders(h -> h.setBearerAuth(settings.token().toString())).build();
+    Hooks(CallbackClient callbacks) {
+        this.callbacks = callbacks;
     }
-
-    private final Set<Long> sessions=ConcurrentHashMap.newKeySet();
-    private static final Set<String> files=Set.of("Read","Write","Edit","Glob","Grep");
 
     static String settings(String role) throws IOException {
-        var hooks=JSON.createObjectNode();
-        for (String name: List.of("SessionStart","SessionEnd","PreToolUse")) {
-            var hook = hooks.putArray(name).addObject();
-            if (name.equals("PreToolUse")) hook.put("matcher", String.join("|", files));
-            hook.putArray("hooks").addObject().put("type","command")
-                .put("command","exec /usr/local/bin/sandbox hook "+role);
-        }
-        return JSON.writeValueAsString(Map.of("hooks",hooks));
+        var command = List.of(Map.of("type", "command", "command", "exec /usr/local/bin/sandbox hook " + role));
+        var lifecycle = List.of(Map.of("hooks", command));
+        var files = List.of(Map.of("matcher", String.join("|", FILES), "hooks", command));
+        return JSON.writeValueAsString(Map.of("hooks", Map.of(
+                "SessionStart", lifecycle, "SessionEnd", lifecycle, "PreToolUse", files)));
     }
 
-    static boolean allowed(String role,String session,String tool,JsonNode input) {
-        boolean search=tool.equals("Glob") || tool.equals("Grep");
+    static boolean allowed(String role, String session, String tool, JsonNode input) {
+        boolean search = tool.equals("Glob") || tool.equals("Grep");
         if (tool.equals("Glob")) {
-            String pattern=input.path("pattern").asText();
+            String pattern = input.path("pattern").asText();
             if (pattern.isBlank() || Path.of(pattern).isAbsolute() || Path.of(pattern).normalize().startsWith(".."))
                 return false;
         }
-        var path=Path.of("/work").resolve(input.path(search?"path":"file_path").asText()).normalize();
+        var path = Path.of("/work").resolve(input.path(search ? "path" : "file_path").asText()).normalize();
         if (search || tool.equals("Read")) {
             if (path.startsWith("/work")) return true;
-            return !search && session.matches("[A-Za-z0-9_-]+") &&
-                path.startsWith(Path.of("/state",role,"projects","-work",session,"tool-results"));
+            return !search && session.matches("[A-Za-z0-9_-]+")
+                    && path.startsWith(Path.of("/state", role, "projects", "-work", session, "tool-results"));
         }
-        return (role.equals("editor") || role.equals("designer")) &&
-            (path.startsWith("/work/tmp") || path.equals(Path.of("/work/draft/resume.html"))
-              || role.equals("designer") && path.equals(Path.of("/work/draft/resume.css")));
+        boolean editable = path.startsWith("/work/tmp") || path.equals(Path.of("/work/draft/resume.html"));
+        return switch (role) {
+            case "editor" -> editable;
+            case "designer" -> editable || path.equals(Path.of("/work/draft/resume.css"));
+            default -> false;
+        };
     }
 
-    boolean handle(String role,long pid,ObjectNode event) {
-        String kind=event.path("hook_event_name").asText();
-        String tool=event.path("tool_name").asText();
-        String session=event.path("session_id").asText();
-        boolean fileCheck=kind.equals("PreToolUse") && files.contains(tool);
-        boolean denied=fileCheck && !allowed(role,session,tool,event.path("tool_input"));
-        event.retain("hook_event_name","session_id","tool_name","tool_use_id","reason").put("pid",pid);
-        if (denied) event.put("reason","file_access");
-        if (kind.equals("SessionEnd")) sessions.remove(pid);
-        if (kind.equals("SessionStart") && sessions.add(pid)) {
-            ProcessHandle.of(pid).ifPresent(process -> process.onExit().thenRun(()->{
-                var exit=JSON.createObjectNode().put("hook_event_name","ProcessExit").put("pid",pid).put("session_id",session);
-                if (sessions.remove(pid)) exit.put("reason","missing_session_end");
-                oom(exit);
-                report(role,exit);
-            }));
+    boolean handle(String role, long pid, ObjectNode event) {
+        String kind = event.path("hook_event_name").asText();
+        String session = event.path("session_id").asText();
+        boolean beforeTool = kind.equals("PreToolUse");
+        if (beforeTool) {
+            String tool = event.path("tool_name").asText();
+            if (!FILES.contains(tool)) return false;
+            if (allowed(role, session, tool, event.path("tool_input"))) return true;
+            event.put("reason", "file_access");
         }
-        if (!kind.equals("PreToolUse") || denied) report(role,event);
-        if (denied) throw new SecurityException("仅允许在本工作区内按角色权限读写文件");
-        return fileCheck;
+        if (kind.equals("SessionStart") && activePids.add(pid)) watchExit(role, pid, session);
+        if (kind.equals("SessionEnd")) activePids.remove(pid);
+        event.retain("hook_event_name", "session_id", "tool_name", "tool_use_id", "reason").put("pid", pid);
+        callbacks.report(role, event);
+        if (beforeTool) throw new SecurityException("仅允许在本工作区内按角色权限读写文件");
+        return false;
     }
 
-    static void oom(ObjectNode event) {
-        try {
-            for (var line:Files.readAllLines(Path.of("/sys/fs/cgroup/memory.events")))
-                if (line.startsWith("oom_kill ")) event.put("oom_kill_total",Long.parseLong(line.substring(9)));
-        } catch(IOException e) { System.err.println(e); }
-    }
-
-    void changed() { post("/changed",null); }
-    void report(String role,ObjectNode event) { post("/runtime/"+role,event); }
-
-    private void post(String path, ObjectNode payload) {
-        try {
-            var request = client.post().uri(path);
-            if (payload != null) request.contentType(MediaType.APPLICATION_JSON).body(payload.toString());
-            request.retrieve().toBodilessEntity();
-        } catch (RestClientException e) {
-            System.getLogger(Hooks.class.getName()).log(System.Logger.Level.ERROR, "上报失败 " + path, e);
-        }
+    private void watchExit(String role, long pid, String session) {
+        ProcessHandle.of(pid).ifPresent(process -> process.onExit().thenRun(() -> {
+            var exit = JSON.createObjectNode().put("hook_event_name", "ProcessExit")
+                    .put("pid", pid).put("session_id", session);
+            if (activePids.remove(pid)) exit.put("reason", "missing_session_end");
+            callbacks.report(role, exit);
+        }));
     }
 }

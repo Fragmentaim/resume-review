@@ -29,12 +29,14 @@ class TranscriptTest {
         append(
                 "editor",
                 "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"c1\",");
-        assertEquals("running", history.snapshot().get(1).get("status").asText());
+        var before = history.snapshot();
+        assertEquals("running", before.get(1).get("status").asText());
         append("editor", "\"content\":\"secret\"}]}}\n");
         var parts = history.snapshot();
         assertEquals(2, parts.size());
         assertEquals("editor", parts.get(1).get("actor").asText());
         assertEquals("done", parts.get(1).get("status").asText());
+        assertEquals("running", before.get(1).get("status").asText());
         assertFalse(parts.toString().contains("secret"));
     }
 
@@ -67,5 +69,20 @@ class TranscriptTest {
         assertEquals("首段", parts.get(1).get("output").get(0).asText());
         assertEquals(2, parts.get(1).get("input").get("page_no").asInt());
         assertFalse(parts.toString().contains("secret"));
+    }
+
+    @Test
+    void hidesSuccessfulPreviewInEitherOrderButKeepsFailureDetails() throws Exception {
+        String use = """
+                {"type":"assistant","message":{"content":[{"type":"tool_use","id":"v","name":"mcp__resume__view_resume"}]}}
+                """;
+        String result = """
+                {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"v","content":"page","is_error":false}]}}
+                """;
+        append("advisor", result + use);
+        append("editor", use + result.replace("false", "true"));
+        var parts = history.snapshot();
+        assertFalse(parts.get(0).has("output"));
+        assertEquals("page", parts.get(1).at("/output/0").asText());
     }
 }
