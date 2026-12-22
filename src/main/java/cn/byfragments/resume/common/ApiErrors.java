@@ -1,12 +1,11 @@
 package cn.byfragments.resume.common;
 
-import cn.byfragments.resume.account.MailDeliveryException;
-
 import jakarta.servlet.http.HttpServletResponse;
 
 import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.mail.MailException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -27,8 +26,8 @@ final class ApiErrors {
         return ResponseEntity.status(e.status).body(Map.of("error", Map.of("code",e.code,"message",e.getMessage())));
     }
 
-    @ExceptionHandler(MailDeliveryException.class)
-    ResponseEntity<?> mail(MailDeliveryException e, HttpServletResponse response) {
+    @ExceptionHandler(MailException.class)
+    ResponseEntity<?> mail(MailException e, HttpServletResponse response) {
         log.error("验证码邮件发送失败", e);
         response.setHeader("Retry-After", "60");
         return error(new ApiError(502, "code_send_failed", "验证码邮件发送失败，请 60 秒后重试"));

@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.mail.MailSendException;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -22,7 +23,7 @@ class LoginTest extends SpringIT {
         private final Map<String, String> sent = new HashMap<>();
 
         @Override public void send(String recipient, String code) {
-            if (recipient.equals("fail@example.test")) throw new MailDeliveryException(new java.io.IOException());
+            if (recipient.equals("fail@example.test")) throw new MailSendException("测试投递失败");
             sent.put(recipient, code);
         }
     }

@@ -14,7 +14,7 @@
 | --- | --- |
 | SESSION_SECRET | 至少 32 个字符的随机密钥，用于计算验证码摘要 |
 | RABBITMQ_PASSWORD、POSTGRES_PASSWORD | 首次建卷前设置，使用独立的随机十六进制密码 |
-| SMTP_ADDR、SMTP_EMAIL、SMTP_PASSWORD | 隐式 TLS 邮件服务器、发件邮箱和 SMTP 授权码 |
+| SMTP_EMAIL、SMTP_PASSWORD | 发件邮箱和 SMTP 授权码。默认使用 smtp.qq.com 的 465 端口，其他服务通过 SPRING_MAIL_HOST 和 SPRING_MAIL_PORT 指定隐式 TLS 地址，替代旧的 SMTP_ADDR |
 | MODEL_API_KEY、TEAM_MODEL_URL | 服务端模型凭据与 Anthropic 兼容 HTTPS 地址，默认请求 DeepSeek |
 | PADDLEOCR_ACCESS_TOKEN | 上传后将页图提交给飞桨识别 |
 | WORKERS | OCR 消费并发数，取值 1–8 |

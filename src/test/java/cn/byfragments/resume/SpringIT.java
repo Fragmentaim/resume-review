@@ -29,7 +29,7 @@ import java.util.UUID;
 
 @SpringBootTest(properties = {
     "spring.rabbitmq.listener.simple.auto-startup=false",
-    "SESSION_SECRET=01234567890123456789012345678901", "SMTP_ADDR=127.0.0.1:1",
+    "SESSION_SECRET=01234567890123456789012345678901", "spring.mail.host=127.0.0.1", "spring.mail.port=1",
     "SMTP_EMAIL=local@example.test", "SMTP_PASSWORD=test", "MODEL_API_KEY=test",
     "PADDLEOCR_ACCESS_TOKEN=test", "SLS_ENDPOINT="
 })

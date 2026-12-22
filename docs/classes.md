@@ -1,6 +1,6 @@
 # Java 类型与字段索引
 
-主源码共 60 个顶层类型、18 个嵌套类型。按声明形式统计为 38 个 class、30 个 record、10 个 interface。不计测试、匿名类、继承字段和框架生成的代理。
+主源码共 59 个顶层类型、18 个嵌套类型。按声明形式统计为 37 个 class、30 个 record、10 个 interface。不计测试、匿名类、继承字段和框架生成的代理。
 
 [调用链](architecture.md) ｜ [类图](uml/classes.puml) ｜ [时序图](uml/review-sequence.puml)
 
@@ -110,11 +110,10 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | [CodeDigest](../src/main/java/cn/byfragments/resume/account/CodeDigest.java) | 用服务端密钥计算验证码摘要。 | `key:byte[]` | — |
 | [EmailLoginCodeMapper](../src/main/java/cn/byfragments/resume/account/EmailLoginCodeMapper.java) | 原子写入和消费验证码，限制重发频率和尝试次数。 | — | — |
 | [LoginSession](../src/main/java/cn/byfragments/resume/account/LoginSession.java) | 验证成功后替换旧会话，保存用户 ID。失败时在验证码事务结束后返回 401。 | `accounts:AccountService` | — |
-| [MailDeliveryException](../src/main/java/cn/byfragments/resume/account/MailDeliveryException.java) | 标识验证码邮件投递失败，由 ApiErrors 返回 502 和重试间隔。 | — | — |
 | [MailSender](../src/main/java/cn/byfragments/resume/account/MailSender.java) | 定义验证码邮件投递接口。 | — | — |
 | [SecurityConfig](../src/main/java/cn/byfragments/resume/account/SecurityConfig.java) | 配置 Spring Security 的公开接口、角色、CSRF、注销与错误响应。 | — | — |
 | [SecurityConfig.SessionUserFilter](../src/main/java/cn/byfragments/resume/account/SecurityConfig.java) | 从 JDBC 会话读取用户 ID，执行绝对过期检查，加载实时账号状态和权限。 | `accounts:AccountService` | — |
-| [SmtpMailSender](../src/main/java/cn/byfragments/resume/account/SmtpMailSender.java) | 复用邮件会话，使用发件人凭据发送验证码卡片。 | `session:Session`<br>`sender:String`<br>`password:String` | `CARD:String` |
+| [SmtpMailSender](../src/main/java/cn/byfragments/resume/account/SmtpMailSender.java) | 读取验证码模板并通过 Spring Mail 发送邮件。 | `mail:JavaMailSender`<br>`from:String`<br>`template:String` | — |
 | [User](../src/main/java/cn/byfragments/resume/account/User.java) | 一个账号的身份、角色、启用状态和注册时间。 | `id:String`<br>`email:String`<br>`role:String`<br>`enabled:boolean`<br>`createdAt:Instant` | — |
 | [UserMapper](../src/main/java/cn/byfragments/resume/account/UserMapper.java) | 注册、查询和更新用户状态。 | — | — |
 | [UserPage](../src/main/java/cn/byfragments/resume/account/UserPage.java) | 管理员分页查询的当前页用户列表和匹配总数。 | `items:List<User>`<br>`total:long` | — |

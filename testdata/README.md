@@ -27,7 +27,7 @@ export SESSION_SECRET="$(openssl rand -hex 32)" SERVER_PORT=8081
 export PGHOST=127.0.0.1 PGPORT=5432 PGDATABASE=resume_test PGUSER=resume PGPASSWORD=local-test
 export SPRING_DATASOURCE_URL="jdbc:postgresql://$PGHOST:$PGPORT/$PGDATABASE?sslmode=disable"
 export SPRING_DATASOURCE_USERNAME="$PGUSER" SPRING_DATASOURCE_PASSWORD="$PGPASSWORD"
-export SMTP_ADDR=127.0.0.1:14650 SMTP_EMAIL=mail@example.test SMTP_PASSWORD=local-test
+export SPRING_MAIL_HOST=127.0.0.1 SPRING_MAIL_PORT=14650 SMTP_EMAIL=mail@example.test SMTP_PASSWORD=local-test
 export AMQP_URL=amqp://resume:local-test@127.0.0.1:5672/ DATA_DIR="$MAIL_ROOT/data"
 export COOKIE_SECURE=false
 export CHROME_PATH=/usr/bin/google-chrome
