@@ -56,7 +56,10 @@ PostgreSQL 触发器 revoke_user_sessions 在账号停用或角色实际变化�
 | PATCH、DELETE /api/documents/{id} | 重命名或删除本人简历及全部版本 |
 | DELETE /api/versions/{id} | 保留子版本并上移一层，禁止单独删除最后一个版本 |
 | PATCH /api/versions/{id}、PUT /api/versions/{id}/selection | 命名、切换当前版本 |
-| GET /api/versions/{id}/file | 获取原件或渲染文件 |
+| GET /api/versions/{id}/pages/{page} | 预览 PNG 页图，页码从 1 开始 |
+| GET /api/versions/{id}/pdf | 预览 PDF |
+| GET /api/versions/{id}/html | 下载 AI 版本的 HTML |
+| GET /api/versions/{id}/original | 下载上传原件 |
 | GET、POST /api/versions/{id}/ocr | 识别进度 SSE、失败页重试 |
 | GET /api/versions/{id}/team/events、preview | 团队快照与分项更新 SSE、候选页图 |
 | POST /api/versions/{id}/team/{action} | send、stop、ignore、accept、reject、commit |

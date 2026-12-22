@@ -22,10 +22,10 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 
 | 类型 | 职责 | 实例字段 | 静态字段 |
 |---|---|---|---|
-| [DocumentController](../src/main/java/cn/byfragments/resume/workspace/DocumentController.java) | 解析上传和文档请求，返回资源或业务结果。 | `store:DocumentService`<br>`workflow:DocumentWorkflow`<br>`renderer:Renderer` | — |
+| [DocumentController](../src/main/java/cn/byfragments/resume/workspace/DocumentController.java) | 管理简历及版本。 | `store:DocumentService`<br>`workflow:DocumentWorkflow` | — |
 | [DocumentController.DocumentTitle](../src/main/java/cn/byfragments/resume/workspace/DocumentController.java) | 重命名简历。 | `title:String` | — |
 | [DocumentController.VersionName](../src/main/java/cn/byfragments/resume/workspace/DocumentController.java) | 重命名版本。 | `name:String` | — |
-| [FileRequest](../src/main/java/cn/byfragments/resume/workspace/FileRequest.java) | 绑定预览和下载参数，选择版本文件并生成响应。 | `pageNo:Integer`<br>`format:String`<br>`original:String`<br>`download:String` | — |
+| [VersionFileController](../src/main/java/cn/byfragments/resume/workspace/VersionFileController.java) | 提供页图、PDF、HTML 和原件，校验文件访问权限。 | `store:DocumentService`<br>`renderer:Renderer` | — |
 | [DocumentWorkflow](../src/main/java/cn/byfragments/resume/workspace/DocumentWorkflow.java) | 协调上传和删除。uploads 控制并行渲染数量，删除后通知团队释放资源。 | `store:DocumentService`<br>`renderer:Renderer`<br>`queue:PageQueue`<br>`teams:TeamService`<br>`uploads:Semaphore` | — |
 
 ## document

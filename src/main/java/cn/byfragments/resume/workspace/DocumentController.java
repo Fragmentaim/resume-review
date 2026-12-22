@@ -8,24 +8,20 @@ import cn.byfragments.resume.document.DocumentDetail;
 import cn.byfragments.resume.document.DocumentService;
 import cn.byfragments.resume.document.DocumentSummary;
 import cn.byfragments.resume.document.UploadResult;
-import cn.byfragments.resume.render.Renderer;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 
-import org.springframework.core.io.FileSystemResource;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
 
 @RestController
 @RequestMapping("/api")
-record DocumentController(DocumentService store, DocumentWorkflow workflow, Renderer renderer) {
+record DocumentController(DocumentService store, DocumentWorkflow workflow) {
     record DocumentTitle(@NotNull(message = "missing_title") String title) {}
     record VersionName(@NotNull(message = "missing_name") String name) {}
 
@@ -82,12 +78,5 @@ record DocumentController(DocumentService store, DocumentWorkflow workflow, Rend
     @ResponseStatus(NO_CONTENT)
     void renameVersion(@AuthenticationPrincipal User user, @PathVariable UUID id, @Valid @RequestBody VersionName body) {
         store.renameVersion(user.id(), id, body.name().strip());
-    }
-
-    @GetMapping("/versions/{id}/file")
-    ResponseEntity<FileSystemResource> file(@AuthenticationPrincipal User user, @PathVariable String id,
-                                            @Valid @ModelAttribute FileRequest request) throws IOException {
-        var version = store.version(user.id(), id);
-        return request.serve(version, renderer.path(version.storageKey()));
     }
 }

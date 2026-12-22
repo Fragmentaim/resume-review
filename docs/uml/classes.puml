@@ -4,8 +4,7 @@ hide empty members
 skinparam classAttributeIconSize 0
 package workspace {
   class DocumentController
-  class FileRequest
-  DocumentController ..> FileRequest
+  class VersionFileController
   class DocumentWorkflow {
     upload()
     delete()
@@ -32,6 +31,7 @@ package document {
     shouldSelectChild()
   }
   class PageInfo
+  VersionFileController --> DocumentService
   DocumentService --> DocumentMapper
   DocumentMapper ..> DocumentSummary
   DocumentSummary "1" -- "*" Version

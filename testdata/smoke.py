@@ -34,9 +34,9 @@ def run(base):
         doc = expect(session.post(base + "/api/documents", files={"file": ("sample.pdf", pdf)}, data={"title": "合成简历 " + suffix}), 201).json()
     version = doc["currentVersionId"]
     assert expect(session.get(base + "/api/documents")).json()[0]["versionCount"] == 1
-    assert expect(session.get(base + f"/api/versions/{version}/file?pageNo=1")).content.startswith(b"\x89PNG")
-    assert requests.get(base + "/api/versions/" + version + "/file").status_code == 401
-    assert expect(session.get(base + f"/api/versions/{version}/file?original=1")).content == source.read_bytes()
+    assert expect(session.get(base + f"/api/versions/{version}/pages/1")).content.startswith(b"\x89PNG")
+    assert requests.get(base + "/api/versions/" + version + "/pdf").status_code == 401
+    assert expect(session.get(base + f"/api/versions/{version}/original")).content == source.read_bytes()
     stranger = login(base, f"stranger-{suffix}@example.test")
     assert stranger.put(base + f"/api/versions/{version}/selection").status_code == 404
     assert stranger.get(base + f"/api/versions/{version}/team/events").status_code == 404
@@ -44,7 +44,7 @@ def run(base):
     assert stranger.get(base + f"/api/versions/{version}/ocr").status_code == 404
     assert stranger.post(base + f"/api/versions/{version}/ocr").status_code == 404
     assert stranger.get(base + "/api/documents/" + doc["id"]).status_code == 404
-    assert stranger.get(base + "/api/versions/" + version + "/file?pageNo=1").status_code == 404
+    assert stranger.get(base + "/api/versions/" + version + "/pages/1").status_code == 404
     assert stranger.get(base + "/api/admin/users").status_code == 403
     versions_url = base + f"/api/documents/{doc['id']}/versions"
     # These uploads must be rejected before the deliberately invalid file is rendered.

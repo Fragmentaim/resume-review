@@ -29,12 +29,6 @@ export const json = (method: string, body: unknown): RequestInit => ({
   method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
 })
 
-export function fileURL(id: string, page?: number, download?: 'original' | 'pdf' | 'html' | 'png') {
-  const args = new URLSearchParams()
-  if (page) args.set('pageNo', String(page))
-  if (download === 'html') args.set('format', download)
-  else if (download) args.set(download === 'original' ? 'original' : 'download', '1')
-  return '/api/versions/' + id + '/file' + (args.size ? '?' + args.toString() : '')
-}
+export const pageURL = (id: string, page: number) => `/api/versions/${id}/pages/${page}`
 
 export const errorText = (err: unknown) => err instanceof Error ? err.message : '操作暂时无法完成，请重试'

@@ -2,7 +2,7 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { memo, useState } from 'react'
 import { ArrowRight, ChevronRight, CircleAlert, CircleCheck, LoaderCircle } from 'lucide-react'
-import { fileURL } from './api'
+import { pageURL } from './api'
 import { roleLabel, type Role } from './types'
 
 export type Speaker = Role | 'user'
@@ -174,7 +174,7 @@ function Tool({part, version}: {part: Part; version: string}) {
     {open && <div className="tool-data">
       <b>输入</b><pre>{input}</pre><b>输出</b><pre>{output()}</pre>
       {name === 'view_resume' && !!part.images && <div className="tool-thumbs">{Array.from({length:part.images},(_,i) =>
-        <a key={i} href={fileURL(version,page || i+1)} target="_blank" rel="noreferrer"><img alt={'第 '+ (page || i+1)+' 页原图'} src={fileURL(version,page || i+1)}/></a>)}</div>}
+        <a key={i} href={pageURL(version,page || i+1)} target="_blank" rel="noreferrer"><img alt={'第 '+ (page || i+1)+' 页原图'} src={pageURL(version,page || i+1)}/></a>)}</div>}
     </div>}
   </details>
 }

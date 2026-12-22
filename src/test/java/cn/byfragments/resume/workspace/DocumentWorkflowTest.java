@@ -88,21 +88,21 @@ class DocumentWorkflowTest extends SpringIT {
         Files.writeString(dir.resolve("resume.pdf"), "pdf");
         Files.writeString(dir.resolve("page-1.png"), "png");
         String url = "/api/versions/" + version.id();
-        String file = url + "/file";
+        mvc.perform(get(url + "/file").cookie(auth)).andExpect(status().isNotFound());
+        for (String route : List.of("/pdf", "/pages/1", "/original", "/html"))
+            mvc.perform(get(url + route).cookie(other)).andExpect(status().isNotFound());
 
-        mvc.perform(get(file).cookie(auth)).andExpect(status().isOk())
+        mvc.perform(get(url + "/pdf").cookie(auth)).andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_PDF))
+                .andExpect(header().doesNotExist("Content-Disposition"))
                 .andExpect(content().string("pdf"));
-        mvc.perform(get(file).param("pageNo", "1").cookie(auth))
+        mvc.perform(get(url + "/pages/1").cookie(auth))
                 .andExpect(content().contentType(MediaType.IMAGE_PNG)).andExpect(content().string("png"));
         for (String page : List.of("-1", "0", "bad"))
-            mvc.perform(get(file).param("pageNo", page).cookie(auth)).andExpect(status().isBadRequest());
-        mvc.perform(get(file).param("download", "1").cookie(auth))
-                .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.startsWith("attachment")));
-        mvc.perform(get(file).param("pageNo", "2").cookie(auth)).andExpect(status().isNotFound());
-        mvc.perform(get(file).param("format", "html").cookie(auth)).andExpect(status().isNotFound());
-        mvc.perform(get(file).cookie(other)).andExpect(status().isNotFound());
-        var original = mvc.perform(get(file).param("original", "1").cookie(auth)).andExpect(status().isOk())
+            mvc.perform(get(url + "/pages/" + page).cookie(auth)).andExpect(status().isBadRequest());
+        mvc.perform(get(url + "/pages/2").cookie(auth)).andExpect(status().isNotFound());
+        mvc.perform(get(url + "/html").cookie(auth)).andExpect(status().isNotFound());
+        var original = mvc.perform(get(url + "/original").cookie(auth)).andExpect(status().isOk())
                 .andReturn().getResponse();
         var disposition = ContentDisposition.parse(original.getHeader("Content-Disposition"));
         assertTrue(disposition.isAttachment());
@@ -110,11 +110,11 @@ class DocumentWorkflowTest extends SpringIT {
 
         var ai = store.append(version, asset(), "ai").version();
         Files.writeString(Files.createDirectories(renderer.path(ai.storageKey())).resolve("resume.html"), "<p>HTML</p>");
-        mvc.perform(get("/api/versions/{id}/file", ai.id()).param("format", "html").cookie(auth))
+        mvc.perform(get("/api/versions/{id}/html", ai.id()).cookie(auth))
                 .andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
                 .andExpect(header().string("Content-Security-Policy", "sandbox; default-src 'none'"))
                 .andExpect(content().string("<p>HTML</p>"));
-        mvc.perform(get("/api/versions/{id}/file", ai.id()).param("original", "1").cookie(auth))
+        mvc.perform(get("/api/versions/{id}/original", ai.id()).cookie(auth))
                 .andExpect(status().isNotFound());
 
         mvc.perform(get("/api/documents/not-a-uuid").cookie(auth)).andExpect(status().isBadRequest());

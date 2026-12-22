@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Clock3, Layers2, Plus, Search } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, errorText, fileURL } from '../api'
+import { api, errorText, pageURL } from '../api'
 import { Blank, Busy, ErrorNote } from '../ui'
 import { Upload } from '../Upload'
 import { timestamp } from '../types'
@@ -37,7 +37,7 @@ export function Home() {
     {docs?.length && !visible?.length ? <Blank title="没有匹配的简历">试试更短的关键词</Blank> : null}
     {!!visible?.length && <div className="doc-grid">
       {visible.map(doc => <article key={doc.id} className="doc-card"><Link to={'/documents/' + doc.id}>
-        <div className="doc-cover"><img src={fileURL(doc.currentVersionId, 1)} alt="" loading="lazy" decoding="async" /></div>
+        <div className="doc-cover"><img src={pageURL(doc.currentVersionId, 1)} alt="" loading="lazy" decoding="async" /></div>
         <div className="doc-info">
           <div className="doc-name">
             <h2 title={doc.title}>{doc.title}</h2>
