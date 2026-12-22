@@ -10,4 +10,3 @@
 __pycache__/
 /target/
 /sandbox/target/
-*.jfr

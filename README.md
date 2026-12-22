@@ -51,4 +51,4 @@ npm --prefix web run build
 
 ## 性能监控
 
-参见[运行指标、队列积压与 JFR 采样](docs/performance.md)。
+参见[自动采集的运行指标与队列积压](docs/performance.md)。
