@@ -1,9 +1,7 @@
 package cn.byfragments.resume.config;
 
 import cn.byfragments.resume.common.Api;
-import cn.byfragments.resume.parsing.OcrProvider;
-import cn.byfragments.resume.parsing.OcrTiming;
-import cn.byfragments.resume.parsing.PaddleOcrProvider;
+import cn.byfragments.resume.parsing.OcrProperties;
 import cn.byfragments.resume.render.Renderer;
 
 import com.baomidou.mybatisplus.annotation.DbType;
@@ -20,7 +18,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(OcrTiming.class)
+@EnableConfigurationProperties(OcrProperties.class)
 class RuntimeConfig {
     @Bean
     MybatisPlusInterceptor mybatisPlusInterceptor() {
@@ -33,8 +31,5 @@ class RuntimeConfig {
     @Bean Path dataDirectory(@Value("${DATA_DIR:data}") Path root) { return root; }
     @Bean Renderer renderer(Path root, @Value("${CHROME_PATH:}") String chrome) throws IOException {
         return new Renderer(root,chrome);
-    }
-    @Bean OcrProvider paddle(@Value("${PADDLEOCR_ACCESS_TOKEN}") String token, OcrTiming timing) {
-        return new PaddleOcrProvider(token, timing);
     }
 }

@@ -58,9 +58,9 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | [OcrProvider.Block](../src/main/java/cn/byfragments/resume/parsing/OcrProvider.java) | 一段识别结果，包含定位编号、类别、文字、顺序和四边形顶点。 | `id:String`<br>`label:String`<br>`text:String`<br>`order:Integer`<br>`quad:double[][]` | — |
 | [OcrProvider.Result](../src/main/java/cn/byfragments/resume/parsing/OcrProvider.java) | 一页的方向角及识别块。 | `angle:int`<br>`blocks:List<Block>` | — |
 | [OcrProvider.Temporary](../src/main/java/cn/byfragments/resume/parsing/OcrProvider.java) | 标识可进入延迟重试的暂时性异常。 | — | — |
-| [OcrTiming](../src/main/java/cn/byfragments/resume/parsing/OcrTiming.java) | 单次识别时限、请求超时和轮询间隔。 | `attemptTimeout:Duration`<br>`requestTimeout:Duration`<br>`pollInterval:Duration` | — |
-| [PaddleOcrProvider](../src/main/java/cn/byfragments/resume/parsing/PaddleOcrProvider.java) | 通过 HTTP 访问飞桨任务接口并解析结果。 | `jobs:String`<br>`http:HttpClient`<br>`client:RestClient`<br>`timing:OcrTiming`<br>`token:String` | — |
-| [PageQueue](../src/main/java/cn/byfragments/resume/parsing/PageQueue.java) | 发送和消费页任务，调用识别服务、更新页面并发布本地变更事件。 | `pages:OcrMapper`<br>`renderer:Renderer`<br>`provider:OcrProvider`<br>`timing:OcrTiming`<br>`rabbit:RabbitTemplate`<br>`events:ApplicationEventPublisher`<br>`duration:DoubleHistogram` | `PAGES:String`<br>`ROUTES:String[]`<br>`HEADERS:TextMapGetter<Map<String, Object>>` |
+| [OcrProperties](../src/main/java/cn/byfragments/resume/parsing/OcrProperties.java) | 飞桨接口、模型、凭据和时间配置。 | `url:String`<br>`model:String`<br>`token:String`<br>`attemptTimeout:Duration`<br>`requestTimeout:Duration`<br>`pollInterval:Duration` | — |
+| [PaddleOcrProvider](../src/main/java/cn/byfragments/resume/parsing/PaddleOcrProvider.java) | 通过 HTTP 访问飞桨任务接口并解析结果。 | `config:OcrProperties`<br>`client:RestClient` | — |
+| [PageQueue](../src/main/java/cn/byfragments/resume/parsing/PageQueue.java) | 发送和消费页任务，调用识别服务、更新页面并发布本地变更事件。 | `pages:OcrMapper`<br>`renderer:Renderer`<br>`provider:OcrProvider`<br>`ocr:OcrProperties`<br>`rabbit:RabbitTemplate`<br>`events:ApplicationEventPublisher`<br>`duration:DoubleHistogram` | `PAGES:String`<br>`ROUTES:String[]`<br>`HEADERS:TextMapGetter<Map<String, Object>>` |
 | [PageQueue.Job](../src/main/java/cn/byfragments/resume/parsing/PageQueue.java) | RabbitMQ 单页消息，携带版本、页码和尝试次数。 | `versionId:String`<br>`pageNo:int`<br>`attempt:int` | — |
 | [PageQueue.Changed](../src/main/java/cn/byfragments/resume/parsing/PageQueue.java) | 通知当前进程刷新指定版本的 OCR 进度。 | `versionId:String` | — |
 

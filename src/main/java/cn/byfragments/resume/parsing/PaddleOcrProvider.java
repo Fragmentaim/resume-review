@@ -5,16 +5,19 @@ import static cn.byfragments.resume.common.Api.JSON;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.http.client.MultipartBodyBuilder;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -22,23 +25,22 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+@Component
 public final class PaddleOcrProvider implements OcrProvider {
-    private final String jobs;
-    private final HttpClient http = HttpClient.newHttpClient();
+    private final OcrProperties config;
     private final RestClient client;
-    private final OcrTiming timing;
-    private final String token;
 
-    public PaddleOcrProvider(String token, OcrTiming timing) {
-        this(token, timing, "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs");
-    }
-
-    PaddleOcrProvider(String token, OcrTiming timing, String jobs) {
-        this.jobs = jobs;
-        this.timing = timing;
-        this.client = RestClient.builder().requestFactory(factory(timing.requestTimeout())).build();
-        if (token == null || token.isBlank()) throw new IllegalArgumentException("请配置 PADDLEOCR_ACCESS_TOKEN");
-        this.token = token.strip();
+    public PaddleOcrProvider(OcrProperties config) {
+        this.config = config;
+        var factory = new JdkClientHttpRequestFactory();
+        factory.setReadTimeout(config.requestTimeout());
+        var json = new MappingJackson2HttpMessageConverter(JSON);
+        json.setSupportedMediaTypes(List.of(MediaType.APPLICATION_OCTET_STREAM, MediaType.TEXT_PLAIN));
+        client = RestClient.builder().baseUrl(config.url()).requestFactory(factory)
+                .messageConverters(converters -> converters.add(json))
+                .defaultStatusHandler(HttpStatusCode::is3xxRedirection, (req, res) -> {
+                    throw new RestClientException("OCR HTTP " + res.getStatusCode().value());
+                }).build();
     }
 
     @Override
@@ -48,10 +50,10 @@ public final class PaddleOcrProvider implements OcrProvider {
                 "useLayoutDetection", true, "layoutShapeMode", "quad", "layoutUnclipRatio", 1.0,
                 "returnMarkdownImages", false, "visualize", false));
         var form = new MultipartBodyBuilder();
-        form.part("model", "PaddleOCR-VL-1.8");
+        form.part("model", config.model());
         form.part("optionalPayload", options);
         form.part("file", new FileSystemResource(file), MediaType.APPLICATION_OCTET_STREAM).filename("page.png");
-        String id = job(client(deadline).post().uri(jobs).body(form.build())).path("jobId").asText("");
+        String id = job(client.post().body(form.build()), deadline).path("jobId").asText("");
         if (id.isEmpty()) throw new IOException("OCR 未返回任务编号");
         return id;
     }
@@ -59,60 +61,47 @@ public final class PaddleOcrProvider implements OcrProvider {
     @Override
     public Result await(String id, int page, Instant deadline) throws IOException, InterruptedException {
         while (true) {
-            var data = job(client(deadline).get().uri(jobs + "/{id}", id));
+            var data = job(client.get().uri("/{id}", id), deadline);
             switch (data.path("state").asText()) {
                 case "done" -> {
                     String link = data.path("resultUrl").path("jsonUrl").asText();
                     if (!link.startsWith("https://")) throw new IOException("无效的 OCR 结果地址");
-                    var doc = request(client(deadline).get().uri(URI.create(link)));
+                    var doc = request(client.get().uri(URI.create(link)), deadline);
                     var pages = doc.path("result").path("layoutParsingResults");
                     if (pages.size() != 1) throw new IOException("OCR 返回的页数异常");
                     return normalize(pages.path(0).path("prunedResult"), page);
                 }
-                case "pending", "running" -> Thread.sleep(Math.min(timing.pollInterval().toMillis(), remaining(deadline)));
+                case "pending", "running" -> {
+                    long left = Duration.between(Instant.now(), deadline).toMillis();
+                    if (left > 0) Thread.sleep(Math.min(config.pollInterval().toMillis(), left));
+                }
                 case "failed" -> throw new IOException("飞桨解析任务失败");
                 default -> throw new IOException("OCR 返回了未知的任务状态");
             }
         }
     }
 
-    private JdkClientHttpRequestFactory factory(Duration timeout) {
-        var factory = new JdkClientHttpRequestFactory(http);
-        factory.setReadTimeout(timeout);
-        return factory;
-    }
-
-    private long remaining(Instant deadline) throws Temporary {
-        long ms = Duration.between(Instant.now(), deadline).toMillis();
-        if (ms <= 0) throw new Temporary("OCR 超时");
-        return ms;
-    }
-
-    private RestClient client(Instant deadline) throws Temporary {
-        long ms = remaining(deadline);
-        if (ms >= timing.requestTimeout().toMillis()) return client;
-        return client.mutate().requestFactory(factory(Duration.ofMillis(ms))).build();
-    }
-
-    private JsonNode job(RestClient.RequestHeadersSpec<?> req) throws IOException, InterruptedException {
-        var data = request(req.headers(headers -> headers.setBearerAuth(token)));
+    private JsonNode job(RestClient.RequestHeadersSpec<?> req, Instant deadline) throws IOException, InterruptedException {
+        var data = request(req.headers(headers -> headers.setBearerAuth(config.token())), deadline);
         int code = data.path("code").asInt();
         if (code != 0) throw new IOException("飞桨任务错误码 " + code);
         return data.path("data");
     }
 
-    private JsonNode request(RestClient.RequestHeadersSpec<?> req) throws IOException, InterruptedException {
-        ResponseEntity<byte[]> response;
+    private JsonNode request(RestClient.RequestHeadersSpec<?> req, Instant deadline) throws IOException, InterruptedException {
+        if (!Instant.now().isBefore(deadline)) throw new Temporary("OCR 超时");
         try {
-            response = req.exchange((request, res) -> new ResponseEntity<>(res.getBody().readAllBytes(), res.getStatusCode()));
+            var body = req.retrieve().body(JsonNode.class);
+            if (body == null) throw new IOException("OCR 返回空响应");
+            return body;
         } catch (ResourceAccessException ex) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException("OCR 请求中断");
             throw new Temporary("OCR 网络请求失败", ex);
+        } catch (RestClientResponseException ex) {
+            int status = ex.getStatusCode().value();
+            if (status >= 500 || status == 408 || status == 429) throw new Temporary("OCR HTTP " + status, ex);
+            throw new IOException("飞桨请求失败 HTTP " + status, ex);
         }
-        int status = response.getStatusCode().value();
-        if (status >= 500 || status == 408 || status == 429) throw new Temporary("OCR HTTP " + status);
-        if (!response.getStatusCode().is2xxSuccessful()) throw new IOException("飞桨请求失败 HTTP " + status);
-        return JSON.readTree(response.getBody());
     }
 
     static Result normalize(JsonNode data, int page) throws IOException {
