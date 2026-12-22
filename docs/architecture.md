@@ -10,7 +10,7 @@
 |---|---|---|
 | account | AccountController → AccountService → UserMapper | 验证码校验与注册共用事务。发邮件在数据库操作之外执行 |
 | workspace | DocumentController → DocumentWorkflow | 协调文件、文档事务、识别投递及删除后的清理 |
-| document | DocumentService → DocumentMapper | 文档归属、版本树、页记录和当前版本 |
+| document | DocumentService → DocumentMapper、VersionMapper | 文档归属、版本树、页记录和当前版本 |
 | render | Renderer → Asset → Page | 将上传文件或草稿转换成 PDF、页图等产物 |
 | parsing | PageQueue → OcrProvider、OcrMapper | 按页识别，更新数据库后通知 OcrController |
 | team | TeamController → TeamService → TeamSession | 按版本管理会话，通过 TeamGateway 与独立沙箱通信 |
@@ -66,13 +66,15 @@ PostgreSQL 触发器 revoke_user_sessions 在账号停用或角色实际变化�
 
 团队任务来自 CCCC 的 `task_list`，随消息、工具活动和成员状态一起更新。顾问对话只显示用户收发的消息，群聊展示成员通信，单个成员的视图保留工具和工作记录。
 
+文档和版本各自使用 MyBatis Plus BaseMapper。追加版本在同一事务内原子递增 last_version_no，写入新版本及页面。切换版本使用含用户归属条件的 UPDATE。只有删除单个版本时显式锁定简历主体。整份删除先按用户删除简历，再删除其所有版本并取回清理所需的文件信息。双向外键在事务提交时检查。
+
 删除版本时在同一个数据库事务中更新父子关系和当前版本，由 PostgreSQL 外键级联移除批注、匹配记录和页面。当前版本被删除后优先回到父版本，否则选剩余版本中编号最大的版本。事务提交后由启动器清理该版本的容器和会话，应用移除文件。文件清理失败会返回提示并记录版本 ID。已上报的云端日志遵循独立的保留策略。
 
 ## 升级与运行
 
 合并提交消息含 `[skip deploy]` 时只验证，不发布。生产环境使用 [release.yml](../.github/workflows/release.yml)。Java、前端和 CCCC 沙箱分别构建验证。GitHub Actions 将经过测试的 JAR、运行时和静态文件经 SSH 送到 ECS。ECS 复用 ACR 中按摘要固定的文档处理基础层，经内网推送新镜像，再按摘要部署。沙箱按对应源文件的 Git 索引摘要复用。部署脚本安装 systemd 启动器，更新应用并检查首页。升级时运行中的团队会停止，会话目录保留。
 
-首次启动时，schema.sql 将三张子表已有的版本外键改为 ON DELETE CASCADE，已有记录保留。迁移需要表的变更权限，建议在低峰执行。
+首次启动时，schema.sql 按现存最大版本号初始化 last_version_no，增加当前版本外键，把文档和版本间的外键检查延迟到提交时。迁移前应确认没有失效的当前版本指针，停止旧版本写入。脚本还会将三张子表已有的版本外键改为 ON DELETE CASCADE，已有记录保留。迁移需要表的变更权限，建议在低峰执行。
 
 从旧任务表迁移前备份数据库、文件卷和配置，等待未完成任务结束。部署脚本停止旧服务并执行 teams.sql。验证批注、岗位卡片和新入口后，管理员在 PostgreSQL 执行 retire-runs.sql，并仅在旧队列空闲且无消息时删除 resume.runs。旧运行日志、评分与回放仅保留于备份。删除旧表后如需恢复旧系统，应使用匹配的备份。
 

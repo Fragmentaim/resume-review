@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS resume_documents (
     owner_id uuid NOT NULL REFERENCES users(id),
     title text NOT NULL,
     current_version_id uuid,
+    last_version_no integer NOT NULL DEFAULT 1,
     created_at timestamptz,
     updated_at timestamptz
 );
@@ -27,7 +28,7 @@ CREATE INDEX IF NOT EXISTS idx_resume_documents_updated_at ON resume_documents(u
 
 CREATE TABLE IF NOT EXISTS resume_versions (
     id uuid PRIMARY KEY,
-    document_id uuid NOT NULL REFERENCES resume_documents(id),
+    document_id uuid NOT NULL REFERENCES resume_documents(id) DEFERRABLE INITIALLY DEFERRED,
     version_no bigint NOT NULL,
     parent_version_id uuid REFERENCES resume_versions(id),
     source text NOT NULL,
@@ -37,6 +38,29 @@ CREATE TABLE IF NOT EXISTS resume_versions (
     created_at timestamptz,
     CONSTRAINT doc_version UNIQUE (document_id,version_no)
 );
+
+DO '
+DECLARE fk name;
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid=''resume_documents''::regclass
+                   AND attname=''last_version_no'' AND NOT attisdropped) THEN
+        ALTER TABLE resume_documents ADD COLUMN last_version_no integer NOT NULL DEFAULT 1;
+        UPDATE resume_documents d SET last_version_no=v.n
+        FROM (SELECT document_id,max(version_no) AS n FROM resume_versions GROUP BY document_id) v
+        WHERE d.id=v.document_id;
+    END IF;
+    SELECT conname INTO fk FROM pg_constraint
+    WHERE conrelid=''resume_versions''::regclass AND confrelid=''resume_documents''::regclass
+      AND contype=''f'' AND NOT condeferred;
+    IF FOUND THEN
+        EXECUTE format(''ALTER TABLE resume_versions ALTER CONSTRAINT %I DEFERRABLE INITIALLY DEFERRED'', fk);
+    END IF;
+    IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid=''resume_documents''::regclass
+                   AND conname=''current_version_fk'') THEN
+        ALTER TABLE resume_documents ADD CONSTRAINT current_version_fk FOREIGN KEY(current_version_id)
+            REFERENCES resume_versions(id) DEFERRABLE INITIALLY DEFERRED;
+    END IF;
+END;';
 
 CREATE TABLE IF NOT EXISTS resume_pages (
     version_id uuid NOT NULL REFERENCES resume_versions(id) ON DELETE CASCADE,

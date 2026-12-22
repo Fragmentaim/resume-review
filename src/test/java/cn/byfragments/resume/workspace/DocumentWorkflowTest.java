@@ -25,12 +25,15 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 class DocumentWorkflowTest extends SpringIT {
     @Test
@@ -139,9 +142,12 @@ class DocumentWorkflowTest extends SpringIT {
             jdbc.update("INSERT INTO annotations VALUES(gen_random_uuid(),?,'editor','[]','问题',false,now())", v.id());
             jdbc.update("INSERT INTO job_matches VALUES(gen_random_uuid(),?,'开发','[]',now())", v.id());
         }
+        jdbc.execute("ALTER TABLE resume_documents DROP CONSTRAINT current_version_fk, DROP COLUMN last_version_no");
+        jdbc.execute("ALTER TABLE resume_versions ALTER CONSTRAINT resume_versions_document_id_fkey NOT DEFERRABLE");
         var schema = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
         schema.execute(jdbc.getDataSource());
         schema.execute(jdbc.getDataSource());
+        assertEquals(2, jdbc.queryForObject("SELECT last_version_no FROM resume_documents WHERE id=?", Integer.class, doc.id()));
         store.select(owner, root.id());
         assertThrows(ApiError.class, () -> store.deleteVersion(UUID.randomUUID(), root.id()));
         store.deleteVersion(owner, root.id());
@@ -155,6 +161,41 @@ class DocumentWorkflowTest extends SpringIT {
         store.deleteDocument(owner, doc.id());
         for (var table : children)
             assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE version_id=?", Integer.class, child.id()));
+    }
+
+    @Test
+    void concurrentAppendsAllocateUniqueNumbersAndNeverReuseThem() throws Exception {
+        UUID owner = UUID.randomUUID();
+        jdbc.update("INSERT INTO users VALUES (?, 'numbers@example.test','user',true,now())", owner);
+        var doc = store.create(owner, "并发上传", asset());
+        var parent = store.version(owner, doc.currentVersionId());
+        var a = CompletableFuture.supplyAsync(() -> store.append(parent, asset(), "upload").version());
+        var b = CompletableFuture.supplyAsync(() -> store.append(parent, asset(), "upload").version());
+        var versions = List.of(a.get(5, TimeUnit.SECONDS), b.get(5, TimeUnit.SECONDS));
+        assertEquals(List.of(2, 3), versions.stream().map(Version::versionNo).sorted().toList());
+        var latest = versions.stream().filter(v -> v.versionNo() == 3).findFirst().orElseThrow();
+        store.deleteVersion(owner, latest.id());
+        assertEquals(4, store.append(parent, asset(), "upload").version().versionNo());
+    }
+
+    @Test
+    void selectionCannotRestoreDeletedVersion(@Autowired TransactionTemplate transaction) throws Exception {
+        UUID owner = UUID.randomUUID();
+        jdbc.update("INSERT INTO users VALUES (?, 'race@example.test','user',true,now())", owner);
+        var doc = store.create(owner, "并发切换", asset());
+        var parent = store.version(owner, doc.currentVersionId());
+        var child = store.append(parent, asset(), "upload").version();
+        var selection = transaction.execute(tx -> {
+            store.deleteVersion(owner, child.id());
+            int deleting = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+            var pending = CompletableFuture.supplyAsync(() ->
+                    assertThrows(ApiError.class, () -> store.select(owner, child.id())).status);
+            org.awaitility.Awaitility.await().atMost(5, TimeUnit.SECONDS).until(() ->
+                    jdbc.queryForObject("SELECT EXISTS(SELECT FROM pg_stat_activity WHERE ?=ANY(pg_blocking_pids(pid)))", Boolean.class, deleting));
+            return pending;
+        });
+        assertEquals(404, selection.get(5, TimeUnit.SECONDS));
+        assertEquals(parent.id(), store.detail(owner, doc.id()).document().currentVersionId());
     }
 
     @Test

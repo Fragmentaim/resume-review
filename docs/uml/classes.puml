@@ -16,9 +16,11 @@ package document {
     create()
     append()
     select()
-    delete()
+    deleteDocument()
+    deleteVersion()
   }
   interface DocumentMapper
+  interface VersionMapper
   class DocumentSummary {
     id
     currentVersionId
@@ -28,11 +30,11 @@ package document {
     documentId
     parentVersionId
     storageKey
-    shouldSelectChild()
   }
   class PageInfo
   VersionFileController --> DocumentService
   DocumentService --> DocumentMapper
+  DocumentService --> VersionMapper
   DocumentMapper ..> DocumentSummary
   DocumentSummary "1" -- "*" Version
   Version "1" -- "*" PageInfo

@@ -1,6 +1,6 @@
 # Java 类型与字段索引
 
-主源码共 62 个顶层类型、24 个嵌套类型。按声明形式统计为 33 个 class、42 个 record、10 个 interface、1 个 enum。不计测试、匿名类、继承字段和框架生成的代理。
+主源码共 63 个顶层类型、24 个嵌套类型。按声明形式统计为 33 个 class、42 个 record、11 个 interface、1 个 enum。不计测试、匿名类、继承字段和框架生成的代理。
 
 [调用链](architecture.md) ｜ [类图](uml/classes.puml) ｜ [时序图](uml/review-sequence.puml)
 
@@ -34,9 +34,10 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 |---|---|---|---|
 | [DocumentDetail](../src/main/java/cn/byfragments/resume/document/DocumentDetail.java) | 打开简历时返回的摘要和所有版本，含各版页信息。 | `document:Document`<br>`versions:List<SavedVersion>` | — |
 | [DocumentDetail.Document](../src/main/java/cn/byfragments/resume/document/DocumentDetail.java) | 文档基本信息，不包含版本统计。 | `id:UUID`<br>`title:String`<br>`currentVersionId:UUID`<br>`createdAt:Instant`<br>`updatedAt:Instant` | — |
-| [DocumentMapper](../src/main/java/cn/byfragments/resume/document/DocumentMapper.java) | 执行文档归属查询、版本树更新、页面写入和删除。 | — | `DOCUMENT:String`<br>`VERSION:String` |
-| [DocumentMapper.Removal](../src/main/java/cn/byfragments/resume/document/DocumentMapper.java) | 删除时所需的版本、父版本及回退目标。 | `id:UUID`<br>`parent:UUID`<br>`fallback:UUID` | — |
-| [DocumentService](../src/main/java/cn/byfragments/resume/document/DocumentService.java) | 以一次业务操作为事务边界，决定怎样追加、选中、删除版本。 | `mapper:DocumentMapper` | — |
+| [DocumentMapper](../src/main/java/cn/byfragments/resume/document/DocumentMapper.java) | 管理简历、分配版本号和切换当前版本。 | — | `DOCUMENT:String` |
+| [VersionMapper](../src/main/java/cn/byfragments/resume/document/VersionMapper.java) | 读写版本、批量写入页信息和计算删除回退目标。 | — | `VERSION:String` |
+| [VersionMapper.Removal](../src/main/java/cn/byfragments/resume/document/VersionMapper.java) | 删除时所需的版本、父版本及回退目标。 | `id:UUID`<br>`parent:UUID`<br>`fallback:UUID` | — |
+| [DocumentService](../src/main/java/cn/byfragments/resume/document/DocumentService.java) | 以一次业务操作为事务边界，决定怎样追加、选中、删除版本。 | `documents:DocumentMapper`<br>`versions:VersionMapper` | — |
 | [DocumentSummary](../src/main/java/cn/byfragments/resume/document/DocumentSummary.java) | 列表或新建结果。id 指文档，currentVersionId 指当前版本。 | `id:UUID`<br>`title:String`<br>`currentVersionId:UUID`<br>`createdAt:Instant`<br>`updatedAt:Instant`<br>`versionCount:Integer` | — |
 | [PageInfo](../src/main/java/cn/byfragments/resume/document/PageInfo.java) | 一页的尺寸和识别进度，随版本返回，前端据此预留空间。 | `versionId:UUID`<br>`pageNo:int`<br>`width:int`<br>`height:int`<br>`ocrStatus:String` | — |
 | [SavedVersion](../src/main/java/cn/byfragments/resume/document/SavedVersion.java) | 一个版本及其各页。Jackson 在返回时把版本字段展开到顶层。 | `version:Version`<br>`pages:List<PageInfo>` | — |
