@@ -1,7 +1,5 @@
 package cn.byfragments.resume.config;
 
-import cn.byfragments.resume.common.ApiError;
-
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -24,9 +22,6 @@ class WebConfig implements WebMvcConfigurer, HandlerInterceptor {
             res.setHeader("Cache-Control", "no-cache, no-transform");
             res.setHeader("X-Accel-Buffering", "no");
         }
-        if (req.getContentLengthLong() > 65536 && req.getContentType() != null
-                && req.getContentType().regionMatches(true, 0, "application/json", 0, 16))
-            throw new ApiError(400,"invalid_request","请求内容格式错误");
         return true;
     }
 

@@ -145,4 +145,4 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | 类型 | 职责 | 实例字段 | 静态字段 |
 |---|---|---|---|
 | [RuntimeConfig](../src/main/java/cn/byfragments/resume/config/RuntimeConfig.java) | 注册 Jackson、数据目录、渲染器和飞桨 OCR 客户端。 | — | — |
-| [WebConfig](../src/main/java/cn/byfragments/resume/config/WebConfig.java) | 配置 SPA 路由、SSE 响应头及 JSON 请求大小检查。 | — | — |
+| [WebConfig](../src/main/java/cn/byfragments/resume/config/WebConfig.java) | 配置 SPA 路由和 SSE 响应头。 | — | — |
