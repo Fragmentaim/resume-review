@@ -49,7 +49,7 @@ interface DocumentMapper {
            SELECT coalesce(#{parent}::uuid,current_version_id) FROM resume_documents
            WHERE id=#{doc}::uuid AND owner_id=#{owner})
         """)
-    Version parent(UUID owner,String doc,String parent);
+    Version parent(UUID owner, UUID doc, UUID parent);
 
     @Select(value = """
         INSERT INTO resume_documents AS d(id,owner_id,title,current_version_id,created_at,updated_at)
@@ -90,11 +90,14 @@ interface DocumentMapper {
         """)
     int selectVersion(String doc,String version);
 
-    @Update("UPDATE resume_documents SET title=#{title},updated_at=now() WHERE id=#{id}::uuid AND owner_id=#{owner}")
-    int renameDocument(UUID owner,String id,String title);
+    @Update("UPDATE resume_documents SET title=#{title},updated_at=now() WHERE id=#{id} AND owner_id=#{owner}")
+    int renameDocument(UUID owner, UUID id, String title);
 
-    @Update("UPDATE resume_versions SET name=#{name} WHERE id=#{id}::uuid")
-    int renameVersion(String id,String name);
+    @Update("""
+        UPDATE resume_versions v SET name=#{name} FROM resume_documents d
+        WHERE v.id=#{id} AND v.document_id=d.id AND d.owner_id=#{owner}
+        """)
+    int renameVersion(UUID owner, UUID id, String name);
 
     @Select("SELECT " + DOCUMENT + """
         ,null::int AS version_count FROM resume_documents d WHERE owner_id=#{owner}

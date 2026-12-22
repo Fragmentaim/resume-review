@@ -4,6 +4,8 @@ hide empty members
 skinparam classAttributeIconSize 0
 package workspace {
   class DocumentController
+  class FileRequest
+  DocumentController ..> FileRequest
   class DocumentWorkflow {
     upload()
     delete()

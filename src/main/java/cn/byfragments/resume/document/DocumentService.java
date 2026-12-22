@@ -39,7 +39,7 @@ public class DocumentService {
         return new DocumentDetail(doc, versions);
     }
 
-    public Version parent(UUID owner, String doc, String parentId) {
+    public Version parent(UUID owner, UUID doc, UUID parentId) {
         var parent = mapper.parent(owner, doc, parentId);
         if (parent == null) throw notFound();
         return parent;
@@ -72,19 +72,20 @@ public class DocumentService {
     }
 
     @Transactional
-    public void select(Version version) {
+    public void select(UUID owner, String id) {
+        var version = version(owner, id);
         mapper.lock(version.documentId());
         if (mapper.selectVersion(version.documentId(), version.id()) == 0) throw notFound();
     }
 
-    public void renameDocument(UUID owner, String id, String title) {
+    public void renameDocument(UUID owner, UUID id, String title) {
         if (title.isEmpty() || title.codePointCount(0, title.length()) > 120) throw conflict("简历名称应为 1 至 120 个字符");
         if (mapper.renameDocument(owner,id,title) == 0) throw notFound();
     }
 
-    public void renameVersion(Version version, String name) {
+    public void renameVersion(UUID owner, UUID id, String name) {
         if (name.codePointCount(0,name.length()) > 40) throw new ApiError(400, "invalid_name", "版本名最多 40 个字符");
-        if (mapper.renameVersion(version.id(),name) == 0) throw notFound();
+        if (mapper.renameVersion(owner, id, name) == 0) throw notFound();
     }
 
     @Transactional

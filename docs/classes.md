@@ -1,6 +1,6 @@
 # Java 类型与字段索引
 
-主源码共 61 个顶层类型、20 个嵌套类型。按声明形式统计为 34 个 class、36 个 record、10 个 interface、1 个 enum。不计测试、匿名类、继承字段和框架生成的代理。
+主源码共 62 个顶层类型、22 个嵌套类型。按声明形式统计为 34 个 class、39 个 record、10 个 interface、1 个 enum。不计测试、匿名类、继承字段和框架生成的代理。
 
 [调用链](architecture.md) ｜ [类图](uml/classes.puml) ｜ [时序图](uml/review-sequence.puml)
 
@@ -23,6 +23,9 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | 类型 | 职责 | 实例字段 | 静态字段 |
 |---|---|---|---|
 | [DocumentController](../src/main/java/cn/byfragments/resume/workspace/DocumentController.java) | 解析上传和文档请求，返回资源或业务结果。 | `store:DocumentService`<br>`workflow:DocumentWorkflow`<br>`renderer:Renderer` | — |
+| [DocumentController.DocumentTitle](../src/main/java/cn/byfragments/resume/workspace/DocumentController.java) | 重命名简历。 | `title:String` | — |
+| [DocumentController.VersionName](../src/main/java/cn/byfragments/resume/workspace/DocumentController.java) | 重命名版本。 | `name:String` | — |
+| [FileRequest](../src/main/java/cn/byfragments/resume/workspace/FileRequest.java) | 绑定预览和下载参数，选择版本文件并生成响应。 | `pageNo:Integer`<br>`format:String`<br>`original:String`<br>`download:String` | — |
 | [DocumentWorkflow](../src/main/java/cn/byfragments/resume/workspace/DocumentWorkflow.java) | 协调上传和删除。uploads 控制并行渲染数量，删除后通知团队释放资源。 | `store:DocumentService`<br>`renderer:Renderer`<br>`queue:PageQueue`<br>`teams:TeamService`<br>`uploads:Semaphore` | — |
 
 ## document
