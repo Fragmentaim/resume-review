@@ -13,7 +13,7 @@ cleanup() {
   docker rm -f "$name-provider"
   if [[ -n ${provider:-} ]]; then wait "$provider"; fi
   docker network rm "$name"
-  grep -E "OTEL |RUNTIME |STEP |RESULT |MCP |TOOLS |UNEXPECTED|MISSING|DENIED" "$root/provider.log" || cat "$root/provider.log"
+  grep -E "NATIVE_TRACE|/v1/|Error:|OTEL |RUNTIME |STEP |RESULT |MCP |TOOLS |UNEXPECTED|MISSING|DENIED" "$root/provider.log" || cat "$root/provider.log"
   rm -rf "$root"
 }
 trap cleanup EXIT

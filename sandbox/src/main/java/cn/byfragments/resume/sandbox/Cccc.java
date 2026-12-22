@@ -93,6 +93,15 @@ final class Cccc implements AutoCloseable {
         String version = System.getenv("TEAM_VERSION");
         if (version != null) {
             env.put("CLAUDE_CODE_ENABLE_TELEMETRY","1");
+            env.put("CLAUDE_CODE_ENHANCED_TELEMETRY_BETA","1");
+            env.put("OTEL_SERVICE_NAME","resume-review");
+            env.put("OTEL_TRACES_EXPORTER","otlp");
+            env.put("OTEL_METRICS_EXPORTER","otlp");
+            env.put("OTEL_LOGS_EXPORTER","otlp");
+            env.put("OTEL_EXPORTER_OTLP_ENDPOINT","http://collector:4318");
+            env.put("OTEL_EXPORTER_OTLP_PROTOCOL","http/protobuf");
+            env.put("OTEL_EXPORTER_OTLP_LOGS_PROTOCOL","http/json");
+            env.put("OTEL_LOG_ASSISTANT_RESPONSES","1");
             env.put("OTEL_RESOURCE_ATTRIBUTES","version.id="+version+",agent="+role);
             env.put("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",settings.gateway()+"/v1/logs");
             env.put("OTEL_EXPORTER_OTLP_LOGS_HEADERS","Authorization=Bearer "+settings.token());
