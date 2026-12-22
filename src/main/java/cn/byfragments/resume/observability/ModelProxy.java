@@ -12,12 +12,11 @@ import io.opentelemetry.api.trace.Span;
 
 import jakarta.servlet.http.HttpServletResponse;
 
-import org.springframework.beans.factory.annotation.Value;
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.stereotype.Component;
 
 import java.io.*;
-import java.net.URI;
-import java.net.http.*;
 import java.util.*;
 
 @Component
@@ -37,8 +36,9 @@ record ModelProxy(ModelProvider provider) {
             for (String line; (line=lines.readLine())!=null;) {
                 out.write((line+"\n").getBytes(UTF_8));
                 if (line.isEmpty()) out.flush();
-                if (line.startsWith("data:") && line.substring(5).stripLeading().startsWith("{"))
-                    usage.event(JSON.readTree(line.substring(5)));
+                if (!line.startsWith("data:")) continue;
+                String payload = line.substring(5).stripLeading();
+                if (payload.startsWith("{")) usage.event(JSON.readTree(payload));
             }
         }
     }
@@ -57,6 +57,7 @@ record ModelProxy(ModelProvider provider) {
         return result;
     }
 
+    @RequiredArgsConstructor
     static final class Usage {
         final StringBuilder text = new StringBuilder();
         final Span span;
@@ -66,12 +67,6 @@ record ModelProxy(ModelProvider provider) {
         boolean first = true;
         int input, output, cached;
 
-        Usage(Span span, Meter meter, String role, long start) {
-            this.span=span;
-            this.meter=meter;
-            this.role=role;
-            this.start=start;
-        }
         void event(JsonNode event) {
             switch (event.path("type").asText()) {
                 case "message_start" -> {

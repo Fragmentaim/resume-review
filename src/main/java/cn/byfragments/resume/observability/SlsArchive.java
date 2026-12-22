@@ -11,7 +11,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.opentelemetry.api.trace.SpanContext;
 
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
@@ -23,11 +24,12 @@ import java.util.concurrent.*;
 
 @Component
 @ConditionalOnExpression("!'${SLS_ENDPOINT:}'.isEmpty()")
+@Slf4j
 final class SlsArchive implements AutoCloseable {
     private final String project, store, traces;
     private final Client client;
     private final ThreadPoolExecutor writer = new ThreadPoolExecutor(1,2,30,TimeUnit.SECONDS,
-        new ArrayBlockingQueue<>(80), (job,executor)->LoggerFactory.getLogger(SlsArchive.class).error("SLS 写入队列已满"));
+        new ArrayBlockingQueue<>(80), (job,executor)->log.error("SLS 写入队列已满"));
 
     SlsArchive(Environment env) {
         if (env.getProperty("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", env.getProperty("OTEL_EXPORTER_OTLP_ENDPOINT","")).isBlank())
@@ -62,7 +64,7 @@ final class SlsArchive implements AutoCloseable {
                 for (var item:items) item.PushBack("parts",Integer.toString(items.size()));
                 client.PutLogs(project,store,"",items,"");
             } catch(Exception e) {
-                LoggerFactory.getLogger(SlsArchive.class).error("SLS 写入失败 {} {}", run,e.getClass().getSimpleName());
+                log.error("SLS 写入失败 {} {}", run,e.getClass().getSimpleName());
             }
         });
     }

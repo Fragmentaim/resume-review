@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUp, ChevronDown, Bookmark, Check, CircleDashed, Square, ArrowLeft, UsersRound, ChevronRight, MessageCircle, PencilLine, ScanSearch, X, ArrowDown } from 'lucide-react'
 import { api, errorText, json } from './api'
 import { ErrorNote } from './ui'
@@ -101,15 +101,27 @@ type FeedItem = {key: string; at: number; chat?: Chat; part?: Part; calls?: Part
 function timeline(state: State | undefined, view: View) {
   const messages = state?.messages ?? []
   const items: FeedItem[] = []
+  const published = new Set<string>()
+  const parents = new Map<string, Chat>()
+  const answers = new Map<string, Chat>()
+  let lastUser: Chat | undefined
   for (const chat of messages) {
-    if (view === 'team' ? publicChat(chat) : view === 'group' || chat.by === view || chat.data.to?.includes(view)) {
+    if (chat.data.text) published.add(chat.by + ':' + chat.data.text.trim())
+    if (view === 'team' && !publicChat(chat)) continue
+    parents.set(chat.id, chat)
+    if (chat.by === 'user') {
+      lastUser = chat
+      const id = chat.data.reply_to
+      if (id && !answers.has(id)) answers.set(id, chat)
+    }
+    if (view === 'team' || view === 'group' || chat.by === view || chat.data.to?.includes(view)) {
       items.push({key: chat.id, at: Date.parse(chat.ts), chat})
     }
   }
   if (view !== 'group') {
     for (const [i,part] of (state?.activity ?? []).entries()) {
       if (view === 'team' ? !part.tool : view !== part.actor) continue
-      if (part.text && messages.some(m => m.by === part.actor && m.data.text.trim() === part.text?.trim())) continue
+      if (part.text && published.has(part.actor + ':' + part.text.trim())) continue
       items.push({key: part.actor + (part.call ?? part.ts + i), at: Date.parse(part.ts), part})
     }
   }
@@ -120,7 +132,7 @@ function timeline(state: State | undefined, view: View) {
     else if (prev?.calls) prev.calls.push(item.part)
     else feed.push({key:item.key,at:item.at,calls:[item.part]})
   }
-  return feed
+  return {items: feed, lastUser, parents, answers}
 }
 
 function MatchCard({job}: {job: Match}) {
@@ -156,9 +168,8 @@ export function TeamPanel({id, state, offline, selected, clearMark, preview, sav
   const member = view === 'group' ? target : view === 'team' ? 'advisor' : view
   const recipient = reply && reply.by !== 'user' ? reply.by : member
   const messages = state?.messages ?? []
-  const items = timeline(state, view)
+  const {items, lastUser, parents, answers} = useMemo(() => timeline(state, view), [state, view])
   const mark = selected && state?.annotations.find(a => selected.startsWith(a.id + '-l'))
-  const lastUser = messages.filter(m => m.by === 'user').at(-1)
   const echoed = pending && lastUser && lastUser.id !== pending.previous
   const working = state?.working ?? []
   const active = working.filter(actor => view === 'group' || actor === member)
@@ -293,7 +304,7 @@ export function TeamPanel({id, state, offline, selected, clearMark, preview, sav
           if (calls) return <ToolGroup key={key} calls={calls} version={id}/>
           const from = chat?.by ?? part!.actor
           const personal = view === 'team'
-          const parent = chat?.data.reply_to && messages.find(m => m.id === chat.data.reply_to && (!personal || publicChat(m)))
+          const parent = chat?.data.reply_to && parents.get(chat.data.reply_to)
           const option = parent && parent.data.question?.options?.find(o => o.id === chat?.data.answer?.option_id)
           const compact = from === 'user' || (personal && from === 'advisor')
           return <article key={key} className={'chat-line ' + (from === 'user' ? 'mine' : from)}>
@@ -301,7 +312,7 @@ export function TeamPanel({id, state, offline, selected, clearMark, preview, sav
             <div className="chat-body">
               {!compact && <From by={from} to={personal ? undefined : chat?.data.to} ts={at ? new Date(at).toISOString() : undefined}/>}
               {chat && (chat.by !== 'user' && chat.data.to?.includes('user') && chat.data.message_mode === 'request_reply' ?
-                <Question message={chat} answer={messages.find(m => m.by === 'user' && m.data.reply_to === chat.id)}
+                <Question message={chat} answer={answers.get(chat.id)}
                   disabled={disabled} choose={c => void send(chat,c)} write={() => compose(text,chat)}/> :
                 <div className="chat-bubble">
                   {parent && !personal && <blockquote>{chinese(parent.data.question?.prompt ?? parent.data.text)}</blockquote>}

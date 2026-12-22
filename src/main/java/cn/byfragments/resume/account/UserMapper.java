@@ -11,7 +11,4 @@ interface UserMapper extends BaseMapper<User> {
         VALUES(gen_random_uuid(),#{email},'user',true,now()) ON CONFLICT(email) DO NOTHING
         """)
     void register(String email);
-
-    @Update("UPDATE users SET enabled=#{enabled} WHERE id=#{id}::uuid")
-    int setEnabled(String id, boolean enabled);
 }

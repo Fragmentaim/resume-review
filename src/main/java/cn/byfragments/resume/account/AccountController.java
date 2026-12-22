@@ -65,6 +65,6 @@ record AccountController(AccountService accounts, LoginSession sessions) {
     @PatchMapping("/admin/users/{id}/status")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void setEnabled(@AuthenticationPrincipal User user, @PathVariable UUID id, @Valid @RequestBody StatusRequest input) {
-        accounts.setEnabled(user, id.toString(), input.enabled());
+        accounts.setEnabled(user, id, input.enabled());
     }
 }

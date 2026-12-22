@@ -13,6 +13,9 @@ import io.opentelemetry.context.propagation.TextMapGetter;
 
 import jakarta.annotation.PostConstruct;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.amqp.core.Declarables;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.QueueBuilder;
@@ -33,7 +36,8 @@ import java.util.stream.IntStream;
 
 @Service
 @DependsOnDatabaseInitialization
-@lombok.extern.slf4j.Slf4j
+@Slf4j
+@RequiredArgsConstructor
 public final class PageQueue {
     private static final String PAGES = "resume.pages";
     private static final String[] ROUTES = {PAGES, "resume.retry.5s", "resume.retry.30s"};
@@ -54,14 +58,6 @@ public final class PageQueue {
     private final ApplicationEventPublisher events;
     private final DoubleHistogram duration = GlobalOpenTelemetry.getMeter("resume-review")
             .histogramBuilder("operation.duration").setUnit("s").build();
-
-    PageQueue(OcrMapper pages, Renderer renderer, OcrProvider provider, RabbitTemplate rabbit, ApplicationEventPublisher events) {
-        this.pages = pages;
-        this.renderer = renderer;
-        this.provider = provider;
-        this.rabbit = rabbit;
-        this.events = events;
-    }
 
     @Bean
     static Declarables ocrQueues() {

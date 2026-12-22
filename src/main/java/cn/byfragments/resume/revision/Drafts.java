@@ -16,15 +16,14 @@ import cn.byfragments.resume.revision.Draft.Source;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
 
+@Slf4j
 public final class Drafts {
-    private static final Logger log = LoggerFactory.getLogger(Drafts.class);
     private final Version version;
     private final Renderer renderer;
     private final DocumentService store;

@@ -6,6 +6,8 @@ import cn.byfragments.resume.common.Api;
 import cn.byfragments.resume.common.ApiError;
 import cn.byfragments.resume.render.Asset;
 
+import lombok.RequiredArgsConstructor;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,12 +16,9 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
+@RequiredArgsConstructor
 public class DocumentService {
     private final DocumentMapper mapper;
-
-    DocumentService(DocumentMapper mapper) {
-        this.mapper = mapper;
-    }
 
     public List<DocumentSummary> summaries(String owner) {
         return mapper.summaries(owner);

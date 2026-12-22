@@ -44,7 +44,7 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 |---|---|---|---|
 | [Asset](../src/main/java/cn/byfragments/resume/render/Asset.java) | 一次渲染产生的目录标识、原文件名与页面清单。 | `id:String`<br>`originalName:String`<br>`pages:List<Page>` | — |
 | [Page](../src/main/java/cn/byfragments/resume/render/Page.java) | 渲染完成的一页，只包含页码和尺寸。 | `no:int`<br>`width:int`<br>`height:int` | — |
-| [Renderer](../src/main/java/cn/byfragments/resume/render/Renderer.java) | 在文件根目录内转换上传文件、渲染 HTML、管理页图。 | `root:Path`<br>`chrome:String` | `PDF_ERROR:String`<br>`FORMAT_ERROR:String`<br>`OFFICE_ERROR:String`<br>`OFFICE_ENTRIES:Map<String, String>`<br>`OLE:byte[]` |
+| [Renderer](../src/main/java/cn/byfragments/resume/render/Renderer.java) | 在文件根目录内转换上传文件、渲染 HTML、管理页图。 | `root:Path`<br>`chrome:String` | `PDF_ERROR:String`<br>`FORMAT_ERROR:String`<br>`OFFICE_ERROR:String`<br>`OFFICE_ENTRIES:Map<String, String>`<br>`PHOTOS:Set<String>`<br>`OLE:byte[]` |
 
 ## parsing
 
@@ -72,7 +72,7 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | [TeamGateway](../src/main/java/cn/byfragments/resume/team/TeamGateway.java) | 主服务中的私有 Unix 套接字网关，转发沙箱请求并管理超时。 | `server:Server`<br>`telemetry:Telemetry`<br>`deadlines:ScheduledExecutorService` | — |
 | [TeamGateway.Listener](../src/main/java/cn/byfragments/resume/team/TeamGateway.java) | 将当前连接的回调限定到绑定的团队会话。 | `session:TeamSession` | — |
 | [TeamMapper](../src/main/java/cn/byfragments/resume/team/TeamMapper.java) | 执行团队业务数据的 SQL。 | — | — |
-| [TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) | 为当前版本提供工具，检查角色权限并在变更后通知会话。 | `data:TeamData`<br>`drafts:Drafts`<br>`original:Path`<br>`telemetry:Telemetry`<br>`notify:Runnable` | `ROLES:Set<String>`<br>`WRITERS:Set<String>`<br>`RENDERERS:Set<String>`<br>`TEXT:JsonNode`<br>`PAGE:JsonNode`<br>`ITEM:JsonNode`<br>`EMPTY:JsonNode`<br>`TOOLS:Map<Tool, Set<String>>` |
+| [TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) | 为当前版本提供工具，检查角色权限并在变更后通知会话。 | `data:TeamData`<br>`drafts:Drafts`<br>`original:Path`<br>`telemetry:Telemetry`<br>`notify:Runnable` | `ROLES:Set<String>`<br>`WRITERS:Set<String>`<br>`RENDERERS:Set<String>`<br>`TEXT:JsonNode`<br>`PAGE:JsonNode`<br>`ITEM:JsonNode`<br>`EMPTY:JsonNode`<br>`TOOLS:Map<String, Map<String, Tool>>` |
 | [TeamMcp.Tool](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) | 一项工具的名称、用途与输入结构。 | `name:String`<br>`description:String`<br>`inputSchema:JsonNode` | — |
 | [TeamService](../src/main/java/cn/byfragments/resume/team/TeamService.java) | 校验版本归属，按版本 ID 复用和释放会话。 | `store:DocumentService`<br>`mapper:TeamMapper`<br>`renderer:Renderer`<br>`telemetry:Telemetry`<br>`gateway:TeamGateway`<br>`root:Path`<br>`sessions:Map<String, TeamSession>` | — |
 | [TeamSession](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 单个版本的工作目录、数据、草稿、工具、网关监听与 SSE 订阅。 | `dir:Path`<br>`data:TeamData`<br>`drafts:Drafts`<br>`mcp:TeamMcp`<br>`gateway:TeamGateway`<br>`deleted:boolean`<br>`listener:AutoCloseable`<br>`events:SseFeed` | — |
@@ -83,7 +83,7 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 |---|---|---|---|
 | [Draft](../src/main/java/cn/byfragments/resume/revision/Draft.java) | 一次草稿快照。revision 标识内容版本，preview 指向渲染产物，submitted 表示已提交候选稿。 | `html:String`<br>`css:String`<br>`revision:String`<br>`preview:Asset`<br>`submitted:boolean` | — |
 | [Draft.Source](../src/main/java/cn/byfragments/resume/revision/Draft.java) | 一对待渲染的 HTML 与 CSS 源文件。 | `html:String`<br>`css:String` | — |
-| [Drafts](../src/main/java/cn/byfragments/resume/revision/Drafts.java) | 每个团队会话持有一份，管理草稿文件、共享目录、已审修订号和正式保存。 | `version:Version`<br>`renderer:Renderer`<br>`store:DocumentService`<br>`privateDir:Path`<br>`bridge:Path`<br>`reviewed:String` | `log:Logger` |
+| [Drafts](../src/main/java/cn/byfragments/resume/revision/Drafts.java) | 每个团队会话持有一份，管理草稿文件、共享目录、已审修订号和正式保存。 | `version:Version`<br>`renderer:Renderer`<br>`store:DocumentService`<br>`privateDir:Path`<br>`bridge:Path`<br>`reviewed:String` | — |
 
 ## sandbox
 

@@ -5,13 +5,15 @@ import cn.byfragments.resume.common.ApiError;
 
 import io.opentelemetry.api.trace.SpanId;
 
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/admin/observations")
+@Slf4j
 record ObservationController(Optional<SlsArchive> archive) {
     @GetMapping({"", "/{runId}/{callId}"})
     Object query(@PathVariable(required = false) String runId,
@@ -24,7 +26,7 @@ record ObservationController(Optional<SlsArchive> archive) {
         try {
             return runId == null ? logs.recent() : logs.body(runId,callId);
         } catch (Exception e) {
-            LoggerFactory.getLogger(ObservationController.class).error("SLS 查询失败 {} {}",runId,e.getClass().getSimpleName());
+            log.error("SLS 查询失败 {} {}",runId,e.getClass().getSimpleName());
             throw new ApiError(502,"archive_unavailable","日志尚未就绪或查询失败，请稍后重试");
         }
     }

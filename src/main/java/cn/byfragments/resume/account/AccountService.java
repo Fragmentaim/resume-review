@@ -3,6 +3,7 @@ package cn.byfragments.resume.account;
 import cn.byfragments.resume.common.ApiError;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
 import lombok.RequiredArgsConstructor;
@@ -12,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
 import java.util.Locale;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -52,8 +54,9 @@ class AccountService {
         return new UserPage(result.getRecords(), result.getTotal());
     }
 
-    void setEnabled(User actor, String id, boolean enabled) {
-        if (!enabled && id.equals(actor.id())) throw new ApiError(409, "admin_status", "无法停用当前管理员");
-        if (users.setEnabled(id, enabled) == 0) throw ApiError.notFound();
+    void setEnabled(User actor, UUID id, boolean enabled) {
+        if (!enabled && id.toString().equals(actor.id())) throw new ApiError(409, "admin_status", "无法停用当前管理员");
+        var update = new UpdateWrapper<User>().eq("id", id).set("enabled", enabled);
+        if (users.update(update) == 0) throw ApiError.notFound();
     }
 }

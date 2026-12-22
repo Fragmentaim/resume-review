@@ -13,26 +13,23 @@ import io.opentelemetry.api.GlobalOpenTelemetry;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.trace.StatusCode;
 
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.concurrent.Semaphore;
 
 @Service
-@lombok.extern.slf4j.Slf4j
+@Slf4j
+@RequiredArgsConstructor
 final class DocumentWorkflow {
     private final DocumentService store;
     private final Renderer renderer;
     private final PageQueue queue;
     private final TeamService teams;
     private final Semaphore uploads = new Semaphore(3);
-
-    DocumentWorkflow(DocumentService store, Renderer renderer, PageQueue queue, TeamService teams) {
-        this.store = store;
-        this.renderer = renderer;
-        this.queue = queue;
-        this.teams = teams;
-    }
 
     static String title(String requested, String file) {
         String value = requested == null ? "" : requested.strip();
@@ -57,8 +54,9 @@ final class DocumentWorkflow {
                 renderer.remove(asset.id());
                 throw error;
             }
-            upload.setAttribute("version.id", result.uploadedVersionId());
-            queue.queuePages(result.uploadedVersionId(), asset.pages().size());
+            String versionId = result.uploadedVersionId();
+            upload.setAttribute("version.id", versionId);
+            queue.queuePages(versionId, asset.pages().size());
             return result;
         } finally {
             uploads.release();

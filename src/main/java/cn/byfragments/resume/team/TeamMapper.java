@@ -3,14 +3,34 @@ package cn.byfragments.resume.team;
 import org.apache.ibatis.annotations.*;
 
 import java.util.List;
+import java.util.Set;
 
 @Mapper
 interface TeamMapper {
+    @Select("SELECT count(*) FROM resume_pages WHERE version_id=#{version}::uuid")
+    int pageCount(String version);
+
+    @Select("""
+        SELECT coalesce(json_object_agg(block->>'id',
+            json_build_object('blockId',block->>'id','pageNo',page_no,'quad',block->'quad')), '{}')::text
+        FROM resume_pages CROSS JOIN LATERAL jsonb_array_elements(ocr_blocks) AS block
+        WHERE version_id=#{version}::uuid
+        """)
+    String locations(String version);
+
+    @Select("""
+        SELECT block->>'id'
+        FROM resume_pages CROSS JOIN LATERAL jsonb_array_elements(ocr_blocks) AS block
+        WHERE version_id=#{version}::uuid
+        """)
+    Set<String> blockIds(String version);
+
     @Select("""
         SELECT json_build_object('page_no',page_no,'status',ocr_status,'blocks',ocr_blocks)::text
-        FROM resume_pages WHERE version_id=#{version}::uuid ORDER BY page_no
+        FROM resume_pages WHERE version_id=#{version}::uuid AND page_no=coalesce(#{page}::bigint,page_no)
+        ORDER BY page_no
         """)
-    List<String> pages(String version);
+    List<String> pages(String version, Integer page);
 
     @Select("""
         SELECT json_build_object('id',id,'versionId',version_id,'agentId',agent_id,

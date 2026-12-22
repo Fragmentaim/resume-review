@@ -167,7 +167,6 @@ function boxStyle(box: Box) {
 }
 
 function Outline({frame, mark}: {frame: Box; mark: Annotation}) {
-  const {x, y, width, height} = mark.box
   const points = mark.quad.map(([px, py]) => (px - frame.x) / frame.width + ',' + (py - frame.y) / frame.height)
   return <svg aria-hidden="true" viewBox="0 0 1 1" preserveAspectRatio="none">
     <polygon points={points.join(' ')} vectorEffect="non-scaling-stroke" />
