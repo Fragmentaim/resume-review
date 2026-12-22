@@ -1,6 +1,6 @@
 # Java 类型与字段索引
 
-主源码共 64 个顶层类型、23 个嵌套类型。按声明形式统计为 33 个 class、42 个 record、11 个 interface、1 个 enum。不计测试、匿名类、继承字段和框架生成的代理。
+主源码共 64 个顶层类型、26 个嵌套类型。按声明形式统计为 33 个 class、45 个 record、11 个 interface、1 个 enum。不计测试、匿名类、继承字段和框架生成的代理。
 
 [调用链](architecture.md) ｜ [类图](uml/classes.puml) ｜ [时序图](uml/review-sequence.puml)
 
@@ -91,15 +91,18 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 
 | 类型 | 职责 | 实例字段 | 静态字段 |
 |---|---|---|---|
-| [TeamController](../src/main/java/cn/byfragments/resume/team/TeamController.java) | 处理团队操作和预览请求。保存成功后投递新版本页任务。 | `teams:TeamService`<br>`queue:PageQueue` | — |
+| [TeamController](../src/main/java/cn/byfragments/resume/team/TeamController.java) | 按版本加载用户的团队会话，绑定请求并返回结果。 | `teams:TeamService` | — |
+| [TeamController.Ignore](../src/main/java/cn/byfragments/resume/team/TeamController.java) | 更改批注状态。 | `id:UUID`<br>`ignored:Boolean` | — |
+| [TeamController.Revision](../src/main/java/cn/byfragments/resume/team/TeamController.java) | 采纳、拒绝或保存的修订号。 | `revision:String` | — |
 | [TeamData](../src/main/java/cn/byfragments/resume/team/TeamData.java) | 绑定一个版本，使用 mapper 读写批注、识别块与岗位匹配。 | `mapper:TeamMapper`<br>`version:String` | — |
 | [TeamGateway](../src/main/java/cn/byfragments/resume/team/TeamGateway.java) | 主服务中的私有 Unix 套接字网关，转发沙箱请求并管理超时。 | `server:Server`<br>`telemetry:Telemetry`<br>`deadlines:ScheduledExecutorService` | — |
 | [TeamGateway.Listener](../src/main/java/cn/byfragments/resume/team/TeamGateway.java) | 将当前连接的回调限定到绑定的团队会话。 | `session:TeamSession` | — |
 | [TeamMapper](../src/main/java/cn/byfragments/resume/team/TeamMapper.java) | 执行团队业务数据的 SQL。 | — | — |
 | [TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) | 为当前版本提供工具，检查角色权限并在变更后通知会话。 | `data:TeamData`<br>`drafts:Drafts`<br>`original:Path`<br>`telemetry:Telemetry`<br>`notify:Consumer<TeamSession.Part>` | `ROLES:Set<String>`<br>`WRITERS:Set<String>`<br>`RENDERERS:Set<String>`<br>`TEXT:JsonNode`<br>`PAGE:JsonNode`<br>`ITEM:JsonNode`<br>`EMPTY:JsonNode`<br>`TOOLS:Map<String, Map<String, Tool>>` |
 | [TeamMcp.Tool](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) | 一项工具的名称、用途与输入结构。 | `name:String`<br>`description:String`<br>`inputSchema:JsonNode` | — |
-| [TeamService](../src/main/java/cn/byfragments/resume/team/TeamService.java) | 校验版本归属，按版本 ID 复用和释放会话。 | `store:DocumentService`<br>`mapper:TeamMapper`<br>`renderer:Renderer`<br>`telemetry:Telemetry`<br>`gateway:TeamGateway`<br>`root:Path`<br>`sessions:Map<String, TeamSession>` | — |
+| [TeamService](../src/main/java/cn/byfragments/resume/team/TeamService.java) | 校验版本归属，管理会话，保存版本后投递 OCR。 | `store:DocumentService`<br>`mapper:TeamMapper`<br>`renderer:Renderer`<br>`telemetry:Telemetry`<br>`gateway:TeamGateway`<br>`queue:PageQueue`<br>`root:Path`<br>`sessions:Map<String, TeamSession>` | — |
 | [TeamSession](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 单个版本的工作目录、数据、草稿、工具、网关监听与 SSE 订阅。 | `dir:Path`<br>`data:TeamData`<br>`drafts:Drafts`<br>`mcp:TeamMcp`<br>`gateway:TeamGateway`<br>`deleted:boolean`<br>`listener:AutoCloseable`<br>`changes:Sinks.Many<Change>`<br>`sequence:long` | — |
+| [TeamSession.Message](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 用户消息、引用或选项答复。 | `role:String`<br>`text:String`<br>`reply:String`<br>`option:String` | — |
 | [TeamSession.Part](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 需要刷新的数据类别。 | — | `HISTORY`、`ANNOTATIONS`、`JOBS`、`LOCATIONS`、`DRAFT` |
 | [TeamSession.Change](../src/main/java/cn/byfragments/resume/team/TeamSession.java) | 记录会话内的变更顺序和类别。 | `number:long`<br>`part:Part` | — |
 

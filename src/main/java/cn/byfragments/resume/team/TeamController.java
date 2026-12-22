@@ -1,61 +1,78 @@
 package cn.byfragments.resume.team;
 
+import static org.springframework.http.HttpStatus.*;
+
 import cn.byfragments.resume.account.User;
-import cn.byfragments.resume.common.Api;
-import cn.byfragments.resume.common.ApiError;
-import cn.byfragments.resume.parsing.PageQueue;
-
-import com.fasterxml.jackson.databind.JsonNode;
+import cn.byfragments.resume.document.dto.SavedVersion;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import org.springframework.core.io.InputStreamResource;
-import org.springframework.http.*;
+import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-
 import reactor.core.publisher.Flux;
 
+import java.io.IOException;
 import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/versions/{id}/team")
-record TeamController(TeamService teams, PageQueue queue) {
+record TeamController(TeamService teams) {
+    record Ignore(@NotNull(message = "missing_annotation") UUID id,
+                  @NotNull(message = "missing_ignored") Boolean ignored) {}
+    record Revision(@NotBlank(message = "missing_revision") String revision) {}
+
+    @ModelAttribute(binding = false)
+    TeamSession team(@AuthenticationPrincipal User user, @PathVariable UUID id) {
+        return teams.owned(user, id);
+    }
+
     @GetMapping(value = "/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    Flux<ServerSentEvent<ObjectNode>> events(@AuthenticationPrincipal User user, @PathVariable UUID id) {
-        return teams.owned(user, id).watch();
+    Flux<ServerSentEvent<ObjectNode>> events(TeamSession team) {
+        return team.watch();
     }
 
     @GetMapping(value = "/preview", produces = MediaType.IMAGE_PNG_VALUE)
-    InputStreamResource preview(@AuthenticationPrincipal User user, @PathVariable UUID id,
-                                @RequestParam String revision, @RequestParam int page) throws Exception {
-        return new InputStreamResource(teams.owned(user, id).drafts.preview(revision, page));
+    InputStreamResource preview(TeamSession team, @RequestParam String revision, @RequestParam int page) throws IOException {
+        return new InputStreamResource(team.drafts.preview(revision, page));
     }
 
-    @PostMapping("/{action}")
-    ResponseEntity<?> action(@AuthenticationPrincipal User user, @PathVariable UUID id,
-                             @PathVariable String action, @RequestBody JsonNode input) throws Exception {
-        var team = teams.owned(user, id);
-        String revision = input.path("revision").asText("");
-        switch (action) {
-            case "send" -> team.send(input);
-            case "stop" -> team.stop();
-            case "ignore" -> {
-                team.data.ignore(Api.id(input.path("id").asText()), input.path("ignored").asBoolean());
-                team.changed(TeamSession.Part.ANNOTATIONS);
-            }
-            case "accept", "reject" -> {
-                team.drafts.decide(revision, action.equals("accept"));
-                team.changed(TeamSession.Part.DRAFT);
-            }
-            case "commit" -> {
-                var created = team.drafts.commit(revision);
-                team.changed(TeamSession.Part.DRAFT);
-                queue.queuePages(created.uploadedVersionId(), created.pages().size());
-                return ResponseEntity.status(HttpStatus.CREATED).body(created);
-            }
-            default -> throw ApiError.notFound();
-        }
-        return ResponseEntity.noContent().build();
+    @PostMapping("/send")
+    @ResponseStatus(NO_CONTENT)
+    void send(TeamSession team, @RequestBody TeamSession.Message message) throws Exception {
+        team.send(message);
+    }
+
+    @PostMapping("/stop")
+    @ResponseStatus(NO_CONTENT)
+    void stop(TeamSession team) throws IOException {
+        team.stop();
+    }
+
+    @PostMapping("/ignore")
+    @ResponseStatus(NO_CONTENT)
+    void ignore(TeamSession team, @Valid @RequestBody Ignore input) {
+        team.ignore(input.id(), input.ignored());
+    }
+
+    @PostMapping("/accept")
+    @ResponseStatus(NO_CONTENT)
+    void accept(TeamSession team, @Valid @RequestBody Revision input) throws IOException {
+        team.decide(input.revision(), true);
+    }
+
+    @PostMapping("/reject")
+    @ResponseStatus(NO_CONTENT)
+    void reject(TeamSession team, @Valid @RequestBody Revision input) throws IOException {
+        team.decide(input.revision(), false);
+    }
+
+    @PostMapping("/commit")
+    @ResponseStatus(CREATED)
+    SavedVersion commit(TeamSession team, @Valid @RequestBody Revision input) throws IOException {
+        return teams.commit(team, input.revision());
     }
 }

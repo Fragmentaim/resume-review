@@ -63,16 +63,29 @@ final class TeamSession {
         }
     }
 
-    void send(JsonNode message) throws Exception {
-        String role = message.path("role").asText("");
-        String text = message.path("text").asText("");
-        String reply = message.path("reply").asText("");
-        String option = message.path("option").asText("");
-        boolean valid = option.isEmpty() ? !text.isBlank() : !reply.isEmpty() && text.isEmpty();
-        if (!TeamMcp.ROLES.contains(role) || !valid) throw ApiError.conflict("请选择成员并输入消息或选择答案");
+    record Message(String role, String text, String reply, String option) {}
+
+    void send(Message message) throws Exception {
+        String role = Objects.toString(message.role(), "");
+        String text = Objects.toString(message.text(), "");
+        String reply = Objects.toString(message.reply(), "");
+        String option = Objects.toString(message.option(), "");
+        boolean valid = option.isEmpty() ? !text.isBlank() : !reply.isBlank() && text.isEmpty();
+        if (!valid || !TeamMcp.ROLES.contains(role))
+            throw ApiError.conflict("请选择成员并输入消息或选择答案");
         wake();
         gateway.command(dir, "send", Map.of("id", UUID.randomUUID(), "role", role,
                 "text", text, "reply", reply, "option", option));
+    }
+
+    void ignore(UUID id, boolean ignored) {
+        data.ignore(id, ignored);
+        changed(Part.ANNOTATIONS);
+    }
+
+    void decide(String revision, boolean accept) throws IOException {
+        drafts.decide(revision, accept);
+        changed(Part.DRAFT);
     }
 
     private synchronized void wake() throws Exception {
@@ -115,7 +128,7 @@ final class TeamSession {
         }
     }
 
-    private void read(Part part, ObjectNode state) throws Exception {
+    private void read(Part part, ObjectNode state) throws IOException {
         switch (part) {
             case HISTORY -> history(state);
             case LOCATIONS -> state.set("locations", data.locations());
@@ -125,7 +138,7 @@ final class TeamSession {
         }
     }
 
-    ObjectNode snapshot() throws Exception {
+    ObjectNode snapshot() throws IOException {
         var state = JSON.createObjectNode();
         for (var part : Part.values()) read(part, state);
         return state;

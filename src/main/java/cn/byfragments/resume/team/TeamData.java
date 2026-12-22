@@ -32,7 +32,7 @@ record TeamData(TeamMapper mapper, String version) {
         return JSON.readTree(mapper.locations(version));
     }
 
-    void ignore(String id, boolean ignored) {
+    void ignore(UUID id, boolean ignored) {
         if (mapper.ignore(version, id, ignored) == 0) throw ApiError.notFound();
     }
 

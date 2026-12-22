@@ -63,7 +63,9 @@ PostgreSQL 触发器 revoke_user_sessions 在账号停用或角色实际变化�
 | GET /api/versions/{id}/original | 下载上传原件 |
 | GET、POST /api/versions/{id}/ocr | 识别进度 SSE、失败页重试 |
 | GET /api/versions/{id}/team/events、preview | 团队快照与分项更新 SSE、候选页图 |
-| POST /api/versions/{id}/team/{action} | send、stop、ignore、accept、reject、commit |
+| POST /api/versions/{id}/team/send、stop | 发送消息或停止团队 |
+| POST /api/versions/{id}/team/ignore | 传入批注 id 和布尔值 ignored |
+| POST /api/versions/{id}/team/accept、reject、commit | 传入 revision，采纳、拒绝或保存草稿 |
 
 团队任务来自 CCCC 的 `task_list`，随消息、工具活动和成员状态一起更新。顾问对话只显示用户收发的消息，群聊展示成员通信，单个成员的视图保留工具和工作记录。
 

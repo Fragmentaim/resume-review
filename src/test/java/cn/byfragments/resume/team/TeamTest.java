@@ -4,7 +4,11 @@ import static cn.byfragments.resume.common.Api.JSON;
 
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -27,6 +31,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import reactor.test.StepVerifier;
 
@@ -36,6 +41,7 @@ import java.nio.file.*;
 import java.time.Duration;
 import java.util.*;
 
+@MockitoBean(types = PageQueue.class)
 class TeamTest extends SpringIT {
     @Autowired TeamMapper mapper;
     @Autowired TeamGateway gateway;
@@ -110,6 +116,57 @@ WHERE version_id=?::uuid
         assertEquals(2, second.at("/0/page_no").asInt());
         assertEquals(1, data.locations().at("/P1-B01/quad/1/0").asInt());
         assertTrue(new TeamData(mapper, UUID.randomUUID().toString()).locations().isEmpty());
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CHROME_PATH", matches = ".+")
+    void committingAcceptedDraftQueuesNewVersionOnce() throws Exception {
+        var v = version();
+        var auth = cookie(owner.toString());
+        var team = teams.owned(new User(owner, owner+"@example.test", "user", true, null), v.id());
+        String url = "/api/versions/" + v.id() + "/team/";
+        Files.createDirectory(renderer.path(v.storageKey()));
+        team.drafts.prepare();
+        Files.writeString(team.dir.resolve("draft/resume.html"), "<p>简历</p>");
+        team.drafts.render("reviewer");
+        String body = team.drafts.submit().toString();
+        mvc.perform(post(url + "accept").cookie(auth).with(csrf()).contentType("application/json")
+                .content(body)).andExpect(status().isNoContent());
+        var result = mvc.perform(post(url + "commit").cookie(auth).with(csrf()).contentType("application/json")
+                .content(body)).andExpect(status().isCreated()).andReturn();
+        var saved = JSON.readTree(result.getResponse().getContentAsByteArray());
+        assertEquals(v.id().toString(), saved.path("parentVersionId").asText());
+        mvc.perform(post(url + "commit").cookie(auth).with(csrf()).contentType("application/json")
+                .content(body)).andExpect(status().isConflict());
+        verify(queue).queuePages(saved.path("id").asText(), 1);
+        verifyNoMoreInteractions(queue);
+    }
+
+    @Test
+    void routesTeamActionsAndRejectsMissingFields() throws Exception {
+        var v = version();
+        var auth = cookie(owner.toString());
+        var url = "/api/versions/" + v.id() + "/team/";
+        var team = teams.owned(new User(owner, owner+"@example.test", "user", true, null), v.id());
+        var mark = team.data.annotate("editor", JSON.readTree("[\"P1-B01\"]"), "问题").get("annotation_id").asText();
+        var body = JSON.createObjectNode().put("id", mark);
+        mvc.perform(post(url + "stop").cookie(auth).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(post(url + "ignore").cookie(auth).with(csrf()).contentType("application/json")
+                .content(body.put("ignored", true).toString())).andExpect(status().isNoContent());
+        body.remove("ignored");
+        mvc.perform(post(url + "ignore").cookie(auth).with(csrf()).contentType("application/json")
+                .content(body.toString())).andExpect(status().isBadRequest());
+        assertTrue(team.snapshot().at("/annotations/0/ignored").asBoolean());
+        for (var action : List.of("accept", "reject", "commit")) {
+            mvc.perform(post(url + action).cookie(auth).with(csrf()).contentType("application/json")
+                    .content("{}")).andExpect(status().isBadRequest());
+            mvc.perform(post(url + action).cookie(auth).with(csrf()).contentType("application/json")
+                    .content("{\"revision\":\"stale\"}")).andExpect(status().isConflict());
+        }
+        mvc.perform(post(url + "send").cookie(auth).with(csrf()).contentType("application/json")
+                .content("{\"text\":\"hello\"}")).andExpect(status().isConflict());
+        mvc.perform(post(url + "commit").cookie(cookie(UUID.randomUUID().toString())).with(csrf())
+                .contentType("application/json").content("{}")).andExpect(status().isNotFound());
     }
 
     @Test
@@ -200,7 +257,7 @@ WHERE version_id=?::uuid
                         "{\"role\":\"advisor\",\"option\":\"A\"}",
                         "{\"role\":\"editor\",\"reply\":\"q1\",\"text\":\" \"}",
                         "{\"role\":\"advisor\",\"reply\":\"q1\",\"option\":\"B\",\"text\":\"回答\"}")) {
-            assertThrows(ApiError.class, () -> session.send(JSON.readTree(invalid)));
+            assertThrows(ApiError.class, () -> session.send(JSON.readValue(invalid, TeamSession.Message.class)));
         }
         session.drafts.prepare();
         assertFalse(Files.exists(tmp.resolve("original/private")));
@@ -241,7 +298,7 @@ WHERE version_id=?::uuid
             assertEquals(v.id().toString(), state.at("/annotations/0/versionId").asText());
             assertEquals(1, state.at("/locations/P1-B01/pageNo").asInt());
             assertEquals("后端", state.at("/jobs/0/jobTitle").asText());
-            session.data.ignore(state.at("/annotations/0/id").asText(), true);
+            session.ignore(UUID.fromString(state.at("/annotations/0/id").asText()), true);
             assertTrue(session.snapshot().at("/annotations/0/ignored").asBoolean());
         }
     }

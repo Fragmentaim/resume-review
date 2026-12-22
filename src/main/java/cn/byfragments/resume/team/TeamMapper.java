@@ -4,6 +4,7 @@ import org.apache.ibatis.annotations.*;
 
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 @Mapper
 interface TeamMapper {
@@ -46,8 +47,8 @@ interface TeamMapper {
         """)
     List<String> jobs(String version);
 
-    @Update("UPDATE annotations SET ignored=#{ignored} WHERE version_id=#{version}::uuid AND id=#{id}::uuid")
-    int ignore(String version, String id, boolean ignored);
+    @Update("UPDATE annotations SET ignored=#{ignored} WHERE version_id=#{version}::uuid AND id=#{id}")
+    int ignore(String version, UUID id, boolean ignored);
 
     @Insert("""
         INSERT INTO annotations(version_id,id,agent_id,block_ids,problem,ignored,created_at)
