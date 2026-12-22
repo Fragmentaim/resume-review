@@ -14,7 +14,9 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 class PaddleTest {
@@ -38,6 +40,42 @@ class PaddleTest {
         assertThrows(IOException.class, () -> PaddleOcrProvider.normalize(raw.path("bad"),1));
     }
 
+    @Test void submitsAndPollsUntilFailure(@TempDir Path dir) throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var polls = new AtomicInteger();
+        server.createContext("/jobs", exchange -> {
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                String data = switch (exchange.getRequestMethod() + " " + exchange.getRequestURI()) {
+                    case "POST /jobs" -> "{\"jobId\":\"job 1\"}";
+                    case "GET /jobs/job%201" -> polls.incrementAndGet() == 1
+                            ? "{\"state\":\"running\"}" : "{\"state\":\"failed\"}";
+                    default -> "{}";
+                };
+                var body = ("{\"code\":0,\"data\":" + data + "}").getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+        var timing = new OcrTiming(Duration.ofSeconds(5), Duration.ofSeconds(2), Duration.ofMillis(5));
+        var paddle = new PaddleOcrProvider("fixture", timing, "http://127.0.0.1:" + server.getAddress().getPort() + "/jobs");
+        server.start();
+        try {
+            var deadline = Instant.now().plus(timing.attemptTimeout());
+            var id = paddle.submit(Files.writeString(dir.resolve("page.png"), "image"), false, deadline);
+            assertEquals("job 1", id);
+            var failure = assertThrowsExactly(IOException.class, () -> paddle.await(id, 1, deadline));
+            assertEquals("飞桨解析任务失败", failure.getMessage());
+            assertEquals(2, polls.get());
+            assertThrows(OcrProvider.Temporary.class, () -> paddle.await(id, 1, Instant.EPOCH));
+            assertEquals(2, polls.get());
+        } finally {
+            server.stop(0);
+        }
+        var network = assertThrows(OcrProvider.Temporary.class, () -> paddle.await("job", 1, Instant.now().plusSeconds(3)));
+        assertInstanceOf(org.springframework.web.client.ResourceAccessException.class, network.getCause());
+    }
+
     @Test void distinguishesBusyServiceFromInvalidResult(@TempDir Path dir) throws Exception {
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
         var submitted = new AtomicReference<String>();
@@ -59,10 +97,13 @@ class PaddleTest {
         });
         server.start();
         try {
-            var paddle = new PaddleOcrProvider("fixture","http://127.0.0.1:" + server.getAddress().getPort() + "/jobs");
-            var file = Files.writeString(dir.resolve("page.png"),"image");
+            var timing = new OcrTiming(Duration.ofMinutes(5), Duration.ofSeconds(60), Duration.ofSeconds(2));
+            var paddle = new PaddleOcrProvider("fixture", timing, "http://127.0.0.1:" + server.getAddress().getPort() + "/jobs");
+            var file = Files.writeString(dir.resolve("page-1.png"),"image");
             var deadline = Instant.now().plusSeconds(5);
             assertThrows(OcrProvider.Temporary.class, () -> paddle.submit(file,true,deadline));
+            assertTrue(submitted.get().contains("filename=\"page.png\""));
+            assertTrue(submitted.get().contains("image"));
             assertTrue(submitted.get().contains("PaddleOCR-VL-1.8"));
             assertTrue(submitted.get().contains("\"useDocOrientationClassify\":true"));
             var invalid = assertThrows(IOException.class, () -> paddle.await("job",1,deadline));

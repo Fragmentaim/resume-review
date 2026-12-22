@@ -54,6 +54,7 @@ public final class PageQueue {
     private final OcrMapper pages;
     private final Renderer renderer;
     private final OcrProvider provider;
+    private final OcrTiming timing;
     private final RabbitTemplate rabbit;
     private final ApplicationEventPublisher events;
     private final DoubleHistogram duration = GlobalOpenTelemetry.getMeter("resume-review")
@@ -158,7 +159,7 @@ public final class PageQueue {
     }
 
     private void parse(Job job, OcrMapper.Task task) throws Exception {
-        Instant deadline = Instant.now().plusSeconds(300);
+        Instant deadline = Instant.now().plus(timing.attemptTimeout());
         var path = renderer.path(task.storageKey()).resolve("page-" + job.pageNo + ".png");
         String remoteId = task.ocrJobId();
         if (remoteId == null || remoteId.isEmpty()) {

@@ -38,6 +38,9 @@ package document {
 package parsing {
   class PageQueue
   interface OcrProvider
+  class OcrTiming
+  PageQueue --> OcrTiming
+  PaddleOcrProvider --> OcrTiming
   class PaddleOcrProvider
   PageQueue --> OcrProvider
   OcrProvider <|.. PaddleOcrProvider

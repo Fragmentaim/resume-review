@@ -11,6 +11,7 @@ public interface OcrProvider {
 
     final class Temporary extends IOException {
         public Temporary(String message) { super(message); }
+        public Temporary(String message, Throwable cause) { super(message, cause); }
     }
 
     String submit(Path file, boolean photo, Instant deadline) throws IOException, InterruptedException;

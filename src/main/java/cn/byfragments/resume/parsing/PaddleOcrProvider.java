@@ -4,98 +4,115 @@ import static cn.byfragments.resume.common.Api.JSON;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.client.MultipartBodyBuilder;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+
 import java.io.IOException;
 import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 public final class PaddleOcrProvider implements OcrProvider {
     private final String jobs;
-    private final HttpClient client = HttpClient.newHttpClient();
+    private final HttpClient http = HttpClient.newHttpClient();
+    private final RestClient client;
+    private final OcrTiming timing;
     private final String token;
 
-    public PaddleOcrProvider(String token) {
-        this(token, "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs");
+    public PaddleOcrProvider(String token, OcrTiming timing) {
+        this(token, timing, "https://paddleocr.aistudio-app.com/api/v2/ocr/jobs");
     }
 
-    PaddleOcrProvider(String token, String jobs) {
+    PaddleOcrProvider(String token, OcrTiming timing, String jobs) {
         this.jobs = jobs;
+        this.timing = timing;
+        this.client = RestClient.builder().requestFactory(factory(timing.requestTimeout())).build();
         if (token == null || token.isBlank()) throw new IllegalArgumentException("请配置 PADDLEOCR_ACCESS_TOKEN");
         this.token = token.strip();
     }
 
     @Override
     public String submit(Path file, boolean photo, Instant deadline) throws IOException, InterruptedException {
-        String boundary = UUID.randomUUID().toString();
         String options = JSON.writeValueAsString(Map.of(
                 "useDocOrientationClassify", photo, "useDocUnwarping", false, "useLayoutDeform", photo,
                 "useLayoutDetection", true, "layoutShapeMode", "quad", "layoutUnclipRatio", 1.0,
                 "returnMarkdownImages", false, "visualize", false));
-        String header = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nPaddleOCR-VL-1.8\r\n"
-                + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"optionalPayload\"\r\n\r\n" + options + "\r\n"
-                + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"page.png\"\r\n"
-                + "Content-Type: application/octet-stream\r\n\r\n";
-        var body = HttpRequest.BodyPublishers.concat(HttpRequest.BodyPublishers.ofString(header),
-                HttpRequest.BodyPublishers.ofFile(file), HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n"));
-        var request = HttpRequest.newBuilder(URI.create(jobs)).POST(body)
-                .header("Content-Type", "multipart/form-data; boundary=" + boundary);
-        String id = job(request, deadline).path("jobId").asText("");
+        var form = new MultipartBodyBuilder();
+        form.part("model", "PaddleOCR-VL-1.8");
+        form.part("optionalPayload", options);
+        form.part("file", new FileSystemResource(file), MediaType.APPLICATION_OCTET_STREAM).filename("page.png");
+        String id = job(client(deadline).post().uri(jobs).body(form.build())).path("jobId").asText("");
         if (id.isEmpty()) throw new IOException("OCR 未返回任务编号");
         return id;
     }
 
     @Override
     public Result await(String id, int page, Instant deadline) throws IOException, InterruptedException {
-        var uri = URI.create(jobs + "/" + URLEncoder.encode(id, StandardCharsets.UTF_8).replace("+", "%20"));
         while (true) {
-            var data = job(HttpRequest.newBuilder(uri), deadline);
+            var data = job(client(deadline).get().uri(jobs + "/{id}", id));
             switch (data.path("state").asText()) {
                 case "done" -> {
                     String link = data.path("resultUrl").path("jsonUrl").asText();
                     if (!link.startsWith("https://")) throw new IOException("无效的 OCR 结果地址");
-                    var doc = request(HttpRequest.newBuilder(URI.create(link)), deadline);
+                    var doc = request(client(deadline).get().uri(URI.create(link)));
                     var pages = doc.path("result").path("layoutParsingResults");
                     if (pages.size() != 1) throw new IOException("OCR 返回的页数异常");
                     return normalize(pages.path(0).path("prunedResult"), page);
                 }
-                case "pending", "running" -> Thread.sleep(2000);
+                case "pending", "running" -> Thread.sleep(Math.min(timing.pollInterval().toMillis(), remaining(deadline)));
                 case "failed" -> throw new IOException("飞桨解析任务失败");
                 default -> throw new IOException("OCR 返回了未知的任务状态");
             }
         }
     }
 
-    private JsonNode job(HttpRequest.Builder req, Instant deadline) throws IOException, InterruptedException {
-        var data = request(req.header("Authorization", "Bearer " + token), deadline);
+    private JdkClientHttpRequestFactory factory(Duration timeout) {
+        var factory = new JdkClientHttpRequestFactory(http);
+        factory.setReadTimeout(timeout);
+        return factory;
+    }
+
+    private long remaining(Instant deadline) throws Temporary {
+        long ms = Duration.between(Instant.now(), deadline).toMillis();
+        if (ms <= 0) throw new Temporary("OCR 超时");
+        return ms;
+    }
+
+    private RestClient client(Instant deadline) throws Temporary {
+        long ms = remaining(deadline);
+        if (ms >= timing.requestTimeout().toMillis()) return client;
+        return client.mutate().requestFactory(factory(Duration.ofMillis(ms))).build();
+    }
+
+    private JsonNode job(RestClient.RequestHeadersSpec<?> req) throws IOException, InterruptedException {
+        var data = request(req.headers(headers -> headers.setBearerAuth(token)));
         int code = data.path("code").asInt();
         if (code != 0) throw new IOException("飞桨任务错误码 " + code);
         return data.path("data");
     }
 
-    private JsonNode request(HttpRequest.Builder builder, Instant deadline) throws IOException, InterruptedException {
-        long ms = Duration.between(Instant.now(), deadline).toMillis();
-        if (ms <= 0) throw new Temporary("OCR 超时");
-        var req = builder.timeout(Duration.ofMillis(Math.min(ms, 60000))).build();
-        HttpResponse<byte[]> response;
+    private JsonNode request(RestClient.RequestHeadersSpec<?> req) throws IOException, InterruptedException {
+        ResponseEntity<byte[]> response;
         try {
-            response = client.send(req, HttpResponse.BodyHandlers.ofByteArray());
-        } catch (IOException ex) {
-            throw new Temporary("OCR 网络请求失败");
+            response = req.exchange((request, res) -> new ResponseEntity<>(res.getBody().readAllBytes(), res.getStatusCode()));
+        } catch (ResourceAccessException ex) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException("OCR 请求中断");
+            throw new Temporary("OCR 网络请求失败", ex);
         }
-        int status = response.statusCode();
+        int status = response.getStatusCode().value();
         if (status >= 500 || status == 408 || status == 429) throw new Temporary("OCR HTTP " + status);
-        if (status / 100 != 2) throw new IOException("飞桨请求失败 HTTP " + status);
-        return JSON.readTree(response.body());
+        if (!response.getStatusCode().is2xxSuccessful()) throw new IOException("飞桨请求失败 HTTP " + status);
+        return JSON.readTree(response.getBody());
     }
 
     static Result normalize(JsonNode data, int page) throws IOException {
