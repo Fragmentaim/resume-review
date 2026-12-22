@@ -18,9 +18,9 @@
 .perf dl {display:grid;grid-template-columns:1fr auto;margin:22px 0 0;gap:14px;font-size:14px}
 .perf dt,.perf thead th {color:var(--muted)}
 .perf dd {margin:0;text-align:right;font-weight:600}
-.perf table {border-collapse:collapse;width:100%;margin-top:12px;font-size:14px}
-.perf th,.perf td {text-align:right;padding:13px 0;font-weight:500}
-.perf th:first-child {text-align:left}
+.admin .perf table {min-width:0;border-collapse:collapse;width:100%;margin-top:12px;font-size:14px}
+.admin .perf th,.admin .perf td {background:none;text-align:right;padding:13px 0;font-weight:500}
+.admin .perf th:first-child {text-align:left}
 .perf thead th {font-size:13px}
 .perf tbody tr {border-top:1px solid var(--line)}
 @media(max-width:800px) {
@@ -35,6 +35,6 @@
   .perf-stats article:last-child {grid-column:1/-1;display:flex;align-items:center;gap:12px}
   .perf-stats article:last-child strong {margin:0}
   .perf-meta {margin-left:auto;gap:8px}
-  .perf h2,.perf table {font-size:13px}
+  .perf h2,.admin .perf table {font-size:13px}
   .perf small,.perf-meta {font-size:11px}
 }
