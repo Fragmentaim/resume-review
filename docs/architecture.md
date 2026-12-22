@@ -21,7 +21,7 @@
 ## 从用户动作看调用链
 
 1. 浏览器请求进入 Tomcat。Spring Security 通过 HttpSessionSecurityContextRepository 恢复登录身份和权限，文档查询使用登录用户 ID 限定归属。
-2. 上传先渲染文件，再调用 DocumentService.create 或 append。Spring 在方法返回调用方前提交事务。写库失败时清理新文件。提交后 PageQueue 才按页投递 RabbitMQ，队列与数据库不共享事务。
+2. 上传先渲染文件，释放渲染许可后再调用 DocumentService.create 或 append。Spring 在方法返回调用方前提交事务。写库失败时清理新文件。提交后 PageQueue 先发出各页消息，再逐页检查确认。每页确认从发送后计时，超时 5 秒。队列与数据库不共享事务。渲染并发由 `document.render-concurrency` 设置，单实例默认 3。
 3. Spring AMQP 监听器消费页任务，通过飞桨接口取得识别块。PageQueue.Changed 是进程内的刷新通知，OcrController 按版本过滤通知，通过 Reactor Flux 推送最新页状态列表。重连时重新查询，所有页面结束后关闭流。
 4. 打开团队面板只读取快照。首次发消息才经 Unix 套接字唤起独立的 [Sandbox](../src/main/java/cn/byfragments/resume/sandbox/Sandbox.java) 进程。Jetty 仅用于私有套接字通信。CCCC 协调[四个角色](../sandbox/roles/)，[TeamMcp](../src/main/java/cn/byfragments/resume/team/TeamMcp.java) 根据角色和绑定版本处理工具调用。History 合并团队消息与执行记录，TeamSession 在首次连接和重连时发送完整快照。之后按团队记录、批注、岗位匹配、OCR 定位、草稿分别刷新，前端按顶层字段替换。慢连接只保留最新待处理通知，序号跳跃时重新读取完整快照。
 5. 用户采纳候选稿后可以另存为新版本。保存会追加子版本。若用户已切到其他版本，后台完成的 AI 稿不会切走当前版本。

@@ -1,17 +1,25 @@
 package cn.byfragments.resume.parsing;
+
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 
 import cn.byfragments.resume.SpringIT;
+import cn.byfragments.resume.common.ApiError;
+import cn.byfragments.resume.observability.Telemetry;
 import cn.byfragments.resume.render.Asset;
 import cn.byfragments.resume.render.Page;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.amqp.core.Message;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.listener.RabbitListenerEndpointRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 
@@ -19,6 +27,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -27,6 +36,32 @@ class PageQueueTest extends SpringIT {
     @Autowired RabbitListenerEndpointRegistry listeners;
     @Autowired OcrMapper pages;
     @Autowired StubOcr provider;
+
+    @Autowired Telemetry telemetry;
+    @Autowired OcrProperties config;
+
+    @Test
+    void publishesEveryPageBeforeWaitingAndMarksOnlyFailures() {
+        var rabbit = mock(RabbitTemplate.class);
+        var mapper = mock(OcrMapper.class);
+        var events = mock(ApplicationEventPublisher.class);
+        var batch = new PageQueue(mapper, renderer, provider, config, rabbit, events, telemetry);
+        var sent = new ArrayList<CorrelationData>();
+        doAnswer(invocation -> {
+            sent.add(invocation.getArgument(2));
+            if (sent.size() == 2) throw new IllegalStateException("send failed");
+            if (sent.size() == 3) {
+                sent.get(2).getFuture().complete(new CorrelationData.Confirm(false, "nack"));
+                sent.get(0).getFuture().complete(new CorrelationData.Confirm(true, null));
+            }
+            return null;
+        }).when(rabbit).send(eq("resume.pages"), any(Message.class), any(CorrelationData.class));
+        assertEquals(503, assertThrows(ApiError.class, () -> batch.queuePages("v", 3)).status);
+        verify(mapper).transition(new PageQueue.Job("v", 2, 0), "queued", "failed");
+        verify(mapper).transition(new PageQueue.Job("v", 3, 0), "queued", "failed");
+        verifyNoMoreInteractions(mapper);
+        verify(events).publishEvent(new PageQueue.Changed("v"));
+    }
 
     @TestConfiguration(proxyBeanMethods = false)
     static class Fixture {

@@ -1,6 +1,6 @@
 # Java 类型与字段索引
 
-主源码共 62 个顶层类型、22 个嵌套类型。按声明形式统计为 34 个 class、39 个 record、10 个 interface、1 个 enum。不计测试、匿名类、继承字段和框架生成的代理。
+主源码共 62 个顶层类型、22 个嵌套类型。按声明形式统计为 33 个 class、40 个 record、10 个 interface、1 个 enum。不计测试、匿名类、继承字段和框架生成的代理。
 
 [调用链](architecture.md) ｜ [类图](uml/classes.puml) ｜ [时序图](uml/review-sequence.puml)
 
@@ -26,7 +26,7 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | [DocumentController.DocumentTitle](../src/main/java/cn/byfragments/resume/workspace/DocumentController.java) | 重命名简历。 | `title:String` | — |
 | [DocumentController.VersionName](../src/main/java/cn/byfragments/resume/workspace/DocumentController.java) | 重命名版本。 | `name:String` | — |
 | [VersionFileController](../src/main/java/cn/byfragments/resume/workspace/VersionFileController.java) | 提供页图、PDF、HTML 和原件，校验文件访问权限。 | `store:DocumentService`<br>`renderer:Renderer` | — |
-| [DocumentWorkflow](../src/main/java/cn/byfragments/resume/workspace/DocumentWorkflow.java) | 协调上传和删除。uploads 控制并行渲染数量，删除后通知团队释放资源。 | `store:DocumentService`<br>`renderer:Renderer`<br>`queue:PageQueue`<br>`teams:TeamService`<br>`uploads:Semaphore` | — |
+| [DocumentWorkflow](../src/main/java/cn/byfragments/resume/workspace/DocumentWorkflow.java) | 协调上传和删除。uploads 仅限制渲染并发，删除后分别清理团队及版本文件。 | `store:DocumentService`<br>`renderer:Renderer`<br>`queue:PageQueue`<br>`teams:TeamService`<br>`uploads:Semaphore`<br>`telemetry:Telemetry` | — |
 
 ## document
 
@@ -63,7 +63,7 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | [OcrProvider.Temporary](../src/main/java/cn/byfragments/resume/parsing/OcrProvider.java) | 标识可进入延迟重试的暂时性异常。 | — | — |
 | [OcrProperties](../src/main/java/cn/byfragments/resume/parsing/OcrProperties.java) | 飞桨接口、模型、凭据和时间配置。 | `url:String`<br>`model:String`<br>`token:String`<br>`attemptTimeout:Duration`<br>`requestTimeout:Duration`<br>`pollInterval:Duration` | — |
 | [PaddleOcrProvider](../src/main/java/cn/byfragments/resume/parsing/PaddleOcrProvider.java) | 通过 HTTP 访问飞桨任务接口并解析结果。 | `config:OcrProperties`<br>`client:RestClient` | — |
-| [PageQueue](../src/main/java/cn/byfragments/resume/parsing/PageQueue.java) | 发送和消费页任务，调用识别服务、更新页面并发布本地变更事件。 | `pages:OcrMapper`<br>`renderer:Renderer`<br>`provider:OcrProvider`<br>`ocr:OcrProperties`<br>`rabbit:RabbitTemplate`<br>`events:ApplicationEventPublisher`<br>`duration:DoubleHistogram` | `PAGES:String`<br>`ROUTES:String[]`<br>`HEADERS:TextMapGetter<Map<String, Object>>` |
+| [PageQueue](../src/main/java/cn/byfragments/resume/parsing/PageQueue.java) | 发送和消费页任务，调用识别服务、更新页面并发布本地变更事件。 | `pages:OcrMapper`<br>`renderer:Renderer`<br>`provider:OcrProvider`<br>`ocr:OcrProperties`<br>`rabbit:RabbitTemplate`<br>`events:ApplicationEventPublisher`<br>`telemetry:Telemetry` | `PAGES:String`<br>`ROUTES:String[]` |
 | [PageQueue.Job](../src/main/java/cn/byfragments/resume/parsing/PageQueue.java) | RabbitMQ 单页消息，携带版本、页码和尝试次数。 | `versionId:String`<br>`pageNo:int`<br>`attempt:int` | — |
 | [PageQueue.Changed](../src/main/java/cn/byfragments/resume/parsing/PageQueue.java) | 通知当前进程刷新指定版本的 OCR 进度。 | `versionId:String` | — |
 
@@ -135,8 +135,8 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 | [ModelProxy.Usage](../src/main/java/cn/byfragments/resume/observability/ModelProxy.java) | 每次推理独立累计文本、首包时间和输入、输出、缓存用量。 | `text:StringBuilder`<br>`span:Span`<br>`meter:Meter`<br>`role:String`<br>`start:long`<br>`first:boolean`<br>`input:int`<br>`output:int`<br>`cached:int` | — |
 | [ObservationController](../src/main/java/cn/byfragments/resume/observability/ObservationController.java) | 处理观测查询，按是否配置归档决定可用能力。 | `archive:Optional<SlsArchive>` | — |
 | [SlsArchive](../src/main/java/cn/byfragments/resume/observability/SlsArchive.java) | 持有日志库配置、阿里云客户端及后台写线程池。 | `project:String`<br>`store:String`<br>`traces:String`<br>`client:Client`<br>`writer:ThreadPoolExecutor` | — |
-| [Telemetry](../src/main/java/cn/byfragments/resume/observability/Telemetry.java) | 统一记录请求、工具和模型操作，关联指标、链路与可选日志归档。 | `model:ModelProxy`<br>`archive:SlsArchive`<br>`tracer:Tracer`<br>`meter:Meter` | — |
-| [Telemetry.Call](../src/main/java/cn/byfragments/resume/observability/Telemetry.java) | 一次观测操作的标识、跨度、起始时间和失败标记。 | `id:String`<br>`span:Span`<br>`start:long`<br>`failed:boolean` | — |
+| [Telemetry](../src/main/java/cn/byfragments/resume/observability/Telemetry.java) | 统一记录请求、工具和模型操作，关联指标、链路与可选日志归档。 | `model:ModelProxy`<br>`archive:SlsArchive`<br>`tracer:Tracer`<br>`meter:Meter`<br>`duration:DoubleHistogram` | `HEADERS:TextMapGetter<Map<String, Object>>` |
+| [Telemetry.Call](../src/main/java/cn/byfragments/resume/observability/Telemetry.java) | 一次观测操作的标识、跨度、起始时间和失败标记。 | `id:String`<br>`span:Span`<br>`scope:Scope`<br>`tags:Attributes`<br>`start:long`<br>`failed:boolean` | — |
 
 ## common
 

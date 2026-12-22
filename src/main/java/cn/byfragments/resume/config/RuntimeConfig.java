@@ -16,6 +16,7 @@ import org.springframework.context.annotation.Configuration;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.concurrent.Semaphore;
 
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(OcrProperties.class)
@@ -25,6 +26,10 @@ class RuntimeConfig {
         var interceptor = new MybatisPlusInterceptor();
         interceptor.addInnerInterceptor(new PaginationInnerInterceptor(DbType.POSTGRE_SQL));
         return interceptor;
+    }
+
+    @Bean Semaphore uploads(@Value("${document.render-concurrency}") int limit) {
+        return new Semaphore(limit);
     }
 
     @Bean ObjectMapper objectMapper() { return Api.JSON; }

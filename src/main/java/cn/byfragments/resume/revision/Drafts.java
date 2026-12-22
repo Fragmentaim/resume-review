@@ -227,6 +227,5 @@ public final class Drafts {
             var d = read(name);
             if (d != null) renderer.remove(d.preview().id());
         }
-        renderer.remove(version.storageKey());
     }
 }

@@ -59,13 +59,13 @@ record DocumentController(DocumentService store, DocumentWorkflow workflow) {
     @DeleteMapping("/documents/{id}")
     @ResponseStatus(NO_CONTENT)
     void deleteDocument(@AuthenticationPrincipal User user, @PathVariable UUID id) {
-        workflow.delete(user.id(), id.toString(), null);
+        workflow.deleteDocument(user.id(), id);
     }
 
     @DeleteMapping("/versions/{id}")
     @ResponseStatus(NO_CONTENT)
     void deleteVersion(@AuthenticationPrincipal User user, @PathVariable UUID id) {
-        workflow.delete(user.id(), null, id.toString());
+        workflow.deleteVersion(user.id(), id);
     }
 
     @PutMapping("/versions/{id}/selection")

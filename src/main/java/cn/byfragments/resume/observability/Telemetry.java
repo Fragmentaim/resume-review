@@ -7,6 +7,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.opentelemetry.api.GlobalOpenTelemetry;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.metrics.Meter;
+import io.opentelemetry.api.metrics.DoubleHistogram;
+import io.opentelemetry.context.Context;
+import io.opentelemetry.context.Scope;
+import io.opentelemetry.context.propagation.TextMapGetter;
 import io.opentelemetry.api.trace.*;
 import io.opentelemetry.sdk.autoconfigure.AutoConfiguredOpenTelemetrySdk;
 
@@ -18,10 +22,19 @@ import org.springframework.stereotype.Service;
 
 import java.util.*;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 
 @Service
 @Slf4j
 public final class Telemetry {
+    private static final TextMapGetter<Map<String, Object>> HEADERS = new TextMapGetter<>() {
+        public Iterable<String> keys(Map<String, Object> headers) { return headers.keySet(); }
+        public String get(Map<String, Object> headers, String key) {
+            return Objects.toString(headers.get(key), null);
+        }
+    };
+
+    private final DoubleHistogram duration;
     private final ModelProxy model;
     private final SlsArchive archive;
     private final Tracer tracer;
@@ -47,45 +60,93 @@ public final class Telemetry {
         this.archive = archive.orElse(null);
         tracer = GlobalOpenTelemetry.getTracer("resume-review");
         meter = GlobalOpenTelemetry.getMeter("resume-review");
+        duration = meter.histogramBuilder("operation.duration").setUnit("s").build();
     }
 
-    private final class Call implements AutoCloseable {
-        final String id = UUID.randomUUID().toString();
-        final Span span;
-        final long start = System.nanoTime();
-        boolean failed = true;
-        Call(String version, String role, String name) {
-            span = tracer.spanBuilder(name).setAttribute("version.id",version).setAttribute("run.id",id)
-                .setAttribute("agent",role).startSpan();
+    private void elapsed(long start, Attributes tags, boolean failed) {
+        duration.record((System.nanoTime() - start) / 1e9, tags.toBuilder().put("failed", failed).build());
+    }
+
+    public Call start(String name) {
+        return new Call(tracer.spanBuilder(name), name);
+    }
+
+    public Call ocr(Map<String, Object> headers, String version, int page, int attempt) {
+        var parent = GlobalOpenTelemetry.getPropagators().getTextMapPropagator().extract(Context.root(), headers, HEADERS);
+        return new Call(tracer.spanBuilder("ocr.page").setParent(parent).setSpanKind(SpanKind.CONSUMER)
+                .setAttribute("version.id", version).setAttribute("page", page).setAttribute("attempt", attempt), "ocr.page");
+    }
+
+    public CompletableFuture<Void> publish(String route, Map<String, Object> headers, Callable<CompletableFuture<Void>> send) {
+        var span = tracer.spanBuilder(route + " publish").setSpanKind(SpanKind.PRODUCER).startSpan();
+        long start = System.nanoTime();
+        CompletableFuture<Void> result;
+        try (var scope = span.makeCurrent()) {
+            GlobalOpenTelemetry.getPropagators().getTextMapPropagator().inject(Context.current(), headers, Map::put);
+            result = send.call();
+        } catch (Exception error) {
+            result = CompletableFuture.failedFuture(error);
         }
-        void record(Object input, Object output, int status) {
-            if (archive != null) archive.record(id,span.getSpanContext(),status == 0
-                ? Map.of("input",input,"output",output)
-                : Map.of("input",input,"output",output,"status",status));
+        return result.whenComplete((ignored, error) -> {
+            if (error != null) span.setStatus(StatusCode.ERROR);
+            span.end();
+            elapsed(start, Attributes.builder().put("operation", "queue.publish").put("queue", route).build(), error != null);
+        });
+    }
+
+    public final class Call implements AutoCloseable {
+        private final long start = System.nanoTime();
+        private final Span span;
+        private final Scope scope;
+        private final Attributes tags;
+        private final String id;
+        private boolean failed = true;
+
+        private Call(SpanBuilder builder, String operation) {
+            this(builder, null, Attributes.builder().put("operation", operation).build());
         }
-        void finish(String operation, String key, String value) {
-            meter.histogramBuilder("operation.duration").setUnit("s").build().record(
-                (System.nanoTime()-start)/1e9, Attributes.builder().put("operation",operation)
-                    .put(key,value).put("failed",failed).build());
+
+        private Call(SpanBuilder builder, String id, Attributes tags) {
+            this.id = id;
+            this.tags = tags;
+            span = builder.startSpan();
+            scope = span.makeCurrent();
         }
+
+        public void version(String version) { span.setAttribute("version.id", version); }
+        public void success() { failed = false; }
+
+        private void record(Object input, Object output, int status) {
+            if (archive != null) archive.record(id, span.getSpanContext(), status == 0
+                ? Map.of("input", input, "output", output)
+                : Map.of("input", input, "output", output, "status", status));
+        }
+
         public void close() {
+            scope.close();
             if (failed) span.setStatus(StatusCode.ERROR);
             span.end();
+            if (tags != null) elapsed(start, tags, failed);
         }
+    }
+
+    private Call agent(String version, String role, String name, Attributes tags) {
+        String id = UUID.randomUUID().toString();
+        return new Call(tracer.spanBuilder(name).setAttribute("version.id", version)
+                .setAttribute("run.id", id).setAttribute("agent", role), id, tags);
     }
 
     public JsonNode tool(String version, String role, String name, JsonNode args, Callable<JsonNode> invoke) throws Exception {
-        try (var call = new Call(version,role,"tool."+name)) {
-            try {
-                JsonNode result = invoke.call();
-                call.failed = false;
-                if (archive != null) {
-                    var texts = new ArrayList<String>();
-                    for (var item : result) if (item.has("text")) texts.add(item.get("text").asText());
-                    call.record(args,texts,0);
-                }
-                return result;
-            } finally { call.finish("tool","tool",name); }
+        var tags = Attributes.builder().put("operation", "tool").put("tool", name).build();
+        try (var call = agent(version, role, "tool." + name, tags)) {
+            var result = invoke.call();
+            call.success();
+            if (archive != null) {
+                var texts = new ArrayList<String>();
+                for (var item : result) if (item.has("text")) texts.add(item.get("text").asText());
+                call.record(args, texts, 0);
+            }
+            return result;
         }
     }
 
@@ -95,20 +156,19 @@ public final class Telemetry {
             return;
         }
         var req = Api.JSON.readTree(body);
-        try (var call = new Call(version,role,"llm.chat")) {
+        var tags = Attributes.builder().put("operation", "llm.chat").put("agent", role).build();
+        try (var call = agent(version, role, "llm.chat", tags)) {
             call.span.setAttribute("model",req.path("model").asText());
             var usage = new ModelProxy.Usage(call.span,meter,role,call.start);
-            try {
-                model.forward(path,body,response,usage);
-                call.failed = response.getStatus()!=200;
-                usage.finish();
-                if (archive != null) call.record(ModelProxy.prompt(req),usage.text.toString(),response.getStatus());
-            } finally { call.finish("llm.chat","agent",role); }
+            model.forward(path,body,response,usage);
+            call.failed = response.getStatus()!=200;
+            usage.finish();
+            if (archive != null) call.record(ModelProxy.prompt(req),usage.text.toString(),response.getStatus());
         }
     }
 
     void applicationError(String logger, String message, Object details) {
-        try (var call = new Call("", "server", "application." + message)) {
+        try (var call = agent("", "server", "application." + message, null)) {
             call.span.setAttribute("error.type", logger);
             call.record(Map.of("来源", logger, "事件", message), details, 0);
         }
@@ -126,7 +186,7 @@ public final class Telemetry {
             default -> throw new ApiError(400,"invalid_event","无效事件");
         };
         log.info("agent.runtime version={} role={} kind={} failed={} pid={} reason={}", version, role, kind, failed, event.path("pid").asLong(),reason);
-        try (var call = new Call(version,role,"runtime."+kind)) {
+        try (var call = agent(version, role, "runtime." + kind, null)) {
             call.failed = failed;
             call.span.setAttribute("process.pid",event.path("pid").asLong())
                 .setAttribute("session.id",event.path("session_id").asText())

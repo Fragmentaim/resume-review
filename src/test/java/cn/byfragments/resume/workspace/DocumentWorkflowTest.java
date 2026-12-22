@@ -1,6 +1,7 @@
 package cn.byfragments.resume.workspace;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -9,19 +10,64 @@ import cn.byfragments.resume.SpringIT;
 import cn.byfragments.resume.common.Api;
 import cn.byfragments.resume.common.ApiError;
 import cn.byfragments.resume.document.Version;
+import cn.byfragments.resume.observability.Telemetry;
+import cn.byfragments.resume.parsing.PageQueue;
 import cn.byfragments.resume.render.Asset;
 import cn.byfragments.resume.render.Page;
+import cn.byfragments.resume.render.Renderer;
+import cn.byfragments.resume.team.TeamService;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
 
 class DocumentWorkflowTest extends SpringIT {
+    @Test
+    void cleanupContinuesAfterTeamError(@Autowired Telemetry telemetry) throws Exception {
+        var owner = UUID.randomUUID();
+        jdbc.update("INSERT INTO users VALUES (?::uuid,'cleanup@example.test','user',true,now())", owner);
+        var asset = asset();
+        var doc = store.create(owner, "待删除", asset);
+        var dir = Files.createDirectories(renderer.path(asset.id()));
+        var team = mock(TeamService.class);
+        doThrow(new IOException("sandbox unavailable")).when(team).release(any());
+        var workflow = new DocumentWorkflow(store, renderer, queue, team, new Semaphore(1), telemetry);
+        assertThrows(ApiError.class, () -> workflow.deleteDocument(owner, UUID.fromString(doc.id())));
+        assertFalse(Files.exists(dir));
+        assertTrue(store.summaries(owner).isEmpty());
+    }
+
+    @Test
+    void permitOnlyCoversRendering(@Autowired Telemetry telemetry) throws Exception {
+        var gate = new Semaphore(1);
+        var mq = mock(PageQueue.class);
+        var engine = mock(Renderer.class);
+        var workflow = new DocumentWorkflow(store, engine, mq, teams, gate, telemetry);
+        var owner = UUID.randomUUID();
+        jdbc.update("INSERT INTO users VALUES (?::uuid,'gate@example.test','user',true,now())", owner);
+        var file = new MockMultipartFile("file", "a.pdf", "application/pdf", new byte[]{1});
+        when(engine.upload(anyString(), any())).thenAnswer(call -> {
+            assertEquals(0, gate.availablePermits());
+            return asset();
+        });
+        doAnswer(call -> {
+            assertEquals(1, gate.availablePermits());
+            throw new ApiError(503, "ocr_queue", "failed");
+        }).when(mq).queuePages(anyString(), eq(1));
+        assertThrows(ApiError.class, () -> workflow.upload(owner, null, file, null));
+        assertEquals(1, store.summaries(owner).size());
+        verify(engine, never()).remove(any());
+    }
+
     @Test
     void usesFileStemAndPreservesWholeCharacters() {
         assertEquals("张三.实习", DocumentWorkflow.title(" ", "张三.实习.PDF"));
