@@ -31,7 +31,7 @@ UPDATE users SET role = 'admin' WHERE email = 'admin@example.test';
 
 ## 使用
 
-1. 上传 PDF、Word、Excel、PowerPoint、JPEG 或 PNG。上限 10 MB、20 页。Office 经 LibreOffice 转成 PDF，再由 Poppler 生成页图，字体和分页可能有差异。原件保留。
+1. 上传 PDF、Word、Excel、PowerPoint、JPEG 或 PNG。上限 10 MB、20 页。Office 由 JODConverter 调用 LibreOffice 转成 PDF，HTML 由 Playwright 调用 Chromium 打印成 PDF，再由 PDFBox 生成页图，字体和分页可能有差异。原件保留。
 2. 用户可以先看预览。OCR 按页独立处理，失败页可以重试。向顾问说明需求或粘贴岗位说明，点击批注可定位、讨论、交给 AI 修改或忽略。
 3. 选择成员查看公开回复和工具执行过程。停止按钮作用于当前版本的整个团队。
 4. 改稿由成员协作完成。审查员检查最新渲染结果后提交。用户可拒绝、采纳或保存为新版本。选择新版本可和父版本并排比较。

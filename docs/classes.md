@@ -67,7 +67,7 @@ Spring 管理主服务中的控制器、服务、Mapper 代理和基础设施。
 |---|---|---|---|
 | [Asset](../src/main/java/cn/byfragments/resume/render/Asset.java) | 一次渲染产生的目录标识、原文件名与页面清单。 | `id:String`<br>`originalName:String`<br>`pages:List<Page>` | — |
 | [Page](../src/main/java/cn/byfragments/resume/render/Page.java) | 渲染完成的一页，只包含页码和尺寸。 | `no:int`<br>`width:int`<br>`height:int` | — |
-| [Renderer](../src/main/java/cn/byfragments/resume/render/Renderer.java) | 在文件根目录内转换上传文件、渲染 HTML、管理页图。 | `root:Path`<br>`chrome:String` | `PDF_ERROR:String`<br>`FORMAT_ERROR:String`<br>`OFFICE_ERROR:String`<br>`OFFICE_ENTRIES:Map<String, String>`<br>`PHOTOS:Set<String>`<br>`OLE:byte[]` |
+| [Renderer](../src/main/java/cn/byfragments/resume/render/Renderer.java) | 在文件根目录内转换上传文件、渲染 HTML、管理页图。 | `root:Path`<br>`chrome:String`<br>`tika:Tika`<br>`office:LocalOfficeManager`<br>`playwright:Playwright`<br>`browser:Browser` | `FORMATS:Map<String, String>`<br>`ALLOWED:Safelist` |
 
 ## parsing
 
