@@ -14,3 +14,5 @@
 | Linux 服务器 | system.cpu.time、system.cpu.load_average.1m、system.memory.usage、system.disk.io、system.network.io。 |
 
 主服务和基础设施默认每 30 秒导出或采集一次。首次部署自动配置专用角色 resume_monitor，只读取系统统计视图。随机密码保存在发布根目录的 .pg-monitor-password（权限 600），后续发布复用。RabbitMQ 的 Prometheus 插件仅通过容器网络抓取。Collector 只读挂载几个 Linux 统计文件。短于采样间隔的任务可能不会被采到。
+
+管理后台的「性能监控」通过 GET /api/admin/performance 读取云端最近 15 分钟的指标。浏览器仅在页面可见时每 30 秒刷新。查询使用服务端固定的 PromQL，复用 SLS_ENDPOINT、SLS_TRACE_PROJECT 和服务端 SLS 凭据，另需指定 SLS_METRICSTORE 并授予目标库查询权限。未配置时返回 503，查询失败返回 502。样本超过两分钟时当前值显示为横线。页面不会直接访问 PostgreSQL、RabbitMQ 或 JVM。

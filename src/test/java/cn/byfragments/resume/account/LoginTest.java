@@ -114,8 +114,8 @@ class LoginTest extends SpringIT {
         mvc.perform(get("/api/auth/me").cookie(cookie)).andExpect(status().isUnauthorized());
         cookie = signIn(email);
         mvc.perform(get("/api/admin/performance").cookie(cookie))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.threads").isNumber())
-                .andExpect(jsonPath("$.database.connections").isNumber());
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error.code").value("not_configured"));
         mvc.perform(get("/api/admin/users").param("q",email).cookie(cookie))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.items[0].email").value(email));
