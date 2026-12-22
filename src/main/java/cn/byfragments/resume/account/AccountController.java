@@ -16,19 +16,19 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api")
 record AccountController(AccountService accounts, LoginSession sessions) {
-    record CodeRequest(@NotBlank @Email @Size(max = 254) String email) {
+    record CodeRequest(@NotBlank(message = "invalid_email") @Email(message = "invalid_email") @Size(max = 254, message = "invalid_email") String email) {
         CodeRequest { email = normalize(email); }
     }
 
-    record LoginRequest(@NotBlank @Email @Size(max = 254) String email,
-                        @NotNull @Pattern(regexp = "[0-9]{6}") String code) {
+    record LoginRequest(@NotBlank(message = "invalid_email") @Email(message = "invalid_email") @Size(max = 254, message = "invalid_email") String email,
+                        @NotNull(message = "invalid_code") @Pattern(regexp = "[0-9]{6}", message = "invalid_code") String code) {
         LoginRequest {
             email = normalize(email);
             if (code != null) code = code.strip();
         }
     }
 
-    record StatusRequest(@NotNull Boolean enabled) {}
+    record StatusRequest(@NotNull(message = "required") Boolean enabled) {}
 
     private static String normalize(String email) {
         return email == null ? null : email.strip().toLowerCase(Locale.ROOT);

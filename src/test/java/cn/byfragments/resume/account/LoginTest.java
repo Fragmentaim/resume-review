@@ -70,7 +70,8 @@ class LoginTest extends SpringIT {
         for (var address : java.util.List.of("", "demo", "Demo <demo@example.test>", "a@example.test,b@example.test",
                 "demo@example.test\\r\\nBcc: guest@example.test")) {
             mvc.perform(request.content("{\"email\":\"" + address + "\"}"))
-                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_email"));
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_email"))
+                    .andExpect(jsonPath("$.error.message").value("请输入有效邮箱"));
         }
         mvc.perform(request.content("{\"email\":\"  Demo+Tag@Example.Test  \"}")).andExpect(status().isNoContent());
         assertTrue(recorder.sent.containsKey("demo+tag@example.test"));
@@ -90,7 +91,8 @@ class LoginTest extends SpringIT {
         var login = post("/api/auth/login").with(csrf().asHeader()).contentType("application/json");
         String body = "{\"email\":\"" + email + "\",\"code\":\"%s\"}";
         mvc.perform(login.content(body.formatted("abc123"))).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("invalid_code"));
+                .andExpect(jsonPath("$.error.code").value("invalid_code"))
+                .andExpect(jsonPath("$.error.message").value("请输入六位数字验证码"));
         assertEquals(0, jdbc.queryForObject("SELECT attempts FROM email_login_codes WHERE email=?", Integer.class, email));
         String wrong = code.equals("000000") ? "111111" : "000000";
         mvc.perform(login.content(body.formatted(wrong))).andExpect(status().isUnauthorized());
@@ -118,6 +120,9 @@ class LoginTest extends SpringIT {
                 .andExpect(status().isConflict());
         var update = patch("/api/admin/users/{id}/status", UUID.randomUUID()).cookie(cookie)
                 .with(csrf().asHeader()).contentType("application/json");
+        mvc.perform(update.content("{}")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("required"))
+                .andExpect(jsonPath("$.error.message").value("请选择账号状态"));
         for (var value : java.util.List.of("\"true\"", "1", "0", "null", "[]", "{}")) {
             mvc.perform(update.content("{\"enabled\":" + value + "}")).andExpect(status().isBadRequest());
         }
