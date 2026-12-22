@@ -12,6 +12,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import io.modelcontextprotocol.spec.McpSchema.JSONRPCRequest;
 import lombok.extern.slf4j.Slf4j;
 
 import org.eclipse.jetty.server.*;
@@ -32,6 +33,7 @@ import java.util.concurrent.*;
 final class TeamGateway extends AbstractHandler implements AutoCloseable {
     private final Server server = new Server();
     private final Telemetry telemetry;
+    private final TeamProtocol protocol;
     private final ScheduledExecutorService deadlines = Executors.newSingleThreadScheduledExecutor();
 
     private static final class Listener extends UnixDomainServerConnector {
@@ -45,7 +47,8 @@ final class TeamGateway extends AbstractHandler implements AutoCloseable {
         }
     }
 
-    TeamGateway(Telemetry telemetry) throws Exception {
+    TeamGateway(Telemetry telemetry, TeamProtocol protocol) throws Exception {
+        this.protocol = protocol;
         this.telemetry = telemetry;
         server.setHandler(this);
         server.start();
@@ -84,7 +87,7 @@ final class TeamGateway extends AbstractHandler implements AutoCloseable {
             }
             var parts = target.split("/", 4);
             if (parts.length < 3
-                    || !TeamMcp.ROLES.contains(parts[2])
+                    || !TeamProtocol.ROLES.contains(parts[2])
                     || (parts.length == 4 && !parts[1].equals("model"))) {
                 res.setStatus(404);
                 return;
@@ -103,11 +106,12 @@ final class TeamGateway extends AbstractHandler implements AutoCloseable {
                         return;
                     }
                     var rpc = JSON.readTree(body);
-                    if (!rpc.isObject()) res.setStatus(400);
+                    if (rpc == null || !rpc.isObject()) res.setStatus(400);
                     else if (!rpc.has("id")) res.setStatus(202);
                     else {
                         res.setContentType("application/json");
-                        JSON.writeValue(res.getOutputStream(), session.mcp.respond(role, rpc));
+                        var message = JSON.treeToValue(rpc, JSONRPCRequest.class);
+                        JSON.writeValue(res.getOutputStream(), protocol.respond(session, role, message));
                     }
                 }
                 case "model" -> {
@@ -129,18 +133,15 @@ final class TeamGateway extends AbstractHandler implements AutoCloseable {
         }
     }
 
-    private String exchange(Path socket, byte[] data, int seconds) throws IOException {
+    private String exchange(Path socket, int seconds, byte[]... parts) throws IOException {
         try (var channel = SocketChannel.open(UnixDomainSocketAddress.of(socket))) {
-            var timeout =
-                    deadlines.schedule(
-                            () -> {
-                                channel.close();
-                                return null;
-                            },
-                            seconds,
-                            TimeUnit.SECONDS);
+            var timeout = deadlines.schedule(() -> {
+                channel.close();
+                return null;
+            }, seconds, TimeUnit.SECONDS);
             try {
-                Channels.newOutputStream(channel).write(data);
+                var output = Channels.newOutputStream(channel);
+                for (var part : parts) output.write(part);
                 return new BufferedReader(Channels.newReader(channel, UTF_8)).readLine();
             } finally {
                 timeout.cancel(false);
@@ -149,22 +150,15 @@ final class TeamGateway extends AbstractHandler implements AutoCloseable {
     }
 
     void launch(Path dir, String command) throws IOException {
-        var response =
-                exchange(
-                        dir.getParent().resolve("launch.sock"),
-                        (command + "\n").getBytes(UTF_8),
-                        45);
+        var response = exchange(dir.getParent().resolve("launch.sock"), 45, (command + "\n").getBytes(UTF_8));
         if (!"ready".equals(response)) throw new IOException("团队沙箱操作失败");
     }
 
     void command(Path dir, String action, Object params) throws IOException {
         byte[] body = JSON.writeValueAsBytes(params);
-        var request = new ByteArrayOutputStream();
         String header = "POST /" + action + " HTTP/1.1\r\nHost: sandbox\r\nConnection: close\r\n"
                 + "Content-Type: application/json\r\nContent-Length: " + body.length + "\r\n\r\n";
-        request.write(header.getBytes(US_ASCII));
-        request.write(body);
-        var response = exchange(dir.resolve("control.sock"), request.toByteArray(), 65);
+        var response = exchange(dir.resolve("control.sock"), 65, header.getBytes(US_ASCII), body);
         if (response == null || !response.matches("HTTP/1[.][01] [23][0-9]{2}.*"))
             throw new IOException("CCCC " + action + ": " + response);
     }

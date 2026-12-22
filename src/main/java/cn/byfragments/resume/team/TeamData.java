@@ -36,30 +36,26 @@ record TeamData(TeamMapper mapper, String version) {
         if (mapper.ignore(version, id, ignored) == 0) throw ApiError.notFound();
     }
 
-    ObjectNode annotate(String role, JsonNode ids, String issue) {
-        if (!ids.isArray() || ids.isEmpty() || issue.isBlank()) throw conflict("问题和引用的段落不能为空");
+    ObjectNode annotate(String role, List<String> ids, String issue) {
+        if (ids.isEmpty() || issue.isBlank()) throw conflict("问题和引用的段落不能为空");
         var valid = mapper.blockIds(version);
         for (var id : ids) {
-            if (!id.isTextual() || !valid.remove(id.textValue()))
+            if (!valid.remove(id))
                 throw conflict("段落编号无效或重复，请重新读取原文");
         }
         String id = UUID.randomUUID().toString();
-        mapper.annotate(version, id, role, ids.toString(), issue.strip());
+        mapper.annotate(version, id, role, JSON.valueToTree(ids).toString(), issue.strip());
         return JSON.createObjectNode().put("annotation_id", id);
     }
 
-    ObjectNode match(String title, JsonNode items) {
-        if (title.isBlank() || !items.isArray() || items.isEmpty()) throw conflict("请提供岗位名称和要求");
-        for (var item : items) {
-            if (item.size() != 3
-                    || !item.path("matched").isBoolean()
-                    || !item.path("requirement").isTextual()
-                    || item.path("requirement").textValue().isBlank()
-                    || !item.path("reason").isTextual()
-                    || item.path("reason").textValue().isBlank()) throw conflict("每条要求需要给出是否满足及依据");
-        }
+    record Requirement(String requirement, String reason, boolean matched) {}
+
+    ObjectNode match(String title, List<Requirement> items) {
+        if (title.isBlank() || items.isEmpty()) throw conflict("请提供岗位名称和要求");
+        for (var item : items)
+            if (item.requirement().isBlank() || item.reason().isBlank()) throw conflict("请按工具定义提交参数");
         String id = UUID.randomUUID().toString();
-        mapper.match(version, id, title.strip(), items.toString());
+        mapper.match(version, id, title.strip(), JSON.valueToTree(items).toString());
         return JSON.createObjectNode().put("job_match_id", id);
     }
 }

@@ -19,7 +19,6 @@ import cn.byfragments.resume.SpringIT;
 import cn.byfragments.resume.account.User;
 import cn.byfragments.resume.common.ApiError;
 import cn.byfragments.resume.document.entity.Version;
-import cn.byfragments.resume.observability.Telemetry;
 import cn.byfragments.resume.parsing.PageQueue;
 import cn.byfragments.resume.render.Asset;
 import cn.byfragments.resume.render.Page;
@@ -45,7 +44,6 @@ import java.util.*;
 class TeamTest extends SpringIT {
     @Autowired TeamMapper mapper;
     @Autowired TeamGateway gateway;
-    @Autowired Telemetry telemetry;
     @TempDir Path tmp;
     @AutoClose Renderer draftRenderer;
     private final UUID owner = UUID.randomUUID();
@@ -73,27 +71,28 @@ WHERE version_id=?::uuid
         return version;
     }
 
+    private TeamSession session(Version version, Renderer engine) {
+        return new TeamSession(tmp, new TeamData(mapper, version.id().toString()),
+                new Drafts(version, engine, store, tmp), engine.path(version.storageKey()), gateway);
+    }
+
     private String call(Path bridge, String role, String name, String args) throws Exception {
-        try (var channel =
-                SocketChannel.open(UnixDomainSocketAddress.of(bridge.resolve("team.sock")))) {
-            byte[] body =
-                    """
-                    {"id":1,"method":"tools/call","params":{"name":"%s","arguments":%s}}
-                    """
-                            .formatted(name, args)
-                            .getBytes(UTF_8);
+        return rpc(bridge, role, "tools/call", """
+                {"name":"%s","arguments":%s}
+                """.formatted(name, args));
+    }
+
+    private String rpc(Path bridge, String role, String method, String params) throws Exception {
+        try (var channel = SocketChannel.open(UnixDomainSocketAddress.of(bridge.resolve("team.sock")))) {
+            byte[] body = """
+                    {"jsonrpc":"2.0","id":1,"method":"%s","params":%s}
+                    """.formatted(method, params).getBytes(UTF_8);
+            var header = "POST /mcp/" + role + " HTTP/1.1\r\nHost: workspace\r\nConnection: close\r\n"
+                    + "Content-Type: application/json\r\nContent-Length: " + body.length + "\r\n\r\n";
             var output = Channels.newOutputStream(channel);
-            output.write(
-                    ("POST /mcp/"
-                                    + role
-                                    + " HTTP/1.1\r\n"
-                                    + "Host: workspace\r\n"
-                                    + "Connection: close\r\n"
-                                    + "Content-Length: "
-                                    + body.length
-                                    + "\r\n\r\n")
-                            .getBytes(UTF_8));
+            output.write(header.getBytes(UTF_8));
             output.write(body);
+            channel.shutdownOutput();
             String response = new String(Channels.newInputStream(channel).readAllBytes(), UTF_8);
             assertTrue(response.startsWith("HTTP/1.1 200"), response);
             return response;
@@ -128,7 +127,7 @@ WHERE version_id=?::uuid
         Files.createDirectory(renderer.path(v.storageKey()));
         team.drafts.prepare();
         Files.writeString(team.dir.resolve("draft/resume.html"), "<p>简历</p>");
-        team.drafts.render("reviewer");
+        team.drafts.render();
         String body = team.drafts.submit().toString();
         mvc.perform(post(url + "accept").cookie(auth).with(csrf()).contentType("application/json")
                 .content(body)).andExpect(status().isNoContent());
@@ -148,7 +147,7 @@ WHERE version_id=?::uuid
         var auth = cookie(owner.toString());
         var url = "/api/versions/" + v.id() + "/team/";
         var team = teams.owned(new User(owner, owner+"@example.test", "user", true, null), v.id());
-        var mark = team.data.annotate("editor", JSON.readTree("[\"P1-B01\"]"), "问题").get("annotation_id").asText();
+        var mark = team.data.annotate("editor", List.of("P1-B01"), "问题").get("annotation_id").asText();
         var body = JSON.createObjectNode().put("id", mark);
         mvc.perform(post(url + "stop").cookie(auth).with(csrf())).andExpect(status().isNoContent());
         mvc.perform(post(url + "ignore").cookie(auth).with(csrf()).contentType("application/json")
@@ -180,7 +179,7 @@ WHERE version_id=?::uuid
         await().until(() -> result.getResponse().getContentAsString(UTF_8).contains("annotations")
                 && other.getResponse().getContentAsString(UTF_8).contains("annotations"));
         var team = teams.owned(new User(owner, owner+"@example.test", "user", true, null), v.id());
-        team.data.annotate("editor", JSON.readTree("[\"P1-B01\"]"), "请说明项目背景");
+        team.data.annotate("editor", List.of("P1-B01"), "请说明项目背景");
         team.changed(TeamSession.Part.ANNOTATIONS);
         await().until(() -> result.getResponse().getContentAsString(UTF_8).contains("请说明项目背景")
                 && other.getResponse().getContentAsString(UTF_8).contains("请说明项目背景"));
@@ -225,7 +224,7 @@ WHERE version_id=?::uuid
     void slowClientGetsFreshBaselineAfterBurst() throws Exception {
         var version = version();
         var session = teams.owned(new User(owner, owner+"@example.test", "user", true, null), version.id());
-        var ids = JSON.readTree("[\"P1-B01\"]");
+        var ids = List.of("P1-B01");
         StepVerifier.create(session.watch(), 1)
                 .expectNextMatches(e -> e.data().has("messages") && e.data().path("annotations").isEmpty())
                 .then(() -> {
@@ -241,17 +240,68 @@ WHERE version_id=?::uuid
     }
 
     @Test
+    void releaseEndsSubscriptionsAndDoesNotPrepareAnUnusedSandbox() throws Exception {
+        var version = version();
+        var team = teams.owned(new User(owner, "test@example.test", "user", true, null), version.id());
+        StepVerifier.create(team.watch()).expectNextCount(1)
+                .then(() -> assertDoesNotThrow(() -> teams.release(version)))
+                .expectComplete().verify(Duration.ofSeconds(5));
+        assertThrows(ApiError.class, () -> team.send(new TeamSession.Message("advisor", "继续", null, null)));
+        teams.release(version);
+        assertFalse(Files.exists(team.dir));
+    }
+
+    @Test
+    void sharedRoleHandlerReadsOnlyTheConnectedVersion() throws Exception {
+        var v = version();
+        var first = session(v, renderer);
+        var another = store.create(owner, "另一份", new Asset(UUID.randomUUID().toString(), "other.pdf",
+                List.of(new Page(1, 600, 900))));
+        var second = teams.owned(new User(owner, "test@example.test", "user", true, null), another.currentVersionId());
+        first.data.annotate("editor", List.of("P1-B01"), "仅第一份可见");
+        Files.createDirectories(second.dir);
+        try (var a = gateway.listen(first); var b = gateway.listen(second)) {
+            assertTrue(call(first.dir, "advisor", "list_annotations", "{}").contains("仅第一份可见"));
+            assertTrue(call(second.dir, "advisor", "list_annotations", "{}").contains("[]"));
+        }
+    }
+
+    @Test
+    void sdkNegotiatesProtocolAndListsOnlyAllowedTools() throws Exception {
+        var session = session(version(), renderer);
+        try (var listener = gateway.listen(session)) {
+            var init = rpc(tmp, "advisor", "initialize", """
+                    {"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}
+                    """);
+            assertTrue(init.contains("2025-06-18"), init);
+            assertTrue(rpc(tmp, "advisor", "ping", "{}").contains("\"result\""));
+            assertTrue(rpc(tmp, "advisor", "unknown", "{}").contains("-32601"));
+            var permissions = Map.of("advisor", Set.<String>of(), "editor", Set.of("add_annotation", "show_job_match", "render_draft"),
+                    "designer", Set.of("add_annotation", "render_draft"), "reviewer", Set.of("render_draft", "submit_draft"));
+            for (var role : permissions.keySet()) {
+                String response = rpc(tmp, role, "tools/list", "{}");
+                var names = new HashSet<String>();
+                for (var tool : JSON.readTree(response.substring(response.indexOf('{'))).at("/result/tools")) {
+                    names.add(tool.path("name").asText());
+                    assertFalse(tool.at("/inputSchema/properties").has("context"));
+                }
+                var expected = new HashSet<>(Set.of("view_resume", "get_ocr_blocks", "list_annotations"));
+                expected.addAll(permissions.get(role));
+                assertEquals(expected, names);
+            }
+            assertTrue(rpc(tmp, "editor", "tools/call", "{\"name\":\"list_annotations\"}").contains("[]"));
+            assertTrue(call(tmp, "editor", "view_resume", "{\"page_no\":\"1\"}").contains("请按工具定义"));
+            assertTrue(call(tmp, "editor", "show_job_match", """
+                    {"job_title":"测试","requirements":[{"requirement":"Go","reason":"经历","matched":true,"extra":1}]}
+                    """).contains("请按工具定义"));
+        }
+    }
+
+    @Test
     void unixGatewayEnforcesRoleAndVersion() throws Exception {
         Version v = version();
-        var session =
-                new TeamSession(
-                        v,
-                        tmp,
-                        new TeamData(mapper, v.id().toString()),
-                        store,
-                        gateway,
-                        new Renderer(tmp, ""),
-                        telemetry);
+        draftRenderer = new Renderer(tmp, "");
+        var session = session(v, draftRenderer);
         for (var invalid :
                 List.of(
                         "{\"role\":\"advisor\",\"option\":\"A\"}",
@@ -344,7 +394,7 @@ WHERE version_id=?::uuid
     void reviewerCanSubmitDesignerRenderAndReplacePendingDraft() throws Exception {
         var v = version();
         try (var engine = new Renderer(tmp, System.getenv("CHROME_PATH"))) {
-            var session = new TeamSession(v, tmp, new TeamData(mapper, v.id().toString()), store, gateway, engine, telemetry);
+            var session = session(v, engine);
             var drafts = session.drafts;
             drafts.prepare();
             var html = tmp.resolve("draft/resume.html");

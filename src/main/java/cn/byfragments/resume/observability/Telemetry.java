@@ -4,6 +4,8 @@ import cn.byfragments.resume.common.ApiError;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import io.opentelemetry.api.GlobalOpenTelemetry;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.metrics.Meter;
@@ -22,6 +24,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.*;
 import java.util.concurrent.Callable;
+import java.util.function.Supplier;
 import java.util.concurrent.CompletableFuture;
 
 @Service
@@ -136,14 +139,14 @@ public final class Telemetry {
                 .setAttribute("run.id", id).setAttribute("agent", role), id, tags);
     }
 
-    public JsonNode tool(String version, String role, String name, JsonNode args, Callable<JsonNode> invoke) throws Exception {
+    public CallToolResult tool(String version, String role, String name, Map<String, ?> args, Supplier<CallToolResult> invoke) {
         var tags = Attributes.builder().put("operation", "tool").put("tool", name).build();
         try (var call = agent(version, role, "tool." + name, tags)) {
-            var result = invoke.call();
+            var result = invoke.get();
             call.success();
             if (archive != null) {
                 var texts = new ArrayList<String>();
-                for (var item : result) if (item.has("text")) texts.add(item.get("text").asText());
+                for (var item : result.content()) if (item instanceof TextContent text) texts.add(text.text());
                 call.record(args, texts, 0);
             }
             return result;

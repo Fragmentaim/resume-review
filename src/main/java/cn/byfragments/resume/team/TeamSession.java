@@ -1,18 +1,17 @@
 package cn.byfragments.resume.team;
 
 import static cn.byfragments.resume.common.Api.JSON;
+import static org.springframework.util.StringUtils.hasLength;
+import static org.springframework.util.StringUtils.hasText;
 
 import cn.byfragments.resume.common.ApiError;
 import cn.byfragments.resume.common.SseFeed;
-import cn.byfragments.resume.document.entity.Version;
-import cn.byfragments.resume.document.service.DocumentService;
-import cn.byfragments.resume.observability.Telemetry;
-import cn.byfragments.resume.render.Renderer;
 import cn.byfragments.resume.revision.Drafts;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.codec.ServerSentEvent;
 
 import reactor.core.publisher.Flux;
@@ -25,33 +24,19 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 
-final class TeamSession {
+@RequiredArgsConstructor
+final class TeamSession implements AutoCloseable {
     final Path dir;
     final TeamData data;
     final Drafts drafts;
-    final TeamMcp mcp;
+    final Path original;
     private final TeamGateway gateway;
-    private boolean deleted;
+    private boolean closed;
     private AutoCloseable listener;
     enum Part { HISTORY, ANNOTATIONS, JOBS, LOCATIONS, DRAFT }
     private record Change(long number, Part part) {}
     private final Sinks.Many<Change> changes = Sinks.many().replay().latestOrDefault(new Change(0, Part.HISTORY));
     private long sequence;
-
-    TeamSession(
-            Version version,
-            Path dir,
-            TeamData data,
-            DocumentService store,
-            TeamGateway gateway,
-            Renderer renderer,
-            Telemetry telemetry) {
-        this.dir = dir;
-        this.data = data;
-        this.gateway = gateway;
-        drafts = new Drafts(version, renderer, store, dir);
-        mcp = new TeamMcp(data, drafts, renderer.path(version.storageKey()), telemetry, this::changed);
-    }
 
     String id() {
         return data.version();
@@ -59,23 +44,23 @@ final class TeamSession {
 
     void changed(Part part) {
         synchronized (changes) {
-            if (!deleted) changes.emitNext(new Change(++sequence, part), Sinks.EmitFailureHandler.FAIL_FAST);
+            if (!closed) changes.emitNext(new Change(++sequence, part), Sinks.EmitFailureHandler.FAIL_FAST);
         }
     }
 
-    record Message(String role, String text, String reply, String option) {}
+    record Message(String role, String text, String reply, String option) {
+        void validate() {
+            boolean valid = hasLength(option) ? hasText(reply) && !hasLength(text) : hasText(text);
+            if (!valid || role == null || !TeamProtocol.ROLES.contains(role))
+                throw ApiError.conflict("请选择成员并输入消息或选择答案");
+        }
+    }
 
     void send(Message message) throws Exception {
-        String role = Objects.toString(message.role(), "");
-        String text = Objects.toString(message.text(), "");
-        String reply = Objects.toString(message.reply(), "");
-        String option = Objects.toString(message.option(), "");
-        boolean valid = option.isEmpty() ? !text.isBlank() : !reply.isBlank() && text.isEmpty();
-        if (!valid || !TeamMcp.ROLES.contains(role))
-            throw ApiError.conflict("请选择成员并输入消息或选择答案");
+        message.validate();
         wake();
-        gateway.command(dir, "send", Map.of("id", UUID.randomUUID(), "role", role,
-                "text", text, "reply", reply, "option", option));
+        ObjectNode command = JSON.valueToTree(message);
+        gateway.command(dir, "send", command.put("id", UUID.randomUUID().toString()));
     }
 
     void ignore(UUID id, boolean ignored) {
@@ -89,7 +74,7 @@ final class TeamSession {
     }
 
     private synchronized void wake() throws Exception {
-        if (deleted) throw ApiError.conflict("该版本已删除");
+        if (closed) throw ApiError.conflict("该版本已删除");
         if (listener == null) {
             drafts.prepare();
             listener = gateway.listen(this);
@@ -102,17 +87,13 @@ final class TeamSession {
             gateway.command(dir, "stop", Map.of());
     }
 
-    synchronized void release() throws Exception {
+    @Override
+    public synchronized void close() throws Exception {
         synchronized (changes) {
-            deleted = true;
+            closed = true;
             changes.emitComplete(Sinks.EmitFailureHandler.FAIL_FAST);
         }
         if (listener != null) listener.close();
-        try {
-            if (Files.exists(dir)) gateway.launch(dir, "purge " + id());
-        } finally {
-            drafts.release();
-        }
     }
 
     private void history(ObjectNode state) throws IOException {
@@ -144,18 +125,19 @@ final class TeamSession {
         return state;
     }
 
+    private ObjectNode update(Change previous, Change change) throws IOException {
+        if (previous == null || previous.number() + 1 != change.number()) return snapshot();
+        var patch = JSON.createObjectNode();
+        read(change.part(), patch);
+        return patch;
+    }
+
     Flux<ServerSentEvent<ObjectNode>> watch() {
         return Flux.defer(() -> {
             var last = new AtomicReference<Change>();
             var updates = changes.asFlux().onBackpressureLatest()
-                    .concatMap(change -> Mono.fromCallable(() -> {
-                        // A reconnect or skipped update needs a fresh baseline for all sections.
-                        var previous = last.getAndSet(change);
-                        if (previous == null || previous.number() + 1 != change.number()) return snapshot();
-                        var patch = JSON.createObjectNode();
-                        read(change.part(), patch);
-                        return patch;
-                    }).subscribeOn(Schedulers.boundedElastic()), 0);
+                    .concatMap(change -> Mono.fromCallable(() -> update(last.getAndSet(change), change))
+                            .subscribeOn(Schedulers.boundedElastic()), 0);
             return SseFeed.stream(updates);
         });
     }
