@@ -1,29 +1,32 @@
 package cn.byfragments.resume.observability;
+
 import cn.byfragments.resume.common.ApiError;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.TextContent;
-import io.opentelemetry.api.GlobalOpenTelemetry;
+import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.common.Attributes;
-import io.opentelemetry.api.metrics.LongCounter;
 import io.opentelemetry.api.metrics.DoubleHistogram;
+import io.opentelemetry.api.metrics.LongCounter;
+import io.opentelemetry.api.trace.*;
 import io.opentelemetry.context.Context;
 import io.opentelemetry.context.Scope;
 import io.opentelemetry.context.propagation.TextMapGetter;
-import io.opentelemetry.api.trace.*;
-import io.opentelemetry.sdk.autoconfigure.AutoConfiguredOpenTelemetrySdk;
-
+import io.opentelemetry.context.propagation.TextMapPropagator;
+import io.opentelemetry.sdk.autoconfigure.spi.AutoConfigurationCustomizerProvider;
 
 import lombok.extern.slf4j.Slf4j;
 
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
 import java.util.concurrent.Callable;
-import java.util.function.Supplier;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
 
 @Service
 @Slf4j
@@ -39,26 +42,22 @@ public final class Telemetry {
     private final SlsArchive archive;
     private final Tracer tracer;
     private final LongCounter runtimeEvents;
+    private final TextMapPropagator propagator;
 
-    public static void setup() {
-
-        AutoConfiguredOpenTelemetrySdk.builder().setResultAsGlobal()
-            .addPropertiesSupplier(() -> Map.of("otel.service.name","resume-review",
-                "otel.exporter.otlp.protocol","http/protobuf", "otel.logs.exporter","none",
-                "otel.metric.export.interval","30000", "otel.traces.exporter", exporter("TRACES"),
-                "otel.metrics.exporter",exporter("METRICS"))).build();
+    @Bean
+    static AutoConfigurationCustomizerProvider exporters(
+            @Value("${otel.exporter.otlp.traces.endpoint:${otel.exporter.otlp.endpoint:}}") String traces,
+            @Value("${otel.exporter.otlp.metrics.endpoint:${otel.exporter.otlp.endpoint:}}") String metrics) {
+        return sdk -> sdk.addPropertiesSupplier(() -> Map.of(
+                "otel.traces.exporter", traces.isBlank() ? "none" : "otlp",
+                "otel.metrics.exporter", metrics.isBlank() ? "none" : "otlp"));
     }
 
-    private static String exporter(String type) {
-        return System.getenv().getOrDefault("OTEL_EXPORTER_OTLP_" + type + "_ENDPOINT",
-                System.getenv().getOrDefault("OTEL_EXPORTER_OTLP_ENDPOINT","")).isBlank()
-            ? "none" : "otlp";
-    }
-
-    Telemetry(Optional<SlsArchive> archive) {
+    Telemetry(OpenTelemetry otel, Optional<SlsArchive> archive) {
         this.archive = archive.orElse(null);
-        tracer = GlobalOpenTelemetry.getTracer("resume-review");
-        var meter = GlobalOpenTelemetry.getMeter("resume-review");
+        propagator = otel.getPropagators().getTextMapPropagator();
+        tracer = otel.getTracer("resume-review");
+        var meter = otel.getMeter("resume-review");
         runtimeEvents = meter.counterBuilder("agent.runtime.events").build();
         duration = meter.histogramBuilder("operation.duration").setUnit("s").build();
     }
@@ -72,7 +71,7 @@ public final class Telemetry {
     }
 
     public Call ocr(Map<String, Object> headers, String version, int page, int attempt) {
-        var parent = GlobalOpenTelemetry.getPropagators().getTextMapPropagator().extract(Context.root(), headers, HEADERS);
+        var parent = propagator.extract(Context.root(), headers, HEADERS);
         return new Call(tracer.spanBuilder("ocr.page").setParent(parent).setSpanKind(SpanKind.CONSUMER)
                 .setAttribute("version.id", version).setAttribute("page", page).setAttribute("attempt", attempt), "ocr.page");
     }
@@ -82,7 +81,7 @@ public final class Telemetry {
         long start = System.nanoTime();
         CompletableFuture<Void> result;
         try (var scope = span.makeCurrent()) {
-            GlobalOpenTelemetry.getPropagators().getTextMapPropagator().inject(Context.current(), headers, Map::put);
+            propagator.inject(Context.current(), headers, Map::put);
             result = send.call();
         } catch (Exception error) {
             result = CompletableFuture.failedFuture(error);
