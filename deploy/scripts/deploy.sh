@@ -75,6 +75,7 @@ if ! compose "$release_dir" "$image" up -d --wait --wait-timeout 100 --no-recrea
   show_diagnostics
   exit 1
 fi
+compose "$release_dir" "$image" up -d --no-deps pyroscope
 printf '%s\n' "$image" > "$release_dir/image"
 docker image inspect "$team_image" >/dev/null
 printf '%s\n' "$team_image" > "$release_dir/team-image"

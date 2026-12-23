@@ -112,6 +112,7 @@ class LoginTest extends SpringIT {
         assertTrue(cookie.isHttpOnly());
         assertEquals(604800, cookie.getMaxAge());
         mvc.perform(get("/api/auth/me").cookie(cookie)).andExpect(status().isOk());
+        mvc.perform(get("/api/admin/profiles/cpu").cookie(cookie)).andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/performance").cookie(cookie)).andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/users").cookie(cookie)).andExpect(status().isForbidden());
         var actor = Api.JSON.readValue(response.getContentAsByteArray(), User.class);
@@ -120,6 +121,8 @@ class LoginTest extends SpringIT {
         jdbc.update("UPDATE users SET role='admin' WHERE email=?", email);
         mvc.perform(get("/api/auth/me").cookie(cookie)).andExpect(status().isUnauthorized());
         cookie = signIn(email);
+        mvc.perform(get("/api/admin/profiles/cpu?minutes=10081").cookie(cookie)).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/admin/profiles/unknown").cookie(cookie)).andExpect(status().isNotFound());
         mvc.perform(get("/api/admin/performance").cookie(cookie))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.error.code").value("not_configured"));

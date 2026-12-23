@@ -161,6 +161,21 @@
         <executions><execution>
           <phase>package</phase><goals><goal>copy-dependencies</goal></goals>
           <configuration><includeScope>runtime</includeScope></configuration>
+        </execution>
+        <execution>
+          <id>profiling-agent</id>
+          <phase>package</phase><goals><goal>copy</goal></goals>
+          <configuration>
+            <artifactItems>
+              <artifactItem>
+                <groupId>io.pyroscope</groupId>
+                <artifactId>agent</artifactId>
+                <version>2.10.0</version>
+                <outputDirectory>${project.build.directory}</outputDirectory>
+                <destFileName>pyroscope.jar</destFileName>
+              </artifactItem>
+            </artifactItems>
+          </configuration>
         </execution></executions>
       </plugin>
     </plugins>

@@ -18,3 +18,9 @@
 管理后台的「性能监控」通过 GET /api/admin/performance 读取云端最近 15 分钟的指标。浏览器仅在页面可见时每 30 秒刷新。查询使用服务端固定的 PromQL，复用 SLS_ENDPOINT、SLS_TRACE_PROJECT 和服务端 SLS 凭据，另需指定 SLS_METRICSTORE 并授予目标库查询权限。未配置时返回 503，查询失败返回 502。样本超过两分钟时当前值显示为横线。页面不会直接访问 PostgreSQL、RabbitMQ 或 JVM。
 
 服务器分区按相邻采样的非空闲 CPU 时间增量占总增量的比例计算整机 CPU。物理内存按 Linux 的 MemTotal 和 MemAvailable 计算，扣除了系统预留，和 JVM 堆上限分开展示。交换空间和系统盘的容量按已用加可用计算，系统盘排除保留块，与 df 的使用率口径一致。容量使用率达 90% 时进度条变为琥珀色。当前单机部署的 Docker 数据目录和根分区位于同一文件系统。
+
+## JVM 持续剖析
+
+从「性能监控」的进程 CPU 或堆内存卡片选择「查看剖析」。主服务使用 Pyroscope Java Agent 采集执行栈和内存分配，按 JFR 格式发送到 Compose 内的 Pyroscope，不经云监控。内存分配按线程本地分配缓冲区（TLAB）内外分别查询，表示时间窗口内的分配采样，不等于存活堆或泄漏大小。火焰图宽度表示包含子调用的占比，点击可放大。热点方法按自身采样量合并，点击进入自身采样量最高的一条路径。
+
+管理员接口 GET /api/admin/profiles/{cpu|memory|outside}?minutes=15 固定查询 resume-review，时间范围最多 7 天。4040 不映射到宿主机。数据存入 profile-data 卷，V2 存储按 168 小时保留策略分批删除过期分区。重建服务时保留此卷。服务中断期间可能缺少采样。未采集沙箱、Chromium 或 LibreOffice。

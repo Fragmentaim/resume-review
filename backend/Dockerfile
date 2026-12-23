@@ -20,7 +20,8 @@ FROM ${RUNTIME_IMAGE} AS app
 COPY --link --from=java-runtime /opt/java/openjdk /opt/java/openjdk
 COPY --link --from=server /src/target/dependency/ /app/dependency/
 COPY --link --from=server /src/target/resume-1.0.jar /app/resume.jar
+COPY --link --from=server /src/target/pyroscope.jar /app/pyroscope.jar
 USER 997:997
 ENV LANG=C.UTF-8 SERVER_ADDRESS=0.0.0.0 CHROME_PATH=/usr/bin/chromium CHROME_NO_SANDBOX=true
 EXPOSE 8080
-ENTRYPOINT ["/opt/java/openjdk/bin/java", "-XX:ActiveProcessorCount=2", "-Dfile.encoding=UTF-8", "-cp", "/app/resume.jar:/app/dependency/*", "cn.byfragments.resume.Application"]
+ENTRYPOINT ["/opt/java/openjdk/bin/java", "-javaagent:/app/pyroscope.jar", "-XX:ActiveProcessorCount=2", "-Dfile.encoding=UTF-8", "-cp", "/app/resume.jar:/app/dependency/*", "cn.byfragments.resume.Application"]
