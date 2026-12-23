@@ -31,7 +31,7 @@ final class CloudMetrics {
     }
 
     private static final String SELECTOR = """
-            {__name__=~"jvm_thread_count|jvm_cpu_recent_utilization|jvm_memory_(used|limit)|hikaricp_connections_(active|idle|max|pending)|postgresql_(backends|connection_max|database_locks)|rabbitmq_detailed_queue_(messages_ready|messages_unacked|consumers)",jvm_memory_type=~"heap|"}[15m]""";
+            {__name__=~"system_(cpu_time|memory_limit|linux_memory_available|paging_usage|filesystem_usage)|jvm_thread_count|jvm_cpu_recent_utilization|jvm_memory_(used|limit)|hikaricp_connections_(active|idle|max|pending)|postgresql_(backends|connection_max|database_locks)|rabbitmq_detailed_queue_(messages_ready|messages_unacked|consumers)",jvm_memory_type=~"heap|"}[15m]""";
 
     record Dashboard(long end, Map<String, SortedMap<Long, Double>> series) {}
 
@@ -52,6 +52,10 @@ final class CloudMetrics {
         for (var row : rows) {
             var labels = row.path("metric");
             String name = labels.path("__name__").asText();
+            if (name.equals("system_cpu_time"))
+                name = "idle".equals(labels.path("state").asText()) ? "cpu_idle" : "cpu_busy";
+            if (name.equals("system_paging_usage") || name.equals("system_filesystem_usage"))
+                name += ":" + labels.path("state").asText();
             if (labels.has("queue")) name += ":" + labels.get("queue").asText();
             var values = series.computeIfAbsent(name, key -> new TreeMap<>());
             for (var point : row.path("values")) {
@@ -59,6 +63,23 @@ final class CloudMetrics {
                 if (Double.isFinite(value) && value >= 0)
                     values.merge(point.get(0).asLong(), value, Double::sum);
             }
+        }
+        var idle = series.remove("cpu_idle");
+        var busy = series.remove("cpu_busy");
+        if (idle != null && busy != null) {
+            var usage = new TreeMap<Long, Double>();
+            Long previous = null;
+            for (long t : busy.keySet()) {
+                if (!idle.containsKey(t)) continue;
+                if (previous != null && t - previous <= 65) {
+                    double work = busy.get(t) - busy.get(previous);
+                    double rest = idle.get(t) - idle.get(previous);
+                    if (work >= 0 && rest >= 0 && work + rest > 0)
+                        usage.put(t, work / (work + rest));
+                }
+                previous = t;
+            }
+            series.put("system_cpu_usage", usage);
         }
         return new Dashboard(end, series);
     }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Cpu, Database, Layers, MemoryStick, Network, RefreshCw } from 'lucide-react'
+import { Cpu, Database, HardDrive, ArrowLeftRight, Layers, MemoryStick, Network, RefreshCw } from 'lucide-react'
 import { api, errorText } from '../api'
 import { Busy, ErrorNote } from '../ui'
 import './performance.css'
@@ -12,6 +12,26 @@ const queues = [
 ]
 
 const mib = (bytes: number) => Math.round(bytes / 1048576)
+
+const gib = (bytes: number) => (bytes / 1073741824).toFixed(2)
+const percent = (ratio?: number) => ratio == null ? '—' : (ratio * 100).toFixed(1) + '%'
+
+function Capacity({icon: Icon, label, used, free, total}: {
+  icon: typeof Cpu, label: string, used?: number, free?: number, total?: number
+}) {
+  const capacity = total ?? (used != null && free != null ? used + free : undefined)
+  const ratio = capacity && free != null ? 1 - free / capacity : undefined
+  return <div className={ratio != null && ratio >= 0.9 ? 'capacity high' : 'capacity'}>
+    <h3><Icon/>{label}</h3>
+    <strong>{percent(ratio)}</strong>
+    <div className="capacity-track">
+      {ratio != null && <span style={{width: percent(ratio)}}/>}
+    </div>
+    <small>{ratio != null && free != null && capacity != null
+      ? `可用 ${gib(free)} GiB，共 ${gib(capacity)} GiB`
+      : '暂无采样'}</small>
+  </div>
+}
 
 export function Performance() {
   const [data, setData] = useState<Snapshot>()
@@ -71,7 +91,7 @@ function Metrics({end, series}: Snapshot) {
     const points = Object.entries(series[name] ?? {})
     if (points.length < 2) return null
     const values = points.map(([,value]) => value)
-    const high = Math.max(...values, 1)
+    const high = Math.max(...values, 0.001)
     let previous = 0
     const path = points.map(([t, value]) => {
       const cmd = +t - previous > 65 ? 'M' : 'L'
@@ -79,7 +99,7 @@ function Metrics({end, series}: Snapshot) {
       return cmd + (900 + +t - end) / 3 + ' ' + (40 - 36 * value / high)
     }).join(' ')
     return <svg viewBox="0 0 300 44" preserveAspectRatio="none" aria-hidden="true">
-      <path d={path} stroke="#4979d7" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none"/>
+      <path d={path} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none"/>
     </svg>
   }
   const cpu = last('jvm_cpu_recent_utilization')
@@ -94,30 +114,46 @@ function Metrics({end, series}: Snapshot) {
     <div className="perf-meta">阿里云监控<time>{new Date(latest * 1000).toLocaleTimeString('zh-CN')} 采样</time>
       {end - latest > 120 && <span>数据已延迟</span>}
     </div>
+    <h2 className="perf-section">服务器</h2>
+    <article className="perf-host">
+      <div>
+        <h3><Cpu/>整机 CPU</h3>
+        <strong>{percent(last('system_cpu_usage'))}</strong>
+        {trend('system_cpu_usage')}
+      </div>
+      <Capacity icon={MemoryStick} label="物理内存" total={last('system_memory_limit')}
+        free={last('system_linux_memory_available')}/>
+      <Capacity icon={ArrowLeftRight} label="交换空间" used={last('system_paging_usage:used')}
+        free={last('system_paging_usage:free')}/>
+      <Capacity icon={HardDrive} label="系统盘" used={last('system_filesystem_usage:used')}
+        free={last('system_filesystem_usage:free')}/>
+    </article>
+    <h2 className="perf-section">Java 虚拟机</h2>
     <div className="perf-stats">
       <article>
-        <h2><Cpu/>进程 CPU</h2>
-        <strong>{cpu == null ? '—' : (cpu * 100).toFixed(1) + '%'}</strong>
+        <h3><Cpu/>进程 CPU</h3>
+        <strong>{percent(cpu)}</strong>
         {trend('jvm_cpu_recent_utilization')}
       </article>
       <article>
-        <h2><MemoryStick/>堆内存</h2>
+        <h3><MemoryStick/>堆内存</h3>
         <strong>{heap == null ? '—' : mib(heap)} <small>{limit && ' / ' + mib(limit)} MiB</small></strong>
         {trend('jvm_memory_used')}
       </article>
       <article>
-        <h2><Network/>JVM 线程</h2>
+        <h3><Network/>JVM 线程</h3>
         <strong>{last('jvm_thread_count') ?? '—'}</strong>
         {trend('jvm_thread_count')}
       </article>
     </div>
+    <h2 className="perf-section">数据库与消息队列</h2>
     <div className="perf-details">
       <article>
-        <h2><Database/>PostgreSQL</h2>
+        <h3><Database/>PostgreSQL</h3>
         <dl>{rows.map(([label, name]) => <div key={name}><dt>{label}</dt><dd>{last(name) ?? '—'}</dd></div>)}</dl>
       </article>
       <article>
-        <h2><Layers/>RabbitMQ</h2>
+        <h3><Layers/>RabbitMQ</h3>
         <table>
           <thead><tr><th>队列</th><th>待消费</th><th>未确认</th><th>消费者</th></tr></thead>
           <tbody>{queues.map(([key, name]) => <tr key={key}><th title={key}>{name}</th>

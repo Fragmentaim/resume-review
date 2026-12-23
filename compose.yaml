@@ -43,6 +43,9 @@ services:
       - ${COLLECTOR_INFRA_CONFIG:-./otel-infra.yaml}:/etc/otelcol/infra.yaml:ro
       - /proc/stat:/host/proc/stat:ro
       - /proc/loadavg:/host/proc/loadavg:ro
+      - /proc/vmstat:/host/proc/vmstat:ro
+      - /proc/filesystems:/host/proc/filesystems:ro
+      - /proc/1/mountinfo:/host/proc/1/mountinfo:ro
       - /proc/meminfo:/host/proc/meminfo:ro
       - /proc/diskstats:/host/proc/diskstats:ro
       - /proc/net/dev:/host/proc/net/dev:ro
