@@ -34,7 +34,7 @@ bash sandbox/build.sh "$src/target/debug/cccc"
 bash sandbox/test/check.sh
 ```
 
-测试使用合成模型响应和测试 MCP，实际运行 CCCC、Claude Code 及两个独立的成员会话。它检查四人待命、顾问向设计师派发、工具可见范围、停止与重启恢复。业务 MCP 的权限、版本归属及确认保存由 Java 集成测试覆盖。设置 TEST_DATABASE_URL（JDBC 地址）、TEST_DATABASE_USERNAME、TEST_DATABASE_PASSWORD 和 CHROME_PATH 后运行 `mvn test`。
+测试使用合成模型响应和测试 MCP，实际运行 CCCC、Claude Code 及两个独立的成员会话。它检查四人待命、顾问向设计师派发、工具可见范围、停止与重启恢复。业务 MCP 的权限、版本归属及确认保存由 Java 集成测试覆盖。设置 TEST_DATABASE_URL（JDBC 地址）、TEST_DATABASE_USERNAME、TEST_DATABASE_PASSWORD 和 CHROME_PATH 后运行 `mvn -f backend/pom.xml test`。
 
 ## 角色配置
 
@@ -61,12 +61,12 @@ bash sandbox/test/check.sh
 
 ```sh
 docker tag resume-team:local resume-team:live
-sudo bash scripts/install-team.sh
+sudo bash deploy/systemd/install-team.sh
 ```
 
 宿主机通过 launch.sock 接收版本 UUID 和本次会话的随机凭据，按需创建沙箱。主服务向 http://resume-team-{版本 UUID}:9742 发送指令。沙箱通过 http://jianping-gateway:9741 回传 MCP、模型请求、日志和状态通知。两个方向都通过 Authorization 请求头传递 Bearer 凭据。关闭会话后网关撤销凭据，下次启动时会替换凭据不匹配的旧容器。
 
-沙箱只接入 Docker 内部网络 jianping-teams。该网络使用 isolated 网关模式，部署前需要 Docker Engine 支持该模式。各沙箱在网络上可相互寻址，业务接口按凭据隔离。Hook 只接受容器内回环请求。应用的网页接口只绑定默认网络，两个内部端口均不向宿主机发布。沙箱只挂载本版本的共享目录及独立状态目录，不挂载 Docker socket 和宿主机根目录。真实模型密钥由主服务持有。
+沙箱只接入 Docker 内部网络 jianping-teams。该网络使用 isolated 网关模式，部署前需要 Docker Engine 支持该模式。各沙箱在网络上可相互寻址，业务接口按凭据隔离。Hook 只接受容器内回环请求。应用的用户 API只绑定默认网络，两个内部端口均不向宿主机发布。沙箱只挂载本版本的共享目录及独立状态目录，不挂载 Docker socket 和宿主机根目录。真实模型密钥由主服务持有。
 
 所有团队共享 jianping.slice 的内存上限。单个容器最多使用 2400 MiB 内存，内存加交换空间最多 4 GiB。宿主机需自行配置交换空间。容器停止后保留状态目录。手动运维时用 docker ps --filter label=app=jianping-team 查看团队实例。
 

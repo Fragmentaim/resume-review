@@ -61,8 +61,8 @@ def run(base):
         assert not data["submitted"] and not data["accepted"]
     expect(session.post(base+f"/api/versions/{version}/team/commit",json={"revision":"stale"}),409)
     expect(session.post(base+f"/api/versions/{version}/team/send",json={"role":"owner","text":"bad role"}),409)
-    expect(session.post(base+"/api/reviews/run",json={}),405)
-    expect(session.post(base+"/api/drafts/run",json={}),405)
+    expect(session.post(base+"/api/reviews/run",json={}),404)
+    expect(session.post(base+"/api/drafts/run",json={}),404)
     with source.open("rb") as pdf:
         child = expect(session.post(versions_url,files={"file":("v2.pdf",pdf)}),201).json()
     assert child["parentVersionId"] == version
