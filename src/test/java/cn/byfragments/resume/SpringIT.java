@@ -1,10 +1,10 @@
 package cn.byfragments.resume;
 
 import cn.byfragments.resume.account.User;
-import cn.byfragments.resume.document.DocumentService;
+import cn.byfragments.resume.document.service.DocumentService;
 import cn.byfragments.resume.parsing.PageQueue;
 import cn.byfragments.resume.render.Renderer;
-import cn.byfragments.resume.team.TeamService;
+import cn.byfragments.resume.team.service.TeamService;
 
 import jakarta.servlet.http.Cookie;
 
@@ -21,6 +21,7 @@ import org.springframework.session.Session;
 import org.springframework.session.SessionRepository;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.FileSystemUtils;
@@ -32,7 +33,8 @@ import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
-@SpringBootTest(properties = {
+@SpringBootTest
+@TestPropertySource(properties = {
     "spring.rabbitmq.listener.simple.auto-startup=false",
     "SESSION_SECRET=01234567890123456789012345678901", "spring.mail.host=127.0.0.1", "spring.mail.port=1",
     "SMTP_EMAIL=local@example.test", "SMTP_PASSWORD=test", "MODEL_API_KEY=test",

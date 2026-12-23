@@ -5,11 +5,13 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.MediaType;
 import org.springframework.session.web.http.CookieSerializer;
-import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.config.annotation.*;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.util.Set;
 
 @Configuration(proxyBeanMethods = false)
 record WebConfig(CookieSerializer cookies) implements WebMvcConfigurer, HandlerInterceptor {
@@ -24,7 +26,8 @@ record WebConfig(CookieSerializer cookies) implements WebMvcConfigurer, HandlerI
                 && !req.getRequestURI().equals("/api/auth/login")) {
             cookies.writeCookieValue(new CookieSerializer.CookieValue(req, res, req.getSession(false).getId()));
         }
-        if (handler instanceof HandlerMethod method && method.getMethod().getReturnType() == SseEmitter.class) {
+        if (req.getAttribute(HandlerMapping.PRODUCIBLE_MEDIA_TYPES_ATTRIBUTE) instanceof Set<?> types
+                && types.contains(MediaType.TEXT_EVENT_STREAM)) {
             res.setHeader("Cache-Control", "no-cache, no-transform");
             res.setHeader("X-Accel-Buffering", "no");
         }

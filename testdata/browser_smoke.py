@@ -39,11 +39,14 @@ def run(base, chrome, screenshots):
             page.get_by_role("button", name="确认上传").click()
 
         page.get_by_role("button", name="上传简历").click()
+        page.route("**/pages/1?*", lambda route: route.abort(), times=1)
         upload("后端开发实习")
+        page.locator(".paper").get_by_role("button", name="重试").first.click(timeout=10000)
         expect(page.get_by_role("heading", name="后端开发实习")).to_be_visible()
         img = page.get_by_role("img", name="V1 简历第 1 页")
         expect(img).to_be_visible()
-        assert img.evaluate("(img) => img.complete && img.naturalWidth > 0")
+        expect(img).to_have_js_property("complete", True)
+        assert img.evaluate("(img) => img.naturalWidth > 0")
         expect(page.get_by_role("region", name="简评团队")).to_be_visible()
         for member in ["编辑师", "设计师", "审查员", "简历顾问"]:
             page.get_by_label("切换会话").click()
@@ -89,6 +92,11 @@ def run(base, chrome, screenshots):
         with page.expect_download() as download:
             page.get_by_role("link", name="原件 · sample.pdf").click()
         assert download.value.suggested_filename == "sample.pdf"
+        page.locator(".download-menu summary").click()
+        with page.expect_download() as png:
+            page.get_by_role("link", name="PNG · 第 1 页").click()
+        assert png.value.suggested_filename == "page-1.png"
+        assert png.value.path().read_bytes().startswith(b"\x89PNG")
         page.get_by_role("button", name="上传新版本").click()
         upload()
         expect(page.get_by_role("img", name="V2 简历第 1 页")).to_be_visible()

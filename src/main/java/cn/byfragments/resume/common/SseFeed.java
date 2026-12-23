@@ -1,48 +1,21 @@
 package cn.byfragments.resume.common;
 
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import org.springframework.http.codec.ServerSentEvent;
 
-import java.io.IOException;
-import java.util.concurrent.CopyOnWriteArraySet;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Signal;
+
+import java.time.Duration;
 
 public final class SseFeed {
-    private final CopyOnWriteArraySet<SseEmitter> clients = new CopyOnWriteArraySet<>();
+    private SseFeed() {}
 
-    public SseEmitter subscribe() {
-        var emitter = new SseEmitter(0L);
-        subscribe(emitter);
-        return emitter;
-    }
-
-    public void subscribe(SseEmitter emitter) {
-        clients.add(emitter);
-        emitter.onCompletion(() -> clients.remove(emitter));
-        emitter.onTimeout(emitter::complete);
-        emitter.onError(error -> clients.remove(emitter));
-    }
-
-    public boolean isEmpty() { return clients.isEmpty(); }
-
-    public void heartbeat() { broadcast(SseEmitter.event().comment("keep-alive")); }
-    public void send(Object snapshot) { broadcast(SseEmitter.event().data(snapshot)); }
-
-    private void broadcast(SseEmitter.SseEventBuilder event) {
-        for (var client : clients) {
-            try {
-                client.send(event);
-            } catch (IOException | IllegalStateException disconnected) {
-                clients.remove(client);
-            }
-        }
-    }
-
-    public void complete() {
-        clients.forEach(SseEmitter::complete);
-        clients.clear();
-    }
-
-    public void completeWithError(Exception error) {
-        clients.forEach(c -> c.completeWithError(error));
-        clients.clear();
+    public static <T> Flux<ServerSentEvent<T>> stream(Flux<T> updates) {
+        var heartbeat = ServerSentEvent.<T>builder().comment("keep-alive").build();
+        var ticks = Flux.interval(Duration.ofSeconds(15)).onBackpressureDrop()
+                .map(tick -> Signal.next(heartbeat));
+        // Pass completion through the merge so a finished OCR stream also cancels its timer.
+        var data = updates.map(value -> ServerSentEvent.builder(value).build()).materialize();
+        return Flux.merge(1, data, ticks).dematerialize();
     }
 }

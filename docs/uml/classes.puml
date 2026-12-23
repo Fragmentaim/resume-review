@@ -2,42 +2,50 @@
 !pragma layout smetana
 hide empty members
 skinparam classAttributeIconSize 0
-package workspace {
-  class DocumentController
-  class DocumentWorkflow {
-    upload()
-    delete()
+package document {
+  package controller {
+    class DocumentController
+    class VersionFileController
+  }
+  package service {
+    class DocumentWorkflow
+    class DocumentService
+  }
+  package mapper {
+    interface DocumentMapper
+    interface VersionMapper
+  }
+  package entity {
+    class Document
+    class Version
+  }
+  package dto {
+    class DocumentSummary
+    class DocumentDetail
+    class SavedVersion
+    class PageInfo
+    interface UploadResult
   }
   DocumentController --> DocumentWorkflow
-}
-package document {
-  class DocumentService {
-    create()
-    append()
-    select()
-    delete()
-  }
-  interface DocumentMapper
-  class DocumentSummary {
-    id
-    currentVersionId
-  }
-  class Version {
-    id
-    documentId
-    parentVersionId
-    storageKey
-    shouldSelectChild()
-  }
-  class PageInfo
+  DocumentController --> DocumentService
+  VersionFileController --> DocumentService
   DocumentService --> DocumentMapper
-  DocumentMapper ..> DocumentSummary
-  DocumentSummary "1" -- "*" Version
-  Version "1" -- "*" PageInfo
+  DocumentService --> VersionMapper
+  DocumentMapper ..> Document
+  VersionMapper ..> Version
+  DocumentDetail --> Document
+  DocumentDetail "1" -- "*" SavedVersion
+  SavedVersion --> Version
+  SavedVersion "1" -- "*" PageInfo
+  UploadResult <|.. DocumentSummary
+  UploadResult <|.. SavedVersion
 }
 package parsing {
   class PageQueue
   interface OcrProvider
+  class OcrProperties
+  PageQueue --> OcrProperties
+  PaddleOcrProvider --> OcrProperties
   class PaddleOcrProvider
   PageQueue --> OcrProvider
   OcrProvider <|.. PaddleOcrProvider
@@ -45,14 +53,28 @@ package parsing {
 package team {
   class TeamService
   class TeamSession
+  class SandboxClient
+  class TeamCallbackController
   class TeamMcp
   TeamService "1" o-- "*" TeamSession
-  TeamSession --> TeamMcp
+  TeamSession --> SandboxClient
+  SandboxHttpConfig --> SandboxClient
+  TeamCallbackController --> TeamProtocol
+  TeamProtocol --> TeamMcp
+}
+package sandbox {
+  SandboxApplication --> History
+  History --> Cccc
+  SandboxController --> Cccc
+  SandboxController --> Hooks
+  SandboxClient ..> SandboxController : HTTP 9742
+  Hooks ..> TeamCallbackController : HTTP 9741
 }
 class Drafts
 class Renderer
 DocumentWorkflow --> DocumentService
 DocumentWorkflow --> PageQueue
+VersionFileController --> Renderer
 DocumentWorkflow --> Renderer
 DocumentWorkflow --> TeamService
 TeamMcp --> Drafts

@@ -2,7 +2,7 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { memo, useState } from 'react'
 import { ArrowRight, ChevronRight, CircleAlert, CircleCheck, LoaderCircle } from 'lucide-react'
-import { fileURL } from './api'
+import { pageURL } from './api'
 import { roleLabel, type Role } from './types'
 
 export type Speaker = Role | 'user'
@@ -63,12 +63,12 @@ const tools: Record<string, string> = {
 }
 const fields: Record<string, string> = {
   skill:'技能', file_path:'文件', content:'文件内容', old_string:'原文', new_string:'改为',
-  to:'收件人', text:'内容', page_no:'页码', block_ids:'段落', problem:'问题', job_title:'岗位', requirements:'岗位要求',
+  to:'收件人', text:'内容', page_no:'页码', annotations:'批注', block_ids:'段落', problem:'问题', job_title:'岗位', requirements:'岗位要求',
   title:'标题', action:'操作', checklist:'检查项', notes:'说明', detail:'范围', insight:'判断依据', summary:'摘要',
   prompt:'问题', options:'选项', label:'选项', consequence:'影响', question:'提问', mode:'方式', limit:'数量',
   html:'正文源码', css:'排版样式', blocks:'段落', status:'状态', reason:'依据', matched:'是否满足', requirement:'要求',
   agentId:'提出人', blockIds:'段落', ignored:'已忽略', tasks:'任务', total:'总数', success:'操作成功', messages:'消息',
-  annotation_id:'批注编号', job_match_id:'匹配记录', revision:'修订编号', error:'错误', message:'说明', changes:'变更',
+  annotation_ids:'批注编号', job_match_id:'匹配记录', revision:'修订编号', error:'错误', message:'说明', changes:'变更',
   assignee:'负责人', description:'说明', by:'发送人', context:'背景', result:'结果', data:'内容', name:'名称',
 }
 const words: Record<string,string> = {
@@ -155,6 +155,7 @@ function Tool({part, version}: {part: Part; version: string}) {
       return '已读取团队进度' + (ctx?.tasks_version != null ? ' · 任务版本 ' + ctx.tasks_version : '')
     }
     if (part.images) return '共返回 ' + part.images + ' 张页图'
+    if (name === 'add_annotation' && values[0]?.annotation_ids) return '已添加 ' + values[0].annotation_ids.length + ' 条批注'
     if (name === 'list_annotations' && values[0]?.length === 0) return '暂无批注'
     if (name === 'cccc_inbox_read') {
       const letters = values[0]?.messages ?? []
@@ -174,7 +175,7 @@ function Tool({part, version}: {part: Part; version: string}) {
     {open && <div className="tool-data">
       <b>输入</b><pre>{input}</pre><b>输出</b><pre>{output()}</pre>
       {name === 'view_resume' && !!part.images && <div className="tool-thumbs">{Array.from({length:part.images},(_,i) =>
-        <a key={i} href={fileURL(version,page || i+1)} target="_blank" rel="noreferrer"><img alt={'第 '+ (page || i+1)+' 页原图'} src={fileURL(version,page || i+1)}/></a>)}</div>}
+        <a key={i} href={pageURL(version,page || i+1)} target="_blank" rel="noreferrer"><img alt={'第 '+ (page || i+1)+' 页原图'} src={pageURL(version,page || i+1)}/></a>)}</div>}
     </div>}
   </details>
 }

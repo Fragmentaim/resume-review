@@ -2,20 +2,21 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode }
 import { Columns2, Download, FileSearch } from 'lucide-react'
 import { AnnotationPopover } from './AnnotationPopover'
 import { groupAnnotations, type Annotation } from './annotations'
-import { fileURL } from './api'
+import { pageURL } from './api'
 import { Blank } from './ui'
 import { roleLabel, vlabel, type Box, type Page, type ReviewFilter, type ReviewRole, type Version } from './types'
 
 function DownloadResume({version, showVersion}: {version: Version; showVersion: boolean}) {
+  const base = `/api/versions/${version.id}`
   const upload = version.source === 'upload'
   const pdf = !/\.(png|jpe?g|pdf)$/i.test(version.originalName ?? '')
   return <details className="download-menu">
     <summary title="下载" aria-label="下载" className="document-download"><Download size={17}/>{showVersion && ' ' + vlabel(version)}</summary>
     <div onClick={event => event.currentTarget.closest('details')?.removeAttribute('open')}>
-      {upload && <a href={fileURL(version.id, undefined, 'original')}>原件 · {version.originalName}</a>}
-      {pdf && <a href={fileURL(version.id, undefined, 'pdf')}>PDF 文档</a>}
-      {!upload && <a href={fileURL(version.id, undefined, 'html')}>HTML 网页</a>}
-      {version.pages?.map(p => <a key={p.pageNo} href={fileURL(version.id, p.pageNo, 'png')}>PNG · 第 {p.pageNo} 页</a>)}
+      {upload && <a href={`${base}/original`}>原件 · {version.originalName}</a>}
+      {pdf && <a href={`${base}/pdf`} download={`resume-v${version.versionNo}.pdf`}>PDF 文档</a>}
+      {!upload && <a href={`${base}/html`}>HTML 网页</a>}
+      {version.pages?.map(p => <a key={p.pageNo} href={pageURL(version.id, p.pageNo)} download={`page-${p.pageNo}.png`}>PNG · 第 {p.pageNo} 页</a>)}
     </div>
   </details>
 }
@@ -45,13 +46,13 @@ function PageImage({version, page, id, eager, children}: {
 }) {
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
-  const url = fileURL(version.id, page.pageNo) + (page.ocrStatus === 'succeeded' ? '&parsed=1' : '')
+  const url = pageURL(version.id, page.pageNo) + `?v=${page.ocrStatus === 'succeeded' ? 1 : 0}-${retry}`
   return <div id={id} className="paper" style={{ aspectRatio: page.width + '/' + page.height }}>
     {failed ? <Blank title="预览暂不可用" action={<button type="button" className="btn btn-quiet" onClick={() => {
       setFailed(false)
       setRetry(value => value + 1)
     }}>重试</button>} /> : <>
-      <img src={retry ? url + '&retry=' + retry : url} alt={vlabel(version) + ' 简历第 ' + page.pageNo + ' 页'}
+      <img src={url} alt={vlabel(version) + ' 简历第 ' + page.pageNo + ' 页'}
         width={page.width} height={page.height} loading={eager ? 'eager' : 'lazy'} decoding="async" onError={() => setFailed(true)} />
       {children}
     </>}

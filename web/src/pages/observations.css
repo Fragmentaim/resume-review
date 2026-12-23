@@ -371,6 +371,11 @@
   color: #246852;
   padding: 10px 2px;
 }
+.obs-json pre > span {
+  display: block;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 1000px;
+}
 .obs-json pre {
   padding: 12px;
   background: #f6f8f6;

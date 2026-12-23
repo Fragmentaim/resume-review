@@ -28,7 +28,8 @@ export function useTeam(id?: string) {
     const stream = new EventSource('/api/versions/' + id + '/team/events')
     stream.onmessage = event => {
       setOffline(false)
-      setSnapshot({id, state: JSON.parse(event.data)})
+      const update = JSON.parse(event.data)
+      setSnapshot(previous => ({id, state: previous?.id === id ? {...previous.state, ...update} : update}))
     }
     stream.onerror = () => setOffline(true)
     return () => stream.close()

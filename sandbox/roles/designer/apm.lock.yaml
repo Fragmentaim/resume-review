@@ -23,10 +23,10 @@ dependencies:
   - .claude/skills/layout-review
   - .claude/skills/layout-review/SKILL.md
   deployed_file_hashes:
-    .claude/skills/layout-review/SKILL.md: sha256:bb5eccd6105cd2ab1451d01814adb95343dd372a39d68cb3493e6a42c6c653b1
+    .claude/skills/layout-review/SKILL.md: sha256:7e70384014c4a5eee677622a2efb209a75f187739a4f4fe8ff3a1151544e3d2f
   source: local
   local_path: ../../skills/layout-review
-  content_hash: sha256:fb6df7d784e497170dd5ed6e739c8a9cc8b33b05aa5d69ccc1c9be90ce9bac03
+  content_hash: sha256:ced463f0744123dd6fa3695763cc3a8638d85e2bd4c462a8201bb8d36a46216a
 - repo_url: _local/resume-workspace
   name: resume-workspace
   version: unknown
@@ -75,7 +75,7 @@ deployments:
   owners:
   - ../../skills/layout-review
   active_owner: ../../skills/layout-review
-  content_hash: sha256:bb5eccd6105cd2ab1451d01814adb95343dd372a39d68cb3493e6a42c6c653b1
+  content_hash: sha256:7e70384014c4a5eee677622a2efb209a75f187739a4f4fe8ff3a1151544e3d2f
 - kind: project-relative
   target: claude
   value: .claude/skills/resume-workspace
@@ -102,7 +102,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:c5c97049d0fe919f5853816e4453481ecb04162a6c5e42e63d8bb45132eb3354
+  content_hash: sha256:3d6ec61a0f54365a728c2b4c05280533e7dfea6bfa232065e4aafe0a0411537a
 mcp_servers:
 - resume
 mcp_configs:
@@ -110,7 +110,9 @@ mcp_configs:
     name: resume
     transport: http
     registry: false
-    url: http://127.0.0.1:9741/mcp/designer
+    headers:
+      Authorization: Bearer ${TEAM_TOKEN}
+    url: http://jianping-gateway:9741/mcp/designer
 mcp_target_servers:
   claude:
   - resume

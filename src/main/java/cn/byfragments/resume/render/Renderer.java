@@ -1,44 +1,52 @@
 package cn.byfragments.resume.render;
 
 import cn.byfragments.resume.common.ApiError;
+import com.microsoft.playwright.Browser;
+import com.microsoft.playwright.BrowserType;
+import com.microsoft.playwright.Playwright;
+import com.microsoft.playwright.PlaywrightException;
 
 import net.coobird.thumbnailator.Thumbnails;
-
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.rendering.PDFRenderer;
+import org.apache.tika.Tika;
+import org.apache.tika.io.TikaInputStream;
+import org.jodconverter.core.office.OfficeException;
+import org.jodconverter.local.LocalConverter;
+import org.jodconverter.local.office.ExistingProcessAction;
+import org.jodconverter.local.office.LocalOfficeManager;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.DataNode;
-import org.jsoup.nodes.Element;
-
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
-import java.util.concurrent.TimeUnit;
-import java.util.zip.ZipException;
-import java.util.zip.ZipFile;
+import org.jsoup.safety.Cleaner;
+import org.jsoup.safety.Safelist;
 
 import javax.imageio.ImageIO;
-import javax.imageio.ImageReader;
 import javax.imageio.stream.FileImageInputStream;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
 
-public final class Renderer {
-    private static final String PDF_ERROR = "文件必须是有效、未加密的 PDF";
-    private static final String FORMAT_ERROR = "请上传有效的 PDF、Word、Excel、PowerPoint、JPG 或 PNG 文件";
-    private static final String OFFICE_ERROR = "Office 文件转换失败，请检查文件是否损坏或加密";
-    private static final Map<String,String> OFFICE_ENTRIES = Map.of(
-            ".docx", "word/document.xml", ".xlsx", "xl/workbook.xml", ".pptx", "ppt/presentation.xml");
-    private static final Set<String> PHOTOS = Set.of(".jpg", ".jpeg", ".png");
-    private static final byte[] OLE = {(byte)0xd0,(byte)0xcf,0x11,(byte)0xe0,(byte)0xa1,(byte)0xb1,0x1a,(byte)0xe1};
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.springframework.util.FileSystemUtils.deleteRecursively;
+
+public final class Renderer implements AutoCloseable {
+    private static final Map<String, String> FORMATS = Map.of(
+            ".pdf", "application/pdf", ".png", "image/png", ".jpg", "image/jpeg", ".jpeg", "image/jpeg",
+            ".doc", "application/msword", ".xls", "application/vnd.ms-excel", ".ppt", "application/vnd.ms-powerpoint",
+            ".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ".pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+    private static final Safelist ALLOWED = Safelist.relaxed()
+            .addTags("main","section","article","header","footer","aside","figure","figcaption","small","style")
+            .addAttributes(":all","id","class","style","data-block-id","lang","dir")
+            .removeProtocols("a","href","http","ftp").addProtocols("a","href","tel","#")
+            .removeProtocols("img","src","http","https").addProtocols("img","src","data");
     private final Path root;
     private final String chrome;
+    private final Tika tika = new Tika();
+    private LocalOfficeManager office;
+    private Playwright playwright;
+    private Browser browser;
 
     public Renderer(Path root, String chrome) throws IOException {
         this.root = Files.createDirectories(root.toAbsolutePath().normalize());
@@ -53,14 +61,7 @@ public final class Renderer {
 
     public void remove(String key) throws IOException {
         UUID.fromString(key);
-        deleteDirectory(path(key));
-    }
-
-    private static void deleteDirectory(Path dir) throws IOException {
-        if (Files.notExists(dir)) return;
-        try (var files = Files.walk(dir)) {
-            for (Path file : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(file);
-        }
+        deleteRecursively(path(key));
     }
 
     public static String extension(String name) {
@@ -69,66 +70,64 @@ public final class Renderer {
     }
 
     public static boolean isPhoto(String name) {
-        return name != null && PHOTOS.contains(extension(name));
+        return name != null && FORMATS.getOrDefault(extension(name), "").startsWith("image/");
     }
 
     private static ApiError invalid(String message) {
         return new ApiError(422, "invalid_file", message);
     }
 
-    public Asset upload(String name, InputStream in) throws IOException, InterruptedException {
+    public Asset upload(String name, InputStream in) throws IOException {
         String base = Path.of(name.replace('\\','/')).getFileName().toString();
         String ext = extension(base);
-        boolean isPhoto = PHOTOS.contains(ext);
-        if (!(isPhoto || OFFICE_ENTRIES.containsKey(ext) || Set.of(".pdf",".doc",".ppt",".xls").contains(ext))) {
-            throw invalid(FORMAT_ERROR);
-        }
-        Path dir = Files.createDirectory(path(UUID.randomUUID().toString()));
+        if (!FORMATS.containsKey(ext)) throw invalid("不支持的文件类型");
+        return render(base, ext, in);
+    }
+
+    public Asset draft(String html, String css) throws IOException {
+        var markup = staticHtml(html, css).getBytes(UTF_8);
+        return render("", ".html", new ByteArrayInputStream(markup));
+    }
+
+    private Asset render(String name, String ext, InputStream source) throws IOException {
+        String key = UUID.randomUUID().toString();
+        Path dir = Files.createDirectory(path(key));
         try {
-            Path original = dir.resolve("resume" + ext);
-            Files.copy(in, original);
-            if (isPhoto) {
-                return new Asset(dir.getFileName().toString(), base, List.of(photo(original, ext)));
-            }
-            if (!ext.equals(".pdf")) convertOffice(original, ext);
-            else try (var file = Files.newInputStream(original)) {
-                if (!Arrays.equals(file.readNBytes(5), "%PDF-".getBytes(java.nio.charset.StandardCharsets.US_ASCII))) {
-                    throw invalid(PDF_ERROR);
+            Path file = dir.resolve("resume" + ext);
+            Files.copy(source, file);
+            if (ext.equals(".html")) printHtml(file);
+            else {
+                try (var content = TikaInputStream.get(file)) {
+                    if (!FORMATS.get(ext).equals(tika.detect(content))) throw invalid("文件格式不匹配");
                 }
+                if (isPhoto(name)) return new Asset(key, name, List.of(photo(file)));
+                if (!ext.equals(".pdf")) convertOffice(file);
             }
-            return rasterize(dir, base);
+            return new Asset(key, name, rasterize(dir));
         } catch (Exception e) {
-            deleteDirectory(dir);
+            deleteRecursively(dir);
             throw e;
         }
     }
 
-    private static Page photo(Path original, String ext) throws IOException {
-        Path target = original.resolveSibling("page-1.png");
-        int longest;
-        try (var input = new FileImageInputStream(original.toFile())) {
+    private static Page photo(Path file) throws IOException {
+        int side;
+        try (var input = new FileImageInputStream(file.toFile())) {
             var readers = ImageIO.getImageReaders(input);
-            if (!readers.hasNext()) throw invalid(FORMAT_ERROR);
-            ImageReader reader = readers.next();
+            if (!readers.hasNext()) throw invalid("无效图片");
+            var reader = readers.next();
             try {
                 reader.setInput(input);
-                longest = Math.max(reader.getWidth(0), reader.getHeight(0));
-                String expected = ext.equals(".png") ? "png" : "jpeg";
-                if (!expected.equalsIgnoreCase(reader.getFormatName())
-                        || (long)reader.getWidth(0) * reader.getHeight(0) > 50_000_000) throw invalid(FORMAT_ERROR);
+                int w = reader.getWidth(0), h = reader.getHeight(0);
+                if ((long) w * h > 50_000_000) throw invalid("图片过大");
+                side = Math.min(3000, Math.max(w, h));
             } finally {
                 reader.dispose();
             }
         }
-        try {
-            int side = Math.min(longest, 3000);
-            var image = Thumbnails.of(original.toFile()).size(side, side)
-                    .useExifOrientation(true).asBufferedImage();
-            ImageIO.write(image, "png", target.toFile());
-            return new Page(1, image.getWidth(), image.getHeight());
-        } catch (javax.imageio.IIOException e) {
-            throw invalid(FORMAT_ERROR);
-        }
+        var image = Thumbnails.of(file.toFile()).size(side, side).useExifOrientation(true).asBufferedImage();
+        ImageIO.write(image, "png", file.resolveSibling("page-1.png").toFile());
+        return new Page(1, image.getWidth(), image.getHeight());
     }
 
     public static void rotatePhoto(Path file, int angle) throws IOException {
@@ -138,109 +137,84 @@ public final class Renderer {
         Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE);
     }
 
-    private static void convertOffice(Path original, String ext) throws IOException, InterruptedException {
-        if (OFFICE_ENTRIES.containsKey(ext)) {
-            try (var zip = new ZipFile(original.toFile())) {
-                if (zip.getEntry(OFFICE_ENTRIES.get(ext)) == null) throw invalid(FORMAT_ERROR);
-            } catch (ZipException e) {
-                throw invalid(FORMAT_ERROR);
-            }
-        } else try (var file = Files.newInputStream(original)) {
-            if (!Arrays.equals(file.readNBytes(OLE.length), OLE)) throw invalid(FORMAT_ERROR);
-        }
-        Path dir = original.getParent(), profile = dir.resolve("profile");
-        run(new ProcessBuilder("soffice", "-env:UserInstallation=" + profile.toUri(), "--headless",
-                "--convert-to", "pdf", "--outdir", dir.toString(), original.toString()), OFFICE_ERROR);
-        deleteDirectory(profile);
-        if (!Files.isRegularFile(dir.resolve("resume.pdf"))) throw invalid(OFFICE_ERROR);
-    }
-
-    private static void run(ProcessBuilder command, String error) throws IOException, InterruptedException {
-        if (command.redirectOutput() == ProcessBuilder.Redirect.PIPE) command.redirectOutput(ProcessBuilder.Redirect.DISCARD);
-        Process process = command.redirectError(ProcessBuilder.Redirect.DISCARD).start();
+    private synchronized void convertOffice(Path file) throws IOException {
         try {
-            if (!process.waitFor(60, TimeUnit.SECONDS)) throw new IOException("渲染超时");
-            if (process.exitValue() != 0) throw invalid(error);
-        } finally {
-            if (process.isAlive()) {
-                process.descendants().forEach(ProcessHandle::destroyForcibly);
-                process.destroyForcibly();
+            if (office == null) {
+                var manager = LocalOfficeManager.builder().officeHome(System.getenv("OFFICE_HOME"))
+                        .existingProcessAction(ExistingProcessAction.FAIL).build();
+                manager.start();
+                office = manager;
             }
+            LocalConverter.make(office).convert(file.toFile()).to(file.resolveSibling("resume.pdf").toFile()).execute();
+        } catch (OfficeException e) {
+            throw new IOException("Office 转换失败", e);
         }
     }
 
-    private static Asset rasterize(Path dir, String original) throws IOException, InterruptedException {
-        String pdf = dir.resolve("resume.pdf").toString();
-        Path info = dir.resolve("info");
-        run(new ProcessBuilder("pdfinfo", "-enc", "UTF-8", pdf).redirectOutput(info.toFile()), PDF_ERROR);
-        int count;
-        try (var lines = Files.lines(info)) {
-            count = lines.filter(line -> line.startsWith("Pages:")).mapToInt(line ->
-                Integer.parseInt(line.substring(6).trim())).findFirst().orElse(0);
+    private static List<Page> rasterize(Path dir) throws IOException {
+        org.apache.pdfbox.pdmodel.PDDocument document;
+        try {
+            document = Loader.loadPDF(dir.resolve("resume.pdf").toFile());
+        } catch (IOException e) {
+            throw invalid("文件必须是有效、未加密的 PDF");
         }
-        Files.delete(info);
-        if (count < 1) throw invalid(PDF_ERROR);
-        if (count > 20) throw invalid("PDF 最多支持 20 页");
-        run(new ProcessBuilder("pdftoppm", "-png", "-scale-to", "1500", pdf, dir.resolve("page").toString()), PDF_ERROR);
-        List<Page> pages = new ArrayList<>();
-        for (int i = 1; i <= count; i++) {
-            Path file = dir.resolve("page-" + i + ".png");
-            if (count >= 10 && i < 10) Files.move(dir.resolve("page-0" + i + ".png"), file);
-            try (var input = new FileImageInputStream(file.toFile())) {
-                input.seek(16);
-                pages.add(new Page(i, input.readInt(), input.readInt()));
+        try (var pdf = document) {
+            int count = pdf.getNumberOfPages();
+            if (pdf.isEncrypted() || count < 1 || count > 20) throw invalid("需要 1 至 20 页未加密的 PDF");
+            var renderer = new PDFRenderer(pdf);
+            List<Page> pages = new ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                var box = pdf.getPage(i).getCropBox();
+                float scale = 1500f / Math.max(box.getWidth(), box.getHeight());
+                var image = renderer.renderImage(i, scale);
+                ImageIO.write(image, "png", dir.resolve("page-" + (i + 1) + ".png").toFile());
+                pages.add(new Page(i + 1, image.getWidth(), image.getHeight()));
             }
+            return pages;
         }
-        return new Asset(dir.getFileName().toString(), original, pages);
     }
 
-    static String staticHtml(String markup, String css) {
-        if (markup.isEmpty() || css.toLowerCase(Locale.ROOT).contains("</style")) {
-            throw invalid("改稿需要有效的 HTML 和 CSS，渲染后不得超过 20 页");
-        }
-        var doc = Jsoup.parse(markup);
-        doc.outputSettings().prettyPrint(false);
-        doc.select("script,iframe,frame,frameset,object,embed,base,meta,link,svg,math,form,input,video,audio").remove();
-        for (Element el : doc.getAllElements()) {
-            for (var attr : el.attributes().asList()) {
-                String name = attr.getKey(), value = attr.getValue().strip().toLowerCase(Locale.ROOT);
-                if (name.startsWith("on") || Set.of("srcdoc","ping","srcset").contains(name)
-                        || name.equals("src") && !value.startsWith("data:image/")
-                        || name.equals("href") && !(el.normalName().equals("a") &&
-                          (value.startsWith("https://") || value.startsWith("mailto:") || value.startsWith("tel:") || value.startsWith("#")))) {
-                    el.removeAttr(name);
-                }
-            }
-        }
-        doc.head().prependElement("style").appendChild(new DataNode("@page{size:A4;margin:0.42in 0.45in}html{-webkit-print-color-adjust:exact}"));
-        doc.head().prependElement("meta").attr("charset","utf-8");
-        doc.head().prependElement("meta").attr("http-equiv","Content-Security-Policy")
+    static String staticHtml(String html, String css) {
+        if (html.isBlank() || css.toLowerCase(Locale.ROOT).contains("</style")) throw invalid("无效的 HTML 或 CSS");
+        var doc = Jsoup.parse(html);
+        doc.select("script,iframe,object,svg,math,form,video,audio").remove();
+        doc.body().prependChildren(doc.head().select("style"));
+        var clean = new Cleaner(ALLOWED).clean(doc);
+        clean.outputSettings().prettyPrint(false);
+        clean.head().appendElement("meta").attr("charset","utf-8");
+        clean.head().appendElement("meta").attr("http-equiv","Content-Security-Policy")
                 .attr("content","default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'");
-        doc.head().appendElement("style").appendChild(new DataNode(css));
-        return doc.outerHtml();
+        clean.head().appendElement("style").appendChild(new DataNode("@page{size:A4;margin:0.42in 0.45in}html{-webkit-print-color-adjust:exact}"));
+        clean.head().appendChildren(clean.body().select("style"));
+        clean.head().appendElement("style").appendChild(new DataNode(css));
+        return clean.outerHtml();
     }
 
-    public Asset draft(String html, String css) throws IOException, InterruptedException {
-        String markup = staticHtml(html, css);
-        Path dir = Files.createDirectory(path(UUID.randomUUID().toString()));
+    private synchronized void printHtml(Path file) throws IOException {
         try {
-            Path file = Files.writeString(dir.resolve("resume.html"), markup);
-            Path profile = dir.resolve("profile");
-            var defaults = Files.createDirectories(profile.resolve("Default"));
-            Files.writeString(defaults.resolve("Preferences"), """
-                    {"profile":{"default_content_setting_values":{"javascript":2}}}
-                    """);
-            var command = new ProcessBuilder(chrome, "--headless", "--disable-dev-shm-usage",
-                    "--disable-background-networking", "--disable-extensions",
-                    "--user-data-dir=" + profile, "--no-pdf-header-footer", "--print-to-pdf=" + dir.resolve("resume.pdf"));
-            if (Boolean.parseBoolean(System.getenv("CHROME_NO_SANDBOX"))) command.command().add("--no-sandbox");
-            command.command().add(file.toUri().toString());
-            run(command, "Chromium 渲染失败");
-            deleteDirectory(profile);
-            return rasterize(dir, "");
-        } catch (Exception e) {
-            deleteDirectory(dir);
-            throw e;
+            if (playwright == null) playwright = Playwright.create(new Playwright.CreateOptions()
+                    .setEnv(Map.of("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1")));
+            if (browser == null || !browser.isConnected()) {
+                browser = playwright.chromium().launch(new BrowserType.LaunchOptions()
+                        .setExecutablePath(Path.of(chrome))
+                        .setChromiumSandbox(!Boolean.parseBoolean(System.getenv("CHROME_NO_SANDBOX"))));
+            }
+            try (var context = browser.newContext(new Browser.NewContextOptions().setJavaScriptEnabled(false).setOffline(true))) {
+                var page = context.newPage();
+                page.navigate(file.toUri().toString());
+                page.pdf(new com.microsoft.playwright.Page.PdfOptions().setFormat("A4").setPreferCSSPageSize(true)
+                        .setPrintBackground(true).setPath(file.resolveSibling("resume.pdf")));
+            }
+        } catch (PlaywrightException e) {
+            throw new IOException("Chromium 渲染失败", e);
+        }
+    }
+
+    @Override public void close() throws OfficeException {
+        try {
+            if (playwright != null) playwright.close();
+        } finally {
+            if (office != null) office.stop();
         }
     }
 }

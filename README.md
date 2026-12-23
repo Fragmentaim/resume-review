@@ -4,7 +4,7 @@
 
 ## 代码入口
 
-项目使用 Java 17 和 Maven。主服务采用 Spring Boot 3.5 和内嵌 Tomcat，使用 MyBatis-Plus 与 HikariCP 访问 PostgreSQL，通过 Spring AMQP 处理 OCR。沙箱运行独立的 Java 进程，负责 CCCC 与 Claude Code 的通信和文件权限。参考[调用链与数据设计](docs/architecture.md)、[类与字段](docs/classes.md)、[主服务入口](src/main/java/cn/byfragments/resume/Application.java)和[沙箱入口](src/main/java/cn/byfragments/resume/sandbox/Sandbox.java)。
+项目使用 Java 17 和 Maven。主服务采用 Spring Boot 3.5 和内嵌 Tomcat，使用 MyBatis-Plus 与 HikariCP 访问 PostgreSQL，通过 Spring AMQP 处理 OCR。沙箱使用独立的 Spring Boot 工程和内嵌 Tomcat，负责 CCCC 与 Claude Code 的通信和文件权限。参考[调用链与数据设计](docs/architecture.md)、[类与字段](docs/classes.md)、[主服务入口](src/main/java/cn/byfragments/resume/Application.java)和[沙箱入口](sandbox/src/main/java/cn/byfragments/resume/sandbox/SandboxApplication.java)。
 
 ## 部署
 
@@ -31,7 +31,7 @@ UPDATE users SET role = 'admin' WHERE email = 'admin@example.test';
 
 ## 使用
 
-1. 上传 PDF、Word、Excel、PowerPoint、JPEG 或 PNG。上限 10 MB、20 页。Office 经 LibreOffice 转成 PDF，再由 Poppler 生成页图，字体和分页可能有差异。原件保留。
+1. 上传 PDF、Word、Excel、PowerPoint、JPEG 或 PNG。上限 10 MB、20 页。Office 由 JODConverter 调用 LibreOffice 转成 PDF，HTML 由 Playwright 调用 Chromium 打印成 PDF，再由 PDFBox 生成页图，字体和分页可能有差异。原件保留。
 2. 用户可以先看预览。OCR 按页独立处理，失败页可以重试。向顾问说明需求或粘贴岗位说明，点击批注可定位、讨论、交给 AI 修改或忽略。
 3. 选择成员查看公开回复和工具执行过程。停止按钮作用于当前版本的整个团队。
 4. 改稿由成员协作完成。审查员检查最新渲染结果后提交。用户可拒绝、采纳或保存为新版本。选择新版本可和父版本并排比较。
@@ -40,6 +40,7 @@ UPDATE users SET role = 'admin' WHERE email = 'admin@example.test';
 
 ```sh
 mvn clean package
+mvn -f sandbox/pom.xml clean package
 npm --prefix web ci
 npm --prefix web run build
 ```
@@ -47,3 +48,7 @@ npm --prefix web run build
 设置 TEST_DATABASE_URL（JDBC 地址）、TEST_DATABASE_USERNAME、TEST_DATABASE_PASSWORD 和 TEST_AMQP_URL 启用对应集成测试。请使用独立测试库和专用队列。浏览器和 HTTP 验收见[测试说明](testdata/README.md)。
 
 [架构与部署](docs/architecture.md) · [角色与沙箱](docs/team.md) · [角色提示](sandbox/roles/) · [UML](docs/uml/)
+
+## 性能监控
+
+参见[自动采集的运行指标与队列积压](docs/performance.md)。

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,9 +24,10 @@ import javax.imageio.ImageIO;
 
 class RendererTest {
     @TempDir Path root;
+    @org.junit.jupiter.api.AutoClose Renderer renderer;
 
     @Test void rejectsInvalidFormatsAndCleansStorage() throws Exception {
-        var renderer = new Renderer(root, "");
+        renderer = new Renderer(root, "");
         assertThrows(IllegalArgumentException.class, () -> renderer.path("../other-user"));
         assertThrows(IllegalArgumentException.class, () -> renderer.remove("../other-user"));
         for (String ext : List.of("pdf","docx","doc","png","jpg","exe")) {
@@ -36,8 +38,18 @@ class RendererTest {
         }
     }
 
+    @Test void rejectsUploadedHtmlAndCleansFailedDraft() throws Exception {
+        renderer = new Renderer(root, root.resolve("missing-chrome").toString());
+        var html = new ByteArrayInputStream("<p>test</p>".getBytes(StandardCharsets.UTF_8));
+        assertThrows(ApiError.class, () -> renderer.upload("resume.html", html));
+        assertThrows(IOException.class, () -> renderer.draft("<p>test</p>", ""));
+        try (var files = Files.list(root)) {
+            assertEquals(0, files.count());
+        }
+    }
+
     @Test void previewRotatesButOriginalDoesNot() throws Exception {
-        var renderer = new Renderer(root, "");
+        renderer = new Renderer(root, "");
         var raw = new ByteArrayOutputStream();
         var image = new BufferedImage(90,60, BufferedImage.TYPE_INT_RGB);
         image.setRGB(0,0,0xffffff);
@@ -55,10 +67,13 @@ class RendererTest {
 
     @Test void sanitizesGeneratedMarkup() {
         var html = Renderer.staticHtml("""
+            <style>p{color:red}</style><p data-block-id="P1-B03">经历</p>
             <script>alert(1)</script><img src="https://bad" srcset="bad" onerror="bad">
             <a href="javascript:bad" ping="bad">test</a><a href="https://example.org">ok</a>
             <svg><script>bad</script></svg><iframe srcdoc="bad"></iframe>
             """, "body{color:green}");
+        assertTrue(html.contains("P1-B03"));
+        assertTrue(html.contains("p{color:red}"));
         assertTrue(html.contains("default-src 'none'"));
         assertTrue(html.contains("https://example.org"));
         assertTrue(html.contains("body{color:green}"));
@@ -97,7 +112,7 @@ class RendererTest {
                 zip.closeEntry();
             }
         }
-        var renderer = new Renderer(root,"");
+        renderer = new Renderer(root,"");
         var asset = renderer.upload("示例.docx", new ByteArrayInputStream(data.toByteArray()));
         assertEquals(1,asset.pages().size());
         var dir = renderer.path(asset.id());
@@ -108,12 +123,23 @@ class RendererTest {
 
     @Test @EnabledIfEnvironmentVariable(named="CHROME_PATH", matches=".+")
     void draftRoundTrip() throws Exception {
-        var renderer = new Renderer(root, System.getenv("CHROME_PATH"));
+        renderer = new Renderer(root, System.getenv("CHROME_PATH"));
         var draft = renderer.draft("<p>简历</p>", "p{font-size:20px}");
-        assertEquals(List.of(new Page(1,1061,1500)), draft.pages());
-        var pdf = renderer.path(draft.id()).resolve("resume.pdf");
+        assertEquals(1, draft.pages().size());
+        var page = draft.pages().get(0);
+        assertEquals(1500, page.height());
+        assertEquals(1061, page.width(), 1);
+        assertEquals("", draft.originalName());
+        var folder = renderer.path(draft.id());
+        assertFalse(Files.exists(folder.resolve("profile")));
+        assertTrue(Files.readString(folder.resolve("resume.html")).contains("简历"));
+        var image = ImageIO.read(folder.resolve("page-1.png").toFile());
+        assertEquals(new Page(1, image.getWidth(), image.getHeight()), page);
+        var pdf = folder.resolve("resume.pdf");
         try (var input = Files.newInputStream(pdf)) {
-            assertEquals(draft.pages(), renderer.upload("resume.pdf",input).pages());
+            var copy = renderer.upload("resume.pdf", input);
+            assertEquals(draft.pages(), copy.pages());
+            assertEquals(-1, Files.mismatch(folder.resolve("page-1.png"), renderer.path(copy.id()).resolve("page-1.png")));
         }
     }
 }
