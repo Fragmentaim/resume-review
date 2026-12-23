@@ -1,0 +1,52 @@
+name: Frontend and Nginx
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths: &paths ['frontend/**', 'deploy/nginx/**', 'deploy/ci/**', '.github/workflows/frontend.yml']
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm --prefix frontend ci
+      - run: npm --prefix frontend run build
+      - name: Test Nginx routing and static releases
+        run: bash deploy/nginx/test.sh
+      - name: Publish frontend
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_HOST != '' && !contains(github.event.head_commit.message, '[skip deploy]')
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          SSH_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          if ! git diff --quiet HEAD origin/main -- frontend deploy/nginx deploy/ci .github/workflows/frontend.yml; then
+            echo 'Superseded frontend release'
+            exit 0
+          fi
+          source deploy/ci/ssh.sh
+          id="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          stage="resume-review/frontend-$id"
+          ssh "${ssh_options[@]}" "$target" "mkdir -m 700 '$stage'"
+          tar -C frontend -czf - dist -C ../deploy/nginx byfragments.cn deploy-web.sh |
+            ssh "${ssh_options[@]}" "$target" "set -e; cd '$stage'; tar xzf -; sudo -n bash deploy-web.sh '$id'; cd ..; rm -r 'frontend-$id'"

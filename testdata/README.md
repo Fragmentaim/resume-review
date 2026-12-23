@@ -23,7 +23,7 @@ mail_pid=$!
 设置 MODEL_API_KEY 和 PADDLEOCR_ACCESS_TOKEN。上传会向飞桨发送合成页图，脚本不会向真实模型发消息。准备隔离的 RabbitMQ 测试实例，并将下方 PostgreSQL 连接参数替换为空测试库的配置。请使用独立的文件目录，避免把演示段落写进正式版本。下方用 keytool 为测试进程创建独立的邮件证书信任库。
 
 ```sh
-export SESSION_SECRET="$(openssl rand -hex 32)" SERVER_PORT=8081
+export SESSION_SECRET="$(openssl rand -hex 32)" SERVER_PORT=8080
 export PGHOST=127.0.0.1 PGPORT=5432 PGDATABASE=resume_test PGUSER=resume PGPASSWORD=local-test
 export SPRING_DATASOURCE_URL="jdbc:postgresql://$PGHOST:$PGPORT/$PGDATABASE?sslmode=disable"
 export SPRING_DATASOURCE_USERNAME="$PGUSER" SPRING_DATASOURCE_PASSWORD="$PGPASSWORD"
@@ -31,11 +31,12 @@ export SPRING_MAIL_HOST=127.0.0.1 SPRING_MAIL_PORT=14650 SMTP_EMAIL=mail@example
 export AMQP_URL=amqp://resume:local-test@127.0.0.1:5672/ DATA_DIR="$MAIL_ROOT/data"
 export COOKIE_SECURE=false
 export CHROME_PATH=/usr/bin/google-chrome
-npm --prefix web ci
-npm --prefix web run build
-mvn -B package
+npm --prefix frontend ci
+npm --prefix frontend run dev -- --host 127.0.0.1 --port 8081 --strictPort &
+web_pid=$!
+mvn -f backend/pom.xml -B package
 keytool -importcert -alias inbox -keystore "$MAIL_ROOT/trust" -storepass changeit -file "$MAIL_ROOT/inbox.crt" -noprompt
-java -Djavax.net.ssl.trustStore="$MAIL_ROOT/trust" -Djavax.net.ssl.trustStorePassword=changeit -cp 'target/classes:target/dependency/*' cn.byfragments.resume.Application &
+java -Djavax.net.ssl.trustStore="$MAIL_ROOT/trust" -Djavax.net.ssl.trustStorePassword=changeit -cp 'backend/target/classes:backend/target/dependency/*' cn.byfragments.resume.Application &
 server_pid=$!
 ```
 
@@ -48,7 +49,7 @@ psql -c "INSERT INTO users (id,email,role,enabled,created_at) VALUES (gen_random
 python testdata/smoke.py
 sleep 60
 python testdata/browser_smoke.py --screenshots "$MAIL_ROOT/shots"
-kill "$server_pid" "$mail_pid"
+kill "$web_pid" "$server_pid" "$mail_pid"
 ```
 
 沙箱协作验收见 [团队测试](../docs/team.md)。

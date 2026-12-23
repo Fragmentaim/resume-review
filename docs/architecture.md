@@ -2,7 +2,7 @@
 
 ## 模块化单体与模块内分层
 
-[主应用](../src/main/java/cn/byfragments/resume/Application.java)运行在一个 Spring Boot 进程中。按业务划分包，每个包只引入用得上的层。Controller 接收 HTTP 请求，Service 执行业务规则，Mapper 负责 PostgreSQL 查询。外部识别与模型服务通过 Provider 接口接入。Spring 管理对象依赖、事务、HikariCP 连接池和 RabbitMQ 监听容器。
+[主应用](../backend/src/main/java/cn/byfragments/resume/Application.java)运行在一个 Spring Boot 进程中。按业务划分包，每个包只引入用得上的层。Controller 接收 HTTP 请求，Service 执行业务规则，Mapper 负责 PostgreSQL 查询。外部识别与模型服务通过 Provider 接口接入。Spring 管理对象依赖、事务、HikariCP 连接池和 RabbitMQ 监听容器。
 
 [全部类与字段](classes.md) ｜ [类图](uml/classes.puml) ｜ [上传与评审时序](uml/review-sequence.puml)
 
@@ -21,10 +21,10 @@
 
 ## 从用户动作看调用链
 
-1. 浏览器请求进入 Tomcat。Spring Security 通过 HttpSessionSecurityContextRepository 恢复登录身份和权限，文档查询使用登录用户 ID 限定归属。
+1. 浏览器从 Nginx 加载 React 静态文件。Nginx 将同源 /api/ 请求和 SSE 转发给 Tomcat。Spring Security 通过 HttpSessionSecurityContextRepository 恢复登录身份和权限，文档查询使用登录用户 ID 限定归属。
 2. 上传先渲染文件，释放渲染许可后再调用 DocumentService.create 或 append。Spring 在方法返回调用方前提交事务。写库失败时清理新文件。提交后 PageQueue 先发出各页消息，再逐页检查确认。每页确认从发送后计时，超时 5 秒。队列与数据库不共享事务。渲染并发由 `document.render-concurrency` 设置，单实例默认 3。
 3. Spring AMQP 监听器消费页任务，通过飞桨接口取得识别块。PageQueue.Changed 是进程内的刷新通知，OcrController 按版本过滤通知，通过 Reactor Flux 推送最新页状态列表。重连时重新查询，所有页面结束后关闭流。
-4. 打开团队面板只读取快照。首次发消息才经 Unix 套接字唤起独立的 [SandboxApplication](../sandbox/src/main/java/cn/byfragments/resume/sandbox/SandboxApplication.java) 进程。主服务的 Tomcat 在 8080 接收用户请求，在 9741 接收凭据认证的团队回调。沙箱独立启动 Tomcat，在 9742 接收指令。CCCC 协调[四个角色](../sandbox/roles/)，[TeamMcp](../src/main/java/cn/byfragments/resume/team/mcp/TeamMcp.java) 用 @McpTool 声明七个工具。TeamProtocol 通过 MCP Java SDK 按角色注册无状态处理器，工具发现和执行使用相同的权限列表。每次回调由 Bearer 凭据绑定版本，角色来自请求路径。History 合并团队消息与执行记录，TeamSession 在首次连接和重连时发送完整快照。之后按团队记录、批注、岗位匹配、OCR 定位、草稿分别刷新，前端按顶层字段替换。慢连接只保留最新待处理通知，序号跳跃时重新读取完整快照。
+4. 打开团队面板只读取快照。首次发消息才经 Unix 套接字唤起独立的 [SandboxApplication](../sandbox/src/main/java/cn/byfragments/resume/sandbox/SandboxApplication.java) 进程。主服务的 Tomcat 在 8080 接收用户请求，在 9741 接收凭据认证的团队回调。沙箱独立启动 Tomcat，在 9742 接收指令。CCCC 协调[四个角色](../sandbox/roles/)，[TeamMcp](../backend/src/main/java/cn/byfragments/resume/team/mcp/TeamMcp.java) 用 @McpTool 声明七个工具。TeamProtocol 通过 MCP Java SDK 按角色注册无状态处理器，工具发现和执行使用相同的权限列表。每次回调由 Bearer 凭据绑定版本，角色来自请求路径。History 合并团队消息与执行记录，TeamSession 在首次连接和重连时发送完整快照。之后按团队记录、批注、岗位匹配、OCR 定位、草稿分别刷新，前端按顶层字段替换。慢连接只保留最新待处理通知，序号跳跃时重新读取完整快照。
 5. 用户采纳候选稿后可以另存为新版本。保存会追加子版本。若用户已切到其他版本，后台完成的 AI 稿不会切走当前版本。
 
 ## 七张业务表
@@ -75,11 +75,9 @@ PostgreSQL 触发器 revoke_user_sessions 在账号停用或角色实际变化�
 
 ## 升级与运行
 
-合并提交消息含 `[skip deploy]` 时只验证，不发布。生产环境使用 [release.yml](../.github/workflows/release.yml)。Java、前端和 CCCC 沙箱分别构建验证。GitHub Actions 将经过测试的 JAR、运行时和静态文件经 SSH 送到 ECS。ECS 复用 ACR 中按摘要固定的文档处理基础层，经内网推送新镜像，再按摘要部署。沙箱按对应源文件的 Git 索引摘要复用。部署脚本安装 systemd 启动器，更新应用并检查首页。升级时运行中的团队会停止，会话目录保留。
+合并提交消息含 `[skip deploy]` 时只验证，不发布。[前端与后端工作流](deployment.md)分别按目录触发。静态文件独立切换，前端发布不停止团队。后端工作流将测试后的 JAR 和运行时送到 ECS，复用 ACR 中按摘要固定的基础层，经内网推送镜像并按摘要部署。沙箱按源文件的 Git 索引摘要复用。后端发布安装 systemd 启动器，更新应用并检查 `/actuator/health`。升级时运行中的团队会停止，会话目录保留。
 
 首次启动时，schema.sql 按现存最大版本号初始化 last_version_no，增加当前版本外键，把文档和版本间的外键检查延迟到提交时。迁移前应确认没有失效的当前版本指针，停止旧版本写入。脚本还会将三张子表已有的版本外键改为 ON DELETE CASCADE，已有记录保留。迁移需要表的变更权限，建议在低峰执行。
-
-从旧任务表迁移前备份数据库、文件卷和配置，等待未完成任务结束。部署脚本停止旧服务并执行 teams.sql。验证批注、岗位卡片和新入口后，管理员在 PostgreSQL 执行 retire-runs.sql，并仅在旧队列空闲且无消息时删除 resume.runs。旧运行日志、评分与回放仅保留于备份。删除旧表后如需恢复旧系统，应使用匹配的备份。
 
 ## 可观测性
 
