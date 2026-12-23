@@ -30,7 +30,13 @@ receivers:
     collection_interval: 30s
     scrapers:
       cpu: {}
-      memory: {}
+      memory:
+        metrics:
+          system.memory.limit: {enabled: true}
+          system.linux.memory.available: {enabled: true}
+      paging: {}
+      filesystem:
+        include_mount_points: {match_type: strict, mount_points: ["/"]}
       load: {}
       disk: {}
       network:
@@ -48,7 +54,7 @@ processors:
           - '^postgresql\.(backends|connection\.max|commits|rollbacks|blks_hit|blks_read|deadlocks|database\.locks|db_size|temp_files)$$'
           - '^rabbitmq_detailed_queue_'
           - '^up$$'
-          - '^system\.(cpu\.time|cpu\.load_average\.1m|memory\.usage|disk\.io|network\.io)$$'
+          - '^system\.(cpu\.time|cpu\.load_average\.1m|memory\.(usage|limit)|linux\.memory\.available|paging\.usage|filesystem\.usage|disk\.io|network\.io)$$'
   resource/infra:
     attributes:
       - {key: service.name, value: resume-infra, action: upsert}
