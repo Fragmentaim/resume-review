@@ -53,6 +53,8 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
+      - name: Verify release image retention
+        run: python3 scripts/test_cleanup_images.py
       - name: Install document tools
         run: |
           sudo apt-get update
@@ -148,7 +150,7 @@ jobs:
           target="$DEPLOY_USER@$DEPLOY_HOST"
           release="resume-review/releases/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           ssh "${ssh_options[@]}" "$target" "mkdir -p '$release'"
-          scp "${ssh_options[@]}" compose.yaml compose.deploy.yaml otel.yaml otel-sls.yaml otel-infra.yaml scripts/deploy.sh scripts/install-team.sh scripts/launch-team.sh scripts/teams.sql "$target:$release/"
+          scp "${ssh_options[@]}" compose.yaml compose.deploy.yaml otel.yaml otel-sls.yaml otel-infra.yaml scripts/deploy.sh scripts/cleanup_images.py scripts/install-team.sh scripts/launch-team.sh scripts/teams.sql "$target:$release/"
 
           team_hash=$(git ls-files -s -- sandbox | sha256sum | cut -d ' ' -f 1)
           team_image="resume-team:$team_hash"

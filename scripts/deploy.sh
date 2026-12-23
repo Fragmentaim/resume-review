@@ -92,8 +92,14 @@ fi
 docker ps -q --filter label=app=jianping-team | xargs -r docker stop
 sudo -n bash "$release_dir/install-team.sh"
 docker tag "$team_image" resume-team:live
+previous_dir=
+if [[ -L "$current" ]]; then previous_dir=$(readlink -f "$current"); fi
 if start_app "$release_dir" "$image" && ln -sfn "$release_dir" "$current"; then
   echo "Health check passed for $image"
+  if [[ -d "$previous_dir" && "$previous_dir" != "$release_dir" ]]; then
+    python3 "$release_dir/cleanup_images.py" "$release_dir" "$previous_dir" ||
+      echo "::warning::Deployment healthy, but old image cleanup failed" >&2
+  fi
   exit 0
 fi
 
