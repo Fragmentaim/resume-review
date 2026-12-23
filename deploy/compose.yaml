@@ -63,11 +63,32 @@ services:
       TRACES_URL: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-${OTEL_EXPORTER_OTLP_ENDPOINT:-}/v1/traces}
       METRICS_URL: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:-${OTEL_EXPORTER_OTLP_ENDPOINT:-}/v1/metrics}
       CLOUD_HEADERS: ${COLLECTOR_HEADERS:-}
+  pyroscope:
+    image: grafana/pyroscope:2.4.3
+    hostname: pyroscope
+    restart: unless-stopped
+    mem_limit: 400m
+    environment:
+      GOMAXPROCS: "2"
+      GOMEMLIMIT: 275MiB
+    command:
+      - -architecture.storage=v2
+      - -storage.backend=filesystem
+      - -retention-period=168h
+      - -querier.max-query-length=168h
+      - -self-profiling.disable-push=true
+      - -usage-stats.enabled=false
+      - -segment-writer.min-ready-duration=0
+      - -metastore.min-ready-duration=0
+    volumes:
+      - profile-data:/data
   app:
     build: ../backend
     depends_on:
       rabbitmq:
         condition: service_healthy
+      pyroscope:
+        condition: service_started
       postgres:
         condition: service_healthy
     restart: unless-stopped
@@ -76,6 +97,10 @@ services:
     env_file: .env
     environment:
       OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: ${SLS_ENDPOINT:+http://jianping-logs:4319/v1/logs}
+      PYROSCOPE_SERVER_ADDRESS: http://pyroscope:4040
+      PYROSCOPE_APPLICATION_NAME: resume-review
+      PYROSCOPE_FORMAT: jfr
+      PYROSCOPE_PROFILER_ALLOC: 512k
       SERVER_ADDRESS: jianping-web
       TEAM_HTTP_HOST: jianping-gateway
       TEAM_HTTP_PORT: "9741"
@@ -104,3 +129,4 @@ volumes:
   pg-data:
   rabbit-data:
   resume-data:
+  profile-data:

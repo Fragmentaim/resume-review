@@ -14,7 +14,7 @@ ARG RUNTIME_IMAGE
 FROM ${RUNTIME_IMAGE}
 COPY opt/java/openjdk /opt/java/openjdk
 COPY app/dependency /app/dependency
-COPY app/resume.jar /app/resume.jar
+COPY app/resume.jar app/pyroscope.jar /app/
 DOCKER
 sed -n '/^USER 997:997$/,$p' backend/Dockerfile >>"$dest/Dockerfile"
 grep -q '^ENTRYPOINT' "$dest/Dockerfile"

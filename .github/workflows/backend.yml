@@ -76,6 +76,7 @@ jobs:
           name: server
           path: |
             backend/target/resume-1.0.jar
+            backend/target/pyroscope.jar
             backend/target/dependency/*.jar
           retention-days: 1
 
@@ -120,6 +121,11 @@ jobs:
           ssh "${ssh_options[@]}" "$target" "mkdir -p '$release'"
           scp "${ssh_options[@]}" deploy/compose*.yaml deploy/otel/*.yaml deploy/scripts/deploy.sh deploy/scripts/cleanup_images.py deploy/systemd/*.sh "$target:$release/"
 
+          profiler=$(yq -r '.services.pyroscope.image' deploy/compose.yaml)
+          if ! ssh "${ssh_options[@]}" "$target" "docker image inspect '$profiler' >/dev/null 2>&1"; then
+            docker pull "$profiler"
+            docker save "$profiler" | gzip -1 | ssh "${ssh_options[@]}" "$target" "docker load"
+          fi
           team_hash=$(git ls-files -s -- sandbox | sha256sum | cut -d ' ' -f 1)
           team_image="resume-team:$team_hash"
           if ! ssh "${ssh_options[@]}" "$target" "docker image inspect '$team_image' >/dev/null 2>&1"; then

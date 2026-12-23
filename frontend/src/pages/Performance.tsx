@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Cpu, Database, HardDrive, ArrowLeftRight, Layers, MemoryStick, Network, RefreshCw } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Profiles } from './Profiles'
+import { ChevronRight, Cpu, Database, HardDrive, ArrowLeftRight, Layers, MemoryStick, Network, RefreshCw } from 'lucide-react'
 import { api, errorText } from '../api'
 import { Busy, ErrorNote } from '../ui'
 import './performance.css'
@@ -34,6 +36,12 @@ function Capacity({icon: Icon, label, used, free, total}: {
 }
 
 export function Performance() {
+  const [params] = useSearchParams()
+  const profile = params.get('profile')
+  return profile === 'cpu' || profile === 'memory' || profile === 'outside' ? <Profiles kind={profile}/> : <Overview/>
+}
+
+function Overview() {
   const [data, setData] = useState<Snapshot>()
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
@@ -75,6 +83,8 @@ export function Performance() {
       </button>
     </header>
     {error && <ErrorNote message={error}/>}
+    {(error || data && !Object.values(data.series).some(line => Object.keys(line).length)) &&
+      <Link className="pf-open" to="?tab=performance&profile=cpu">查看本地剖析<ChevronRight/></Link>}
     {!error && data && <Metrics {...data}/>}
   </section>
 }
@@ -131,12 +141,12 @@ function Metrics({end, series}: Snapshot) {
     <h2 className="perf-section">Java 虚拟机</h2>
     <div className="perf-stats">
       <article>
-        <h3><Cpu/>进程 CPU</h3>
+        <h3><Cpu/>进程 CPU<Link className="pf-open" to="?tab=performance&profile=cpu" aria-label="查看进程 CPU剖析">查看剖析<ChevronRight/></Link></h3>
         <strong>{percent(cpu)}</strong>
         {trend('jvm_cpu_recent_utilization')}
       </article>
       <article>
-        <h3><MemoryStick/>堆内存</h3>
+        <h3><MemoryStick/>堆内存<Link className="pf-open" to="?tab=performance&profile=memory" aria-label="查看堆内存剖析">查看剖析<ChevronRight/></Link></h3>
         <strong>{heap == null ? '—' : mib(heap)} <small>{limit && ' / ' + mib(limit)} MiB</small></strong>
         {trend('jvm_memory_used')}
       </article>
