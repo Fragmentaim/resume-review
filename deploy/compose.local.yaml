@@ -1,0 +1,51 @@
+services:
+  app:
+    image: jp-local-app
+    dns: ${APP_DNS:-}
+    pull_policy: never
+    ports: !reset []
+    environment:
+      COOKIE_SECURE: "false"
+      OTEL_SDK_DISABLED: "true"
+    volumes:
+      - bridge:/bridge
+    depends_on:
+      launcher:
+        condition: service_healthy
+  web:
+    image: jp-local-web
+    pull_policy: never
+    build: ../frontend
+    depends_on: [app]
+    ports:
+      - "127.0.0.1:${WEB_PORT:-5173}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/api/auth/csrf"]
+      interval: 3s
+      retries: 40
+  launcher:
+    image: jp-local-launcher
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: local/Dockerfile
+    init: true
+    network_mode: none
+    stop_grace_period: 40s
+    environment:
+      PROJECT: ${COMPOSE_PROJECT_NAME}
+      TEAM_IMAGE: jp-local-team
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - bridge:/var/lib/jianping/bridge
+      - states:/var/lib/jianping/teams
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /var/lib/jianping/bridge/launch.sock"]
+      interval: 2s
+      retries: 10
+networks:
+  teams:
+    name: ${COMPOSE_PROJECT_NAME}_teams
+volumes:
+  bridge:
+  states:
