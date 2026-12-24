@@ -48,8 +48,16 @@ jobs:
           persist-credentials: false
       - name: Build and start from a clean checkout
         run: |
-          sed -e 's/^SMTP_EMAIL=.*/SMTP_EMAIL=demo@example.test/' -e 's/^SMTP_PASSWORD=.*/SMTP_PASSWORD=fixture/' -e 's/^MODEL_API_KEY=.*/MODEL_API_KEY=fixture/' deploy/.env.example >deploy/.env
+          sed -e 's/^SMTP_EMAIL=.*/SMTP_EMAIL=demo@example.test/' \
+              -e 's/^SMTP_PASSWORD=.*/SMTP_PASSWORD=fixture/' \
+              -e 's/^MODEL_API_KEY=.*/MODEL_API_KEY=fixture/' \
+              -e 's/^PADDLEOCR_ACCESS_TOKEN=.*/PADDLEOCR_ACCESS_TOKEN=fixture/' deploy/.env.example >deploy/.env
           pwsh -File ./start.ps1
           curl -fsS http://127.0.0.1:5173/api/auth/csrf
           docker run --rm --entrypoint sh jp-local-team -ec 'cccc --version && claude --version'
-          bash start.sh down
+      - name: Print diagnostics on failure
+        if: failure()
+        run: docker compose -p jianping-local --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.local.yaml logs --tail=100 app web launcher
+      - name: Stop stack
+        if: always()
+        run: bash start.sh down
