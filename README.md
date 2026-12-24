@@ -13,7 +13,22 @@
 | [sandbox](sandbox/) | 独立的团队运行环境、角色与 Skill |
 | [deploy](deploy/) | Nginx、Compose、OpenTelemetry、systemd 和发布脚本 |
 
-## 部署
+## 本地一键启动
+
+需要 Docker Engine 26+ 和 Docker Compose 2.24.4+。Windows 使用 Docker Desktop 的 Linux 容器模式，建议启用 WSL 2 后端。macOS 可使用 Docker Desktop 或 Colima。首次在仓库根目录复制配置文件，按下方配置表填写独立的数据库、队列和会话密钥，以及邮箱、模型和 OCR 凭据。不要提交或分享自己的 `deploy/.env`。
+
+| 操作 | Windows PowerShell | macOS / Linux |
+| --- | --- | --- |
+| 首次复制配置 | `Copy-Item deploy/.env.example deploy/.env` | `cp deploy/.env.example deploy/.env` |
+| 启动 | `.\start.ps1` | `bash start.sh` |
+| 更新源码后重新构建 | `.\start.ps1 build` | `bash start.sh --build` |
+| 停止并保留数据 | `.\start.ps1 down` | `bash start.sh down` |
+
+首次启动会下载依赖、编译 CCCC、构建镜像并等待服务就绪。后续启动复用镜像。浏览器打开 <http://127.0.0.1:5173>，默认只监听本机。端口冲突可在 `deploy/.env` 中设置 `WEB_PORT`。若 Colima 未配置上游 DNS，可设置 `APP_DNS` 为可用的 DNS 服务器地址。
+
+本地模式由 Nginx 提供前端并转发 API。只有启动器挂载 Docker 套接字，主服务通过 Unix 套接字请求创建沙箱。启动器拥有 Docker 管理权限，仅在可信机器运行。沙箱使用按版本隔离的卷子目录。
+
+## 生产部署与分开调试
 
 生产环境见[前后端独立发布](docs/deployment.md)。Nginx 直接提供静态页面，并把 `/api/` 转发到本机 Tomcat。
 
@@ -36,7 +51,7 @@ npm --prefix frontend ci
 npm --prefix frontend run dev -- --host 127.0.0.1
 ```
 
-本地开发打开 <http://127.0.0.1:5173>，后端健康检查为 <http://127.0.0.1:8080/actuator/health>。，邮箱验证码 5 分钟有效。每个邮箱 60 秒可以发一次，冷却结束后需自行重发。新账号默认是普通用户。管理员首次登录后由数据库授权。
+本地开发打开 <http://127.0.0.1:5173>，后端健康检查为 <http://127.0.0.1:8080/actuator/health>。邮箱验证码 5 分钟有效。每个邮箱 60 秒可以发一次，冷却结束后需自行重发。新账号默认是普通用户。管理员首次登录后由数据库授权。
 
 ```sql
 UPDATE users SET role = 'admin' WHERE email = 'admin@example.test';

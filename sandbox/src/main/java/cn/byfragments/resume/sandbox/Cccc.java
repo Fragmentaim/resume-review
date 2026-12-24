@@ -30,6 +30,7 @@ final class Cccc implements AutoCloseable {
         if (groups.size()>1) throw new IOException("工作区包含多个团队");
         var team = groups.isEmpty() ? request("group_create", Map.of("title","简评")) : groups.get(0);
         group = team.get("group_id").asText();
+        if (!groups.isEmpty()) stop();
         request("attach", Map.of("group_id",group,"path","/work","by","user"));
         var actors=members();
         for (int i=0;i<ROLES.size();i++) {

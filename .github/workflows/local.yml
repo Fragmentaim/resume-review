@@ -1,0 +1,55 @@
+name: Local startup
+on:
+  pull_request:
+    paths: ['start.*', 'deploy/local/**', 'deploy/compose*.yaml', 'deploy/systemd/launch-team.sh', 'frontend/Dockerfile', 'frontend/nginx.conf', 'sandbox/prepare-roles.sh', '.github/workflows/local.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-script:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check PowerShell arguments with a Docker CLI stub
+        shell: powershell
+        run: |
+          Copy-Item deploy/.env.example deploy/.env
+          @'
+          @echo off
+          echo %* >> calls.txt
+          if "%1"=="info" echo linux
+          if "%1"=="image" exit /b 0
+          if "%1"=="build" exit /b %BUILD_STATUS%
+          echo %* | findstr "port web 80" >nul && echo 127.0.0.1:5173
+          exit /b 0
+          '@ | Set-Content docker.cmd -Encoding ASCII
+          $env:PATH = "$PWD;$env:PATH"
+          $env:BUILD_STATUS = '0'
+          if ((.\start.ps1) -ne 'http://127.0.0.1:5173') { throw 'Bad address' }
+          .\start.ps1 down
+          $calls = Get-Content calls.txt
+          foreach ($pattern in 'build -f deploy/local/team.Dockerfile', 'up -d --wait --build', 'yaml down') {
+              if (-not ($calls -match $pattern)) { throw "Missing $pattern" }
+          }
+          $env:BUILD_STATUS = '1'
+          try { .\start.ps1 build } catch {
+              if ($_.Exception.Message -eq 'Sandbox build failed.') { exit 0 }
+              throw
+          }
+          throw 'Build failure was ignored'
+  linux-compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build and start from a clean checkout
+        run: |
+          sed -e 's/^SMTP_EMAIL=.*/SMTP_EMAIL=demo@example.test/' -e 's/^SMTP_PASSWORD=.*/SMTP_PASSWORD=fixture/' -e 's/^MODEL_API_KEY=.*/MODEL_API_KEY=fixture/' deploy/.env.example >deploy/.env
+          pwsh -File ./start.ps1
+          curl -fsS http://127.0.0.1:5173/api/auth/csrf
+          docker run --rm --entrypoint sh jp-local-team -ec 'cccc --version && claude --version'
+          bash start.sh down
